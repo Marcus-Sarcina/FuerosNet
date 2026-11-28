@@ -1098,6 +1098,18 @@ pub enum Kind {
     },
     /// A keyhash, which the node checks for shape before it is sent.
     Keyhash,
+    /// **A member, by keyhash** [author, 2026-11-28]: the same value a
+    /// keyhash is and checked the same way, declared apart so a client
+    /// draws the people its person knows to choose from rather than a
+    /// field for sixty-four hex digits. The node's own acts declare it
+    /// (`rhtn_daemon::acts`); a package's manifest does not carry it.
+    Member,
+    /// **When something lapses** [author, 2026-11-28]: seconds since the
+    /// epoch, or empty for never, declared apart so a client draws a
+    /// choice of never, a few common spans or a date rather than a
+    /// number nobody reads. Declared by the node's own acts, as
+    /// [`Kind::Member`] is.
+    Expiry,
 }
 
 /// At most this many operations in one manifest: a tab a person reads
@@ -1179,7 +1191,7 @@ impl Kind {
     /// Why this parameter cannot be drawn, where it cannot.
     pub fn refused(&self) -> Option<String> {
         match self {
-            Kind::Flag | Kind::Keyhash => None,
+            Kind::Flag | Kind::Keyhash | Kind::Member | Kind::Expiry => None,
             Kind::Number { low, high } if low >= high => Some(format!("{low} is not below {high}")),
             Kind::Number { .. } => None,
             Kind::Text { max } if *max == 0 || *max > MAX_TEXT => Some(format!(

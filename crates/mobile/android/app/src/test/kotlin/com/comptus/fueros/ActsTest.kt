@@ -29,10 +29,10 @@ import org.junit.Test
 class ActsTest {
 
     private val declaration = """
-        {"surface":"rhtn/administration@1",
+        {"surface":"rhtn/administration@2",
          "node":[
            {"name":"reload","label":"Re-read the hosting file","help":"","about":"node",
-            "brings":"nothing","parameters":[]},
+            "brings":"nothing","tier":"advanced","parameters":[]},
            {"name":"install","label":"Install a package","help":"the image first","about":"node",
             "brings":"host-key","parameters":[
               {"name":"resource","label":"the resource","kind":"keyhash"},
@@ -44,7 +44,9 @@ class ActsTest {
               "brings":"nothing","parameters":[
                 {"name":"resource","label":"the resource","kind":"keyhash"},
                 {"name":"roles","label":"the roles","kind":"several","of":["reader","writer"]},
-                {"name":"of","label":"who","kind":"choice","of":["everyone","clients"]}]}]}]}
+                {"name":"of","label":"who","kind":"choice","of":["everyone","clients"]},
+                {"name":"member","label":"who, where it names one","kind":"member"},
+                {"name":"until","label":"when it lapses","kind":"expiry"}]}]}]}
     """.trimIndent()
 
     private fun read() = Acts.read(declaration).getOrThrow()
@@ -86,7 +88,7 @@ class ActsTest {
     fun a_vocabulary_or_a_kind_this_client_does_not_know_is_named_rather_than_guessed_at() {
         // **a version this client does not read**: the fields may mean
         // something else in it, so nothing of it is drawn
-        val other = declaration.replace("rhtn/administration@1", "rhtn/administration@7")
+        val other = declaration.replace("rhtn/administration@2", "rhtn/administration@7")
         assertFalse(Acts.read(other).getOrThrow().understood)
 
         // a kind it does not draw: named, and the act refused as a whole
@@ -218,5 +220,56 @@ class ActsTest {
             screen.contains("if (Acts.ungranted(said.getOrNull()) && resource.isNotEmpty()) {") &&
                 screen.contains(".putExtra(\"act\", \"grant\")"),
         )
+    }
+
+    /**
+     * **A person is a member and a time is an expiry, as declared**
+     * [author, 2026-11-28]: read as their own kinds, checked as what the
+     * instance reads, and offered as people and as spans, never as hex
+     * to type or seconds to count; and maintenance is read as that.
+     */
+    // functional: OPS-039
+    @Test
+    fun a_member_and_an_expiry_are_read_as_what_they_are_and_maintenance_as_maintenance() {
+        val d = read()
+        val grant = d.act("grant")!!
+        val member = grant.parameters.first { it.name == "member" }
+        val until = grant.parameters.first { it.name == "until" }
+        assertEquals(Acts.Kind.Member, member.kind)
+        assertEquals(Acts.Kind.Expiry, until.kind)
+        assertNull("both are kinds this client draws", Acts.undrawable(grant))
+        assertTrue("reload is maintenance", d.act("reload")!!.advanced)
+        assertFalse("an act naming no tier is not", d.act("install")!!.advanced)
+
+        // what reaches the instance is what its route already read
+        val who = "ab".repeat(32)
+        assertNull(Acts.refused(member, who))
+        assertNotNull(Acts.refused(member, "Dana"))
+        assertNull(Acts.refused(until, "1800000000"))
+        assertNotNull(Acts.refused(until, "next week"))
+        assertEquals("1800604800", Acts.lapsesIn(7, 1_800_000_000))
+        // never is the field left out
+        assertEquals(
+            listOf("member" to who),
+            Acts.body(grant, mapOf("member" to who, "until" to "")),
+        )
+
+        // **who is offered**: this identity first, then its contacts by
+        // the name they go by or the start of their key, and a suggestion
+        // that is nobody held is kept rather than dropped
+        val me = Acts.Person("11".repeat(32), "Dana")
+        val known = listOf(
+            Acts.Person("22".repeat(32), "Sam"),
+            Acts.Person("33".repeat(32), ""),
+            Acts.Person("11".repeat(32), "Dana"),
+        )
+        val offered = Acts.people(me, known, "44".repeat(32))
+        assertEquals(
+            listOf("You (Dana)", "Sam", "33333333…", "44444444… (suggested)"),
+            offered.map { it.name },
+        )
+        assertEquals("11".repeat(32), offered[0].hex)
+        assertEquals(3, Acts.people(me, known, "").size)
+        assertEquals("You", Acts.people(Acts.Person("11".repeat(32), ""), emptyList(), "")[0].name)
     }
 }

@@ -721,12 +721,16 @@ not.
 |---|---|---|
 | **what is shown** — your state, the rows, the planes, the counts, a package's log | yours, and it should match your software | your own page, in the client's frame, read-only |
 | **what may be asked** | yours, **declared** | a declaration the client reads |
-| **the asking** | the client's | one proved invocation, on one route |
+| **the asking** | the client's | one invocation, on one route |
 
 **You declare your acts the way a package declares its operations**, which is
 the mechanism §9 already has one level down: a name, a label, a sentence, and
 parameters from a closed set — a flag, a bounded number, length-limited text, one
-of a list, any of a list, a keyhash. Nothing of markup, layout or behaviour is
+of a list, any of a list, a keyhash. **A member and an expiry are declared as
+what they are** [author, 2026-11-28]: to you each is a keyhash and a number of
+seconds, and your own acts declare them apart so a client draws people to choose
+from, and never, a span or a date, rather than a field for hex or for an epoch.
+Nothing of markup, layout or behaviour is
 agreed between you and a client, which is what the paragraph above declined to
 fix universally. **Only the field types are common**, and they were already a
 closed set because you had to render every one of them yourself.
@@ -749,13 +753,21 @@ closed set because you had to render every one of them yourself.
   the grants that may be narrowed are the ones that stand. A declaration is of
   this instant, which is also what lets a client show an accurate bound instead of
   a guess.
+- **Name a grant by what it says, never by where it stands** [author,
+  2026-11-28]. A place in a list names another grant once one before it is
+  withdrawn; a grant's own words name that grant or, once it has changed, none.
+- **Declare which acts are maintenance** [author, 2026-11-28]. Re-reading
+  your hosting file, stopping, the standing acknowledgement policy and the
+  host's own program keep a machine running and are not what an operator comes
+  for. Mark them, so a client draws what an operator comes for and folds the
+  rest away; the mark changes nothing about what an act does or who may ask.
 - **Draw your own page from the same declaration.** Then the list an operator
   reads and the list their client reads cannot drift apart, because there is one.
 
 **A control on your page is a link that bounces the act to the client**, in a
 scheme the frame recognises as not yours and takes rather than follows. **What
 rides in it is a hint and never an instruction**: the resource of the tab they
-are on, the place in the list of the grant beside the button, so nobody retypes
+are on, the grant beside the button in its own words, so nobody retypes
 what they are reading. A client treats every value in it as text to put in a
 field the person confirms — a seized node is a case this design plans for (design
 §18.1), and a page that could make an act happen would be a page that could grant

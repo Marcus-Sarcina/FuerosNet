@@ -24,7 +24,7 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 /// The vocabulary this client reads (`rhtn_daemon::acts::SURFACE`).
-pub const SURFACE: &str = "rhtn/administration@1";
+pub const SURFACE: &str = "rhtn/administration@2";
 
 /// **The scheme the node's page bounces an act through**
 /// (`rhtn_daemon::operator::ACT_SCHEME`).
@@ -69,8 +69,24 @@ pub enum Kind {
     },
     /// 64 lower-case hex digits.
     Keyhash,
+    /// **A member, by keyhash** [author, 2026-11-28]: drawn as the people
+    /// this identity knows, to choose from.
+    Member,
+    /// **When something lapses** [author, 2026-11-28]: seconds since the
+    /// epoch or empty for never, drawn as never, a span or a date.
+    Expiry,
     /// **A kind this client does not draw**, named so it can say so.
     Unknown(String),
+}
+
+/// Somebody a member field offers: their keyhash in hex, and what they
+/// are shown as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Person {
+    /// The keyhash, in hex.
+    pub hex: String,
+    /// The name they go by, or the start of their key.
+    pub name: String,
 }
 
 /// One parameter of an act.
@@ -108,6 +124,10 @@ pub struct Act {
     pub help: String,
     /// What it brings.
     pub brings: Brings,
+    /// **Maintenance rather than what an operator comes for** [author,
+    /// 2026-11-28] (`rhtn_daemon::acts::Tier`): drawn folded away. An
+    /// act that names no tier is not.
+    pub advanced: bool,
     /// Its parameters, in order.
     pub parameters: Vec<Parameter>,
 }
@@ -183,6 +203,7 @@ pub fn read(text: &str) -> Result<Declared, String> {
             "signed-runner" => Brings::SignedRunner,
             _ => Brings::Unknown,
         },
+        advanced: s(a, "tier") == "advanced",
         parameters: list(a, "parameters")
             .iter()
             .map(|p| {
@@ -208,6 +229,8 @@ pub fn read(text: &str) -> Result<Declared, String> {
                         "choice" => Kind::Choice { of: of() },
                         "several" => Kind::Several { of: of() },
                         "keyhash" => Kind::Keyhash,
+                        "member" => Kind::Member,
+                        "expiry" => Kind::Expiry,
                         other => Kind::Unknown(other.to_string()),
                     },
                 }
@@ -274,6 +297,14 @@ pub fn refused(p: &Parameter, given: &str) -> Option<String> {
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
         .then(|| "it is 64 lower-case hex digits".into()),
+        Kind::Member => (given.len() != 64
+            || !given
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then(|| "choose who".into()),
+        Kind::Expiry => {
+            (!given.bytes().all(|b| b.is_ascii_digit())).then(|| "it is a time, or never".into())
+        }
         Kind::Unknown(k) => Some(format!("this desktop does not draw a `{k}`")),
     }
 }
@@ -399,7 +430,7 @@ fn escape_html(s: &str) -> String {
 }
 
 /// One act drawn as a form, its fields by kind.
-fn act_form(a: &Act, resource: Option<&str>) -> String {
+fn act_form(a: &Act, resource: Option<&str>, people: &[Person]) -> String {
     let mut out = format!(
         "<form class=\"act\" data-act=\"{}\"{}>\n<h3>{}</h3>\n<p class=\"sub\">{}</p>\n",
         escape_html(&a.name),
@@ -460,6 +491,34 @@ fn act_form(a: &Act, resource: Option<&str>) -> String {
             Kind::Keyhash => format!(
                 "<label>{label}<input name=\"{name}\" maxlength=\"64\" value=\"{given}\" autocomplete=\"off\" spellcheck=\"false\" class=\"hex\"></label>"
             ),
+            // **a person is chosen, never typed** [author, 2026-11-28]
+            Kind::Member => {
+                let options: String = people
+                    .iter()
+                    .map(|p| {
+                        format!(
+                            "<option value=\"{}\">{}</option>",
+                            escape_html(&p.hex),
+                            escape_html(&p.name)
+                        )
+                    })
+                    .collect();
+                format!(
+                    "<label>{label}<select name=\"{name}\"><option value=\"\">nobody chosen</option>{options}</select></label>"
+                )
+            }
+            // **a time is chosen as never, a span or a date** [author,
+            // 2026-11-28]; the window's script turns the choice into the
+            // seconds the instance reads
+            Kind::Expiry => format!(
+                "<label>{label}<select name=\"{name}\" data-expiry>\
+                 <option value=\"\">never</option>\
+                 <option value=\"days:7\">in 7 days</option>\
+                 <option value=\"days:30\">in 30 days</option>\
+                 <option value=\"days:90\">in 90 days</option>\
+                 <option value=\"date\">on a date</option></select>\
+                 <input type=\"date\" data-date-for=\"{name}\"></label>"
+            ),
             Kind::Unknown(_) => String::new(),
         };
         out.push_str(&field);
@@ -480,7 +539,10 @@ fn act_form(a: &Act, resource: Option<&str>) -> String {
 /// **The operator window**: every act the instance declares, the node's
 /// own first and then each resource's under its authority, an offering
 /// to install from, and the door to the instance's own page.
-pub fn page(label: &str, d: &Declared) -> String {
+///
+/// `people` is who a member field offers. **Maintenance is folded
+/// beneath what an operator comes for** [author, 2026-11-28].
+pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
     let mut body = format!(
         "<h1>{}</h1>\n<p class=\"sub\">What this instance declares it can be asked, drawn by this \
          desktop and sent to its machine over ssh. <button id=\"own\" type=\"button\">Its \
@@ -504,8 +566,15 @@ pub fn page(label: &str, d: &Declared) -> String {
              <pre class=\"said\" id=\"offering-said\"></pre></section>\n",
         );
         body.push_str("<section><h2>This instance</h2>\n");
-        for a in &d.node {
-            body.push_str(&act_form(a, None));
+        for a in d.node.iter().filter(|a| !a.advanced) {
+            body.push_str(&act_form(a, None, people));
+        }
+        if d.node.iter().any(|a| a.advanced) {
+            body.push_str("<details><summary>Maintenance</summary>\n");
+            for a in d.node.iter().filter(|a| a.advanced) {
+                body.push_str(&act_form(a, None, people));
+            }
+            body.push_str("</details>\n");
         }
         body.push_str("</section>\n");
         for h in &d.resources {
@@ -520,7 +589,7 @@ pub fn page(label: &str, d: &Declared) -> String {
                 }
             ));
             for a in &h.acts {
-                body.push_str(&act_form(a, Some(&h.resource)));
+                body.push_str(&act_form(a, Some(&h.resource), people));
             }
             body.push_str("</section>\n");
         }
@@ -597,9 +666,20 @@ function said(act, resource, ok, text) {
   const f = formOf(act, resource);
   if (f) f.querySelector('button[type=submit]').disabled = false;
 }
+function lapses(f, el) {
+  const now = Math.floor(Date.now() / 1000);
+  if (el.value.startsWith('days:')) return String(now + Number(el.value.slice(5)) * 86400);
+  if (el.value !== 'date') return '';
+  const d = f.querySelector('[data-date-for="' + CSS.escape(el.name) + '"]');
+  if (!d || !d.value) return '';
+  const [y, m, day] = d.value.split('-').map(Number);
+  return String(Math.floor(new Date(y, m - 1, day, 23, 59, 59).getTime() / 1000));
+}
 function fill(act, resource, values) {
   const f = formOf(act, resource) || formOf(act, null);
   if (!f) return;
+  const fold = f.closest('details');
+  if (fold) fold.open = true;
   for (const [k, v] of values) {
     const all = f.querySelectorAll('[name="' + CSS.escape(k) + '"]');
     for (const el of all) {
@@ -621,6 +701,7 @@ document.addEventListener('submit', e => {
       if (el.checked) (several[el.name] = several[el.name] || []).push(el.value);
       else several[el.name] = several[el.name] || [];
     } else if (el.type === 'checkbox') fields.push([el.name, el.checked ? 'on' : 'off']);
+    else if ('expiry' in el.dataset) fields.push([el.name, lapses(f, el)]);
     else fields.push([el.name, el.value]);
   }
   for (const [k, v] of Object.entries(several)) fields.push([k, v.join(',')]);
@@ -861,24 +942,99 @@ pub fn exchange(
 mod tests {
     use super::*;
 
-    const DECLARED: &str = r#"{"surface":"rhtn/administration@1",
+    const DECLARED: &str = r#"{"surface":"rhtn/administration@2",
       "node":[{"name":"install","label":"Install a package","help":"h","about":"node","brings":"host-key",
         "parameters":[{"name":"resource","label":"r","kind":"keyhash"},
                       {"name":"port","label":"p","kind":"number","low":1,"high":65535},
                       {"name":"sealed","label":"s","kind":"flag"}]},
               {"name":"odd","label":"Odd","help":"","about":"node","brings":"nothing",
-        "parameters":[{"name":"x","label":"x","kind":"colour"}]}],
+        "parameters":[{"name":"x","label":"x","kind":"colour"}]},
+              {"name":"stop","label":"Stop this node","help":"","about":"node","brings":"nothing",
+        "tier":"advanced","parameters":[]}],
       "resources":[{"resource":"ab","authority":"shop.internal","installed":true,
         "acts":[{"name":"grant","label":"Grant a role","help":"","about":"resource","brings":"nothing",
           "parameters":[{"name":"resource","label":"r","kind":"keyhash"},
                         {"name":"roles","label":"roles","kind":"several","of":["reader","writer"]},
-                        {"name":"of","label":"who","kind":"choice","of":["everyone","named"]}]}]}]}"#;
+                        {"name":"of","label":"who","kind":"choice","of":["everyone","named"]},
+                        {"name":"member","label":"who, where it names one","kind":"member"},
+                        {"name":"until","label":"when it lapses","kind":"expiry"}]}]}]}"#;
+
+    /// **A person is chosen and a time is chosen, and maintenance is
+    /// folded away** [author, 2026-11-28]: a member drawn as the people
+    /// offered, an expiry as never, a span or a date, and the acts marked
+    /// as maintenance inside a fold beneath the rest.
+    // functional: OPS-039
+    #[test]
+    fn a_member_and_an_expiry_are_drawn_as_what_they_are_and_maintenance_is_folded() {
+        let d = read(DECLARED).unwrap();
+        let grant = d.act("grant", Some("ab")).unwrap();
+        let kind = |n: &str| {
+            grant
+                .parameters
+                .iter()
+                .find(|p| p.name == n)
+                .map(|p| p.kind.clone())
+        };
+        assert_eq!(kind("member"), Some(Kind::Member));
+        assert_eq!(kind("until"), Some(Kind::Expiry));
+        assert_eq!(undrawable(grant), None);
+        assert!(d.act("stop", None).unwrap().advanced);
+        assert!(!d.act("install", None).unwrap().advanced);
+
+        let who = "ab".repeat(32);
+        let member = grant
+            .parameters
+            .iter()
+            .find(|p| p.name == "member")
+            .unwrap();
+        let until = grant.parameters.iter().find(|p| p.name == "until").unwrap();
+        assert_eq!(refused(member, &who), None);
+        assert!(refused(member, "Dana").is_some());
+        assert_eq!(refused(until, "1800000000"), None);
+        assert!(refused(until, "next week").is_some());
+        // never is the field left out
+        assert_eq!(
+            body(
+                grant,
+                &[
+                    ("member".into(), who.clone()),
+                    ("until".into(), String::new())
+                ]
+            ),
+            Ok(vec![("member".into(), who.clone())])
+        );
+
+        let people = [Person {
+            hex: who.clone(),
+            name: "Dana <the baker>".into(),
+        }];
+        let p = page("GXV's node", &d, &people);
+        assert!(
+            p.contains(&format!(
+                "<select name=\"member\"><option value=\"\">nobody chosen</option><option value=\"{who}\">Dana &lt;the baker&gt;</option></select>"
+            )),
+            "a member is chosen by name, the name shown as text"
+        );
+        assert!(
+            p.contains("<select name=\"until\" data-expiry>")
+                && p.contains("<option value=\"\">never</option>")
+                && p.contains("data-date-for=\"until\""),
+            "an expiry is never, a span or a date"
+        );
+        // maintenance sits in a fold after what an operator comes for
+        let fold = p
+            .find("<details><summary>Maintenance</summary>")
+            .expect("a fold");
+        let stop = p.find("data-act=\"stop\"").expect("the act");
+        let install = p.find("data-act=\"install\"").expect("the act");
+        assert!(install < fold && fold < stop && stop < p.find("</details>").unwrap());
+    }
 
     #[test]
     fn a_declaration_is_read_and_what_this_desktop_cannot_draw_is_said() {
         let d = read(DECLARED).unwrap();
         assert!(d.understood());
-        assert_eq!(d.node.len(), 2);
+        assert_eq!(d.node.len(), 3);
         assert_eq!(d.act("install", None).unwrap().brings, Brings::HostKey);
         assert!(d.act("grant", Some("ab")).is_some());
         assert!(
@@ -891,7 +1047,7 @@ mod tests {
                 .unwrap()
                 .contains("colour")
         );
-        let p = page("GXV's node", &d);
+        let p = page("GXV's node", &d, &[]);
         assert!(p.contains("data-act=\"install\"") && p.contains("data-resource=\"ab\""));
         assert!(p.contains("Not drawn here"));
         assert!(
@@ -900,7 +1056,8 @@ mod tests {
                 &Declared {
                     surface: "rhtn/administration@9".into(),
                     ..d
-                }
+                },
+                &[]
             )
             .contains("data-act=")
         );

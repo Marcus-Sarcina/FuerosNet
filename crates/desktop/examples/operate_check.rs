@@ -62,7 +62,7 @@ fn main() -> Result<(), String> {
             undrawn.join("; ")
         }
     );
-    let page = operate::page("check", &d);
+    let page = operate::page("check", &d, &[]);
     println!(
         "drawn   {} forms, {} bytes",
         page.matches("<form class=\"act\"").count(),

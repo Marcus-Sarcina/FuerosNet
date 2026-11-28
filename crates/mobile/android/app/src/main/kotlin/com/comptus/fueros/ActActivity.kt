@@ -192,6 +192,49 @@ class ActActivity : Activity() {
         this.text = text
     }
 
+    /** A list to choose one of, opened on `start`, telling `chose` each choice. */
+    private fun picker(names: List<String>, start: Int, chose: (Int) -> Unit) =
+        android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(
+                this@ActActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                names,
+            )
+            setSelection(start.coerceIn(0, names.size - 1))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: android.widget.AdapterView<*>?,
+                    view: android.view.View?,
+                    position: Int,
+                    id: Long,
+                ) = chose(position)
+
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            }
+        }
+
+    /** A day, as a person reads one. */
+    private fun day(seconds: Long): String =
+        java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(seconds * 1000))
+
+    /** Ask for a day, and hand back the end of it in seconds since the epoch. */
+    private fun pickDate(chosen: (Long) -> Unit) {
+        val now = java.util.Calendar.getInstance()
+        android.app.DatePickerDialog(
+            this,
+            { _, year, month, dayOfMonth ->
+                val end = java.util.Calendar.getInstance().apply {
+                    set(year, month, dayOfMonth, 23, 59, 59)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                chosen(end.timeInMillis / 1000)
+            },
+            now.get(java.util.Calendar.YEAR),
+            now.get(java.util.Calendar.MONTH),
+            now.get(java.util.Calendar.DAY_OF_MONTH),
+        ).show()
+    }
+
     /**
      * One field for one declared parameter, from the closed set.
      *
@@ -246,6 +289,45 @@ class ActActivity : Activity() {
                     )
                 }
                 answers[p.name] = picked.joinToString(",")
+            }
+            // **a person is chosen, never typed** [author, 2026-11-28]:
+            // this identity first, then whoever it holds as a contact
+            is Acts.Kind.Member -> {
+                val me = Gateway.keyhash(by)?.let { Acts.Person(it, Gateway.defaultAlias(by).orEmpty()) }
+                val held8 = Gateway.contacts(by).map { c ->
+                    Acts.Person(Provision.hex(c.keyhash), c.alias.orEmpty())
+                }
+                val people = Acts.people(me, held8, held)
+                val names = listOf("nobody chosen") + people.map { it.name }
+                box.addView(
+                    picker(names, 1 + people.indexOfFirst { it.hex == held }) { at ->
+                        answers[p.name] = people.getOrNull(at - 1)?.hex ?: ""
+                    },
+                )
+            }
+            // **a time is chosen as never, a span or a date** [author,
+            // 2026-11-28], and sent as the instance reads it
+            is Acts.Kind.Expiry -> {
+                val names = mutableListOf("never")
+                names += Acts.SPANS.map { "in $it days" }
+                names += "on a date…"
+                val suggested = held.toLongOrNull()
+                if (suggested != null) names += "as suggested: ${day(suggested)}"
+                val start = if (suggested != null) names.size - 1 else 0
+                var spinner: android.widget.Spinner? = null
+                spinner = picker(names, start) { at ->
+                    val now = System.currentTimeMillis() / 1000
+                    when {
+                        at == 0 -> answers[p.name] = ""
+                        at <= Acts.SPANS.size -> answers[p.name] = Acts.lapsesIn(Acts.SPANS[at - 1], now)
+                        at == Acts.SPANS.size + 1 -> pickDate { seconds ->
+                            answers[p.name] = seconds.toString()
+                            (spinner?.selectedView as? TextView)?.text = "on ${day(seconds)}"
+                        }
+                        else -> answers[p.name] = held
+                    }
+                }
+                box.addView(spinner)
             }
             else -> box.addView(
                 EditText(this).apply {

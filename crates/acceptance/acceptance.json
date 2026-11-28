@@ -17221,15 +17221,28 @@
    {
     "where": "infra-client-requirements.md §8.3",
     "text": "One route invokes any declared act, named by its name."
+   },
+   {
+    "where": "infra-client-requirements.md §8.3",
+    "text": "A member and an expiry are declared as\nwhat they are"
+   },
+   {
+    "where": "infra-client-requirements.md §8.3",
+    "text": "Name a grant by what it says, never by where it stands"
+   },
+   {
+    "where": "infra-client-requirements.md §8.3",
+    "text": "Declare which acts are maintenance"
    }
   ],
   "given": "A serving instance hosting a package whose manifest declares roles and an operation of its own, with a host shell configured.",
   "when": "Its declaration is read, read again after a grant is made, and acts are invoked by name on the one route — including one it does not declare; and its own page is read.",
-  "then": "The declaration names the vocabulary's version; every act carries what it is about and what the client must bring, the acts reaching the machine naming the host key and the others nothing; no act declares a field for a credential; an act's declared parameter names are the fields the implementing route reads; a resource's acts carry the roles its package declared as a set and offer nothing to narrow until a grant stands, and carry the package's own declared operations in the same shape; invoking a declared act by name is taken and an undeclared name is refused with the declaration and the version named; the page carries no form at all, each act appearing as a control in this client's scheme with the resource and the grant's place as hints; the page's list is drawn from the same declaration a client reads; and the declaration and an invocation are each authorised as any act is — by the loopback or by a proof.",
+  "then": "The declaration names the vocabulary's version; every act carries what it is about and what the client must bring, the acts reaching the machine naming the host key and the others nothing; no act declares a field for a credential; an act's declared parameter names are the fields the implementing route reads; a resource's acts carry the roles its package declared as a set and offer nothing to narrow until a grant stands, and carry the package's own declared operations in the same shape; invoking a declared act by name is taken and an undeclared name is refused with the declaration and the version named; the page carries no form at all, each act appearing as a control in this client's scheme with the resource and the grant's own words as hints, the maintenance acts folded beneath the rest; the page's list is drawn from the same declaration a client reads; a member and an expiry are declared as those kinds and every act carries its tier; a grant is narrowed or withdrawn by its own words, a grant that has changed since and a place in the list each naming none; and the declaration and an invocation are each authorised as any act is, by arriving on the surface's socket.",
   "oracle": "behaviour",
   "interpretation": "",
   "families": [
-   "UX-023"
+   "UX-023",
+   "OPS-039"
   ]
  },
  {

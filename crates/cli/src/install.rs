@@ -286,9 +286,10 @@ pub fn narrow(ask: &Ask) -> Result<String, String> {
         .clone()
         .ok_or("`node grant-narrow` names --of, the clause it adds")?;
     let none = String::new();
+    let grant = grant_words(ask, &resource, at)?;
     let body = form(&[
         ("resource", &resource),
-        ("at", &at.to_string()),
+        ("grant", &grant),
         ("of", &of),
         ("with", ask.with.as_ref().unwrap_or(&none)),
     ]);
@@ -336,8 +337,29 @@ pub fn drop_grant(ask: &Ask) -> Result<String, String> {
     let at = ask
         .grant
         .ok_or("`node grant-drop` names --grant, the number `node grants` lists it under")?;
-    let body = form(&[("resource", &resource), ("at", &at.to_string())]);
+    let grant = grant_words(ask, &resource, at)?;
+    let body = form(&[("resource", &resource), ("grant", &grant)]);
     act(ask, "/node/grant/drop", &body, QUICK)
+}
+
+/// **What the grant `node grants` lists under `n` says**, which is what
+/// an act names it by [author, 2026-11-28]: a number is this
+/// instrument's convenience, read off a listing made now, and what
+/// reaches the node is the grant's own words, so a list that moved since
+/// names nothing rather than another grant.
+fn grant_words(ask: &Ask, resource: &str, n: impl std::fmt::Display) -> Result<String, String> {
+    let listed = reach(
+        ask,
+        "GET",
+        &format!("/node/resource/{resource}/grants"),
+        b"",
+        QUICK,
+    )?;
+    listed
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("grant {n} ")))
+        .map(str::to_string)
+        .ok_or_else(|| format!("`node grants` lists no grant {n}"))
 }
 
 /// **What the instance itself wrote** through its host's log binding

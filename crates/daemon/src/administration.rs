@@ -1767,7 +1767,7 @@ impl Surface {
             let clauses = if of.is_empty() || of == "everyone" {
                 Vec::new()
             } else {
-                vec![Clause::read(of, Some(field(&f, "with")))?]
+                vec![Clause::read(of, Some(clause_value(&f)))?]
             };
             let until = match field(&f, "until").trim() {
                 "" => None,
@@ -1800,12 +1800,10 @@ impl Surface {
     fn grant_narrow(&self, body: &[u8]) -> (u16, String) {
         let f = form(body);
         self.amend(field(&f, "resource"), |grants, _, _| {
-            let at: usize = field(&f, "at")
-                .parse()
-                .map_err(|_| "which grant is a number".to_string())?;
+            let at = grant_named(grants, field(&f, "grant"))?;
             let g = grants.get_mut(at).ok_or("no such grant")?;
             g.clauses
-                .push(Clause::read(field(&f, "of"), Some(field(&f, "with")))?);
+                .push(Clause::read(field(&f, "of"), Some(clause_value(&f)))?);
             Ok(format!("narrowed to {g}"))
         })
     }
@@ -1816,12 +1814,7 @@ impl Surface {
     fn grant_drop(&self, body: &[u8]) -> (u16, String) {
         let f = form(body);
         self.amend(field(&f, "resource"), |grants, _, _| {
-            let at: usize = field(&f, "at")
-                .parse()
-                .map_err(|_| "which grant is a number".to_string())?;
-            if at >= grants.len() {
-                return Err("no such grant".into());
-            }
+            let at = grant_named(grants, field(&f, "grant"))?;
             Ok(format!("withdrew {}", grants.remove(at)))
         })
     }
@@ -2611,6 +2604,32 @@ fn form(body: &[u8]) -> Vec<(String, String)> {
             None => (unescape(p), String::new()),
         })
         .collect()
+}
+
+/// **Which grant an act names** [author, 2026-11-28]: the one that reads
+/// as `words` do, which is how the declaration lists them
+/// (`crate::acts::resource_acts`) and the page shows them. Never a place
+/// in the list: a place names another grant once one before it is
+/// withdrawn, and words that no longer match name none. Of two grants
+/// that read alike, which are the same grant twice, the first.
+fn grant_named(grants: &[Grant], words: &str) -> Result<usize, String> {
+    if words.is_empty() {
+        return Err("which grant is named by what it says".into());
+    }
+    grants
+        .iter()
+        .position(|g| g.to_string() == words)
+        .ok_or_else(|| "no grant reads that way now".to_string())
+}
+
+/// **A clause's parameter**: `with`, or the member chosen where the
+/// clause names one and `with` was left empty (`crate::acts`,
+/// `Kind::Member`).
+fn clause_value(f: &[(String, String)]) -> &str {
+    match field(f, "with") {
+        "" => field(f, "member"),
+        w => w,
+    }
 }
 
 /// One field, or the empty string: a control the page did not draw is one

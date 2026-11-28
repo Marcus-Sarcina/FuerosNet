@@ -1,6 +1,6 @@
 # Primitives
 
-Generated against `wire-format.md` `5a0aaf9a235365db…`, `network-design.md` `3b67fc93a77e4cda…` and `light-client-requirements.md` `bb132a02de58cc33…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `5a0aaf9a235365db…`, `network-design.md` `3b67fc93a77e4cda…` and `light-client-requirements.md` `b29784e2d374a12d…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** See
 [README.md](README.md).

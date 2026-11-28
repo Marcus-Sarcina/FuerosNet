@@ -91,6 +91,8 @@ struct Operating {
     label: String,
     tunnel: Arc<operate::Tunnel>,
     declared: operate::Declared,
+    /// Who a member field offers ([`people`]).
+    people: Vec<operate::Person>,
 }
 
 /// **One operator window**, with the tunnel it is reached through, held
@@ -2482,7 +2484,36 @@ fn reach(up: &Up, root: &Path, by: &[u8]) -> Result<Operating, String> {
         label: format!("The node at {machine}"),
         tunnel: Arc::new(tunnel),
         declared: operate::read(&text)?,
+        people: people(&p),
     })
+}
+
+/// **Who a member field offers** [author, 2026-11-28]: this identity
+/// first, then everyone it holds as a contact, each by the name they go
+/// by or the start of their key where none has been received.
+fn people(p: &Participant) -> Vec<operate::Person> {
+    let me = hex(&p.me());
+    let mut out = vec![operate::Person {
+        name: match p.default_alias() {
+            Some(a) if !a.is_empty() => format!("You ({a})"),
+            _ => "You".into(),
+        },
+        hex: me.clone(),
+    }];
+    for c in p.contacts() {
+        let h = hex(&c.keyhash);
+        if h == me {
+            continue;
+        }
+        out.push(operate::Person {
+            name: c
+                .alias
+                .filter(|a| !a.is_empty())
+                .unwrap_or_else(|| format!("{}…", &h[..8])),
+            hex: h,
+        });
+    }
+    out
 }
 
 /// **The operator window**: every act the instance declares, drawn as a
@@ -2499,7 +2530,7 @@ fn open_operator(
     let id = w.id();
     let view = web_view(
         WebViewBuilder::new()
-            .with_html(operate::page(&o.label, &o.declared))
+            .with_html(operate::page(&o.label, &o.declared, &o.people))
             .with_ipc_handler(move |request| {
                 let _ = back.send_event(Said::Operator(id, request.into_body()));
             })
@@ -2724,7 +2755,11 @@ fn invoke(
         .and_then(|(_, b)| operate::read(&String::from_utf8_lossy(&b)).ok());
     match again {
         Some(d) if ok => {
-            let html = operate::page(&format!("The node at 127.0.0.1:{}", tunnel.port), &d);
+            let html = operate::page(
+                &format!("The node at 127.0.0.1:{}", tunnel.port),
+                &d,
+                &people(p),
+            );
             // **nobody may reach a package just installed, and the grant
             // is the next step** (`light-client-requirements.md` §10): the
             // node says so in a line of its own, and the form for it, on

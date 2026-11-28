@@ -2,10 +2,10 @@
  "specs": {
   "network-design.md": "3b67fc93a77e4cda629fde6113f98ba4e9d26e76330a2030242d2a3f79aefc30",
   "wire-format.md": "5a0aaf9a235365db954607112506a9ad534d676e38f5736862dc17568d85a794",
-  "light-client-requirements.md": "bb132a02de58cc338bd6bebc48b84945ec216d434fc81e426909085d382a58a8",
-  "infra-client-requirements.md": "1740818774ab204fc0a1d2b77cc58b26520d0eb08bb6709c439a7d4990d5150d",
+  "light-client-requirements.md": "b29784e2d374a12dfdd9fcc302282adbc7edb5e9541338ae93492fa11e91d001",
+  "infra-client-requirements.md": "0552537dd08f00010effd6ded0d03ebf4a14657ef90cd5a5207d6f52e619591a",
   "resource-requirements.md": "6cf64bd12b4899e5d7de79913d5bd93c442e4d1b53da735e5a115ddfe4bf3daf",
-  "functional_tests.md": "1f38888d6994c3708e6e05cfa6f7bf352501873d5d9943dafb78e9eed908af20"
+  "functional_tests.md": "8722788c0417fbe5fd41d1f8d543c13ceb3e387621f319632bccb8b6d0c6e948"
  },
  "accepted": "2026-11-28",
  "note": "the documents crates/check.sh last passed against; rewritten only by tools/pincheck.py --accept"

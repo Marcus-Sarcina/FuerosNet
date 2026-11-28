@@ -275,6 +275,11 @@ fn ask(at: At, head: &str, body: &[u8]) -> String {
     out
 }
 
+/// Words as a form field carries them.
+fn words(s: &str) -> String {
+    s.replace(' ', "+")
+}
+
 /// The value of `field` in a response body, which is `name value` a line.
 fn field(response: &str, name: &str) -> Option<String> {
     response
@@ -926,7 +931,11 @@ fn a_grant_is_made_and_withdrawn_from_the_page_and_is_written_back() {
         status(&ask(
             at,
             "POST /node/grant/drop HTTP/1.1",
-            format!("resource={RES}&at=1").as_bytes()
+            format!(
+                "resource={RES}&grant={}",
+                words("writer to every member of my trust horizon until 4102444800")
+            )
+            .as_bytes()
         ))
     );
 
@@ -944,8 +953,36 @@ fn a_grant_is_made_and_withdrawn_from_the_page_and_is_written_back() {
         status(&ask(
             at,
             "POST /node/grant/narrow HTTP/1.1",
-            format!("resource={RES}&at=0&of=most-trusted&with=10").as_bytes()
+            format!(
+                "resource={RES}&grant={}&of=most-trusted&with=10",
+                words("reader to every member of my trust horizon")
+            )
+            .as_bytes()
         ))
+    );
+    // **a grant is named by what it says, and what it said before it was
+    // narrowed names none now** [author, 2026-11-28]: never a place in
+    // the list, which would name whatever stands there
+    let stale = ask(
+        at,
+        "POST /node/grant/drop HTTP/1.1",
+        format!(
+            "resource={RES}&grant={}",
+            words("reader to every member of my trust horizon")
+        )
+        .as_bytes(),
+    );
+    assert_eq!(400, status(&stale), "{stale}");
+    assert!(stale.contains("no grant reads that way now"), "{stale}");
+    let placed = ask(
+        at,
+        "POST /node/grant/drop HTTP/1.1",
+        format!("resource={RES}&at=0").as_bytes(),
+    );
+    assert_eq!(
+        400,
+        status(&placed),
+        "a place in the list names nothing: {placed}"
     );
     let page = ask(at, &tab, b"");
     assert!(
@@ -953,8 +990,8 @@ fn a_grant_is_made_and_withdrawn_from_the_page_and_is_written_back() {
         "the clause narrowed the grant it was given: {page}"
     );
 
-    // **and the same grants as text, numbered as narrow and drop take
-    // them**, for an operator with no page (`rhtn node grants`)
+    // **and the same grants as text, numbered for an instrument to read
+    // one off**, for an operator with no page (`rhtn node grants`)
     let listed = ask(
         at,
         &format!("GET /node/resource/{RES}/grants HTTP/1.1"),
@@ -987,7 +1024,11 @@ fn a_grant_is_made_and_withdrawn_from_the_page_and_is_written_back() {
         status(&ask(
             at,
             "POST /node/grant/drop HTTP/1.1",
-            format!("resource={RES}&at=0").as_bytes()
+            format!(
+                "resource={RES}&grant={}",
+                words("reader to my 10 most trusted")
+            )
+            .as_bytes()
         ))
     );
     assert!(
@@ -2003,7 +2044,7 @@ fn an_instance_declares_what_it_can_be_asked_for_and_one_route_invokes_it() {
     let d_json: serde_json::Value =
         serde_json::from_str(body(&said)).expect("the declaration is JSON");
     assert_eq!(
-        d_json["surface"], "rhtn/administration@1",
+        d_json["surface"], "rhtn/administration@2",
         "it names the vocabulary it is written in"
     );
 
@@ -2101,6 +2142,31 @@ fn an_instance_declares_what_it_can_be_asked_for_and_one_route_invokes_it() {
         .collect();
     assert!(named.contains(&"grant-drop"), "{named:?}");
     assert!(named.contains(&"grant-narrow"), "{named:?}");
+    // **which grant is chosen from the grants that stand, in their own
+    // words**, a time is declared as an expiry and a person as a member
+    // [author, 2026-11-28]
+    let acts = again["resources"][0]["acts"].as_array().unwrap();
+    let param = |act: &str, name: &str| {
+        acts.iter()
+            .find(|a| a["name"] == act)
+            .and_then(|a| {
+                a["parameters"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|p| p["name"] == name)
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("{act} declares no {name}"))
+    };
+    assert_eq!(param("grant-drop", "grant")["kind"], "choice");
+    assert_eq!(
+        param("grant-drop", "grant")["of"],
+        serde_json::json!(["reader to every member of my trust horizon"])
+    );
+    assert_eq!(param("grant", "until")["kind"], "expiry");
+    assert_eq!(param("grant", "member")["kind"], "member");
+    assert_eq!(param("grant-narrow", "member")["kind"], "member");
 
     // **one route invokes any of them**, and an act's declared fields are
     // its body
@@ -2114,7 +2180,11 @@ fn an_instance_declares_what_it_can_be_asked_for_and_one_route_invokes_it() {
         status(&ask(
             at,
             "POST /node/act/grant-drop HTTP/1.1",
-            format!("resource={RES}&at=0").as_bytes()
+            format!(
+                "resource={RES}&grant={}",
+                words("reader to every member of my trust horizon")
+            )
+            .as_bytes()
         )),
         "a resource act"
     );
@@ -2125,7 +2195,7 @@ fn an_instance_declares_what_it_can_be_asked_for_and_one_route_invokes_it() {
     assert_eq!(404, status(&unknown), "{unknown}");
     assert!(body(&unknown).contains("/node/acts"), "{unknown}");
     assert!(
-        body(&unknown).contains("rhtn/administration@1"),
+        body(&unknown).contains("rhtn/administration@2"),
         "{unknown}"
     );
 

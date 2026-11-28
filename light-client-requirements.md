@@ -2117,7 +2117,11 @@ one that is true.
     that fills a field the person confirms** — never as an act to perform. The page
     came from the node, a seized node is planned for (design §18.1, §23.3), and a
     page that could make an act happen could grant itself a role.
-  - **Read a refusal back to them.** An act is one proved request and its answer
+  - **Draw a member as people to choose from, and an expiry as never, a
+    span or a date** [author, 2026-11-28], and fold away the acts the
+    declaration marks as maintenance. Nobody types a keyhash to name a
+    person, or a number of seconds to name a time.
+  - **Read a refusal back to them.** An act is one request and its answer
     is the instance's own words; show them rather than a spinner that stops.
 - **Take a package offering from a link or a code** [author, 2026-11-02]. A
   distributor publishes the image, a suggested name, authority and port, and **the

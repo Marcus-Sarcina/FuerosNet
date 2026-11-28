@@ -1055,9 +1055,12 @@ impl ResourceView {
             out.push_str("<pre>nothing is granted here</pre>\n");
         }
         let who = hex(&self.resource);
-        for (at, g) in self.grants.iter().enumerate() {
+        for g in &self.grants {
             let _ = writeln!(out, "<pre>{}</pre>", escape(g));
-            let hints = [("resource", who.as_str()), ("at", &at.to_string())];
+            // **a grant is named by what it says** [author, 2026-11-28],
+            // not by where it stands in this list, which moves when one
+            // before it is withdrawn
+            let hints = [("resource", who.as_str()), ("grant", g.as_str())];
             out.push_str("<div class=\"act\">");
             out.push_str(&control("grant-drop", "Withdraw", &hints));
             out.push_str(&control("grant-narrow", "Narrow", &hints));
@@ -1167,6 +1170,8 @@ impl ResourceView {
                     Kind::Choice { of } => format!("one of: {}", of.join(", ")),
                     Kind::Several { of } => format!("any of: {}", of.join(", ")),
                     Kind::Keyhash => "a keyhash".to_string(),
+                    Kind::Member => "a member".to_string(),
+                    Kind::Expiry => "when it lapses, or never".to_string(),
                 };
                 let _ = writeln!(says, "{}  {}  ({what})", p.name, p.label);
             }
@@ -1190,12 +1195,12 @@ impl ResourceView {
 /// **The scheme a control on this page bounces an act back to the client
 /// through** [author, 2026-11-02].
 ///
-/// A form cannot prove itself ([`crate::acts`]), so the page does not
-/// carry one: each act is a link in this scheme, which the client's frame
+/// A form in a frame cannot reach this surface ([`crate::acts`]), so the
+/// page does not carry one: each act is a link in this scheme, which the client's frame
 /// recognises as *not this instance's origin* and takes rather than
 /// follows. The client then draws the act's declared fields, asks the
 /// person, supplies what [`crate::acts::Brings`] names, and makes one
-/// proved invocation.
+/// invocation.
 ///
 /// **What rides in the link is a hint and never an instruction.** The
 /// query pre-fills what the operator is already looking at — the resource
@@ -1338,10 +1343,20 @@ fn node_controls(status: &StatusView) -> String {
     // 2026-11-17]: the client does that by itself before an act that asks
     // the machine, and an operator has no reason to know the runner.
     // Declared all the same, for the client that drives them
-    for a in crate::acts::node_acts(status.acknowledging)
+    // **what an operator comes here to do first, and the maintenance acts
+    // folded beneath** [author, 2026-11-28] ([`crate::acts::Tier`]): a
+    // `details` element, which a page carrying no script still opens
+    let mut acts: Vec<crate::acts::Act> = crate::acts::node_acts(status.acknowledging)
         .into_iter()
         .filter(|a| !matches!(a.operation.name.as_str(), "move" | "runner-refresh"))
-    {
+        .collect();
+    acts.sort_by_key(|a| a.tier == crate::acts::Tier::Advanced);
+    let mut folded = false;
+    for a in acts {
+        if a.tier == crate::acts::Tier::Advanced && !folded {
+            out.push_str("<details><summary>Maintenance</summary>\n");
+            folded = true;
+        }
         let _ = writeln!(out, "<h3>{}</h3>", escape(&a.operation.label));
         if !a.operation.help.is_empty() {
             let _ = writeln!(out, "<p class=\"sub\">{}</p>", escape(&a.operation.help));
@@ -1360,6 +1375,9 @@ fn node_controls(status: &StatusView) -> String {
             &[]
         };
         out.push_str(&control(&a.operation.name, "Make this act", hints));
+    }
+    if folded {
+        out.push_str("</details>\n");
     }
     out.push_str(acts_are_the_clients());
     out

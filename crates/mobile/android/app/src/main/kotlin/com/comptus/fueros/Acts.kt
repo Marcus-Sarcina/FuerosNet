@@ -26,7 +26,7 @@ package com.comptus.fueros
 object Acts {
 
     /** The vocabulary this client reads. */
-    const val SURFACE = "rhtn/administration@1"
+    const val SURFACE = "rhtn/administration@2"
 
     /** **The scheme the node's page bounces an act back through.** */
     const val SCHEME = "rhtn-act"
@@ -39,6 +39,16 @@ object Acts {
         data class Choice(val of: List<String>) : Kind()
         data class Several(val of: List<String>) : Kind()
         object Keyhash : Kind()
+
+        /** **A member, by keyhash** [author, 2026-11-28]: drawn as the
+         *  people this identity knows, to choose from, and never as a
+         *  field for sixty-four hex digits. */
+        object Member : Kind()
+
+        /** **When something lapses** [author, 2026-11-28]: seconds since
+         *  the epoch or empty for never, drawn as never, a common span
+         *  or a date. */
+        object Expiry : Kind()
 
         /** **A kind this client does not draw**, named so it can say so
          *  rather than draw a field whose meaning it is guessing at. */
@@ -75,6 +85,10 @@ object Acts {
         val about: String,
         val brings: Brings,
         val parameters: List<Parameter>,
+        /** **Maintenance rather than what an operator comes for**
+         *  [author, 2026-11-28] (`rhtn_daemon::acts::Tier`): drawn folded
+         *  away where acts are listed. An act that names no tier is not. */
+        val advanced: Boolean = false,
     )
 
     /** One resource's acts, with the resource they are about. */
@@ -132,6 +146,7 @@ object Acts {
                 else -> Brings.UNKNOWN
             },
             parameters = Json.list(o["parameters"]).map { parameter(it) },
+            advanced = Json.string(o["tier"]) == "advanced",
         )
     }
 
@@ -152,6 +167,8 @@ object Acts {
                 "choice" -> Kind.Choice(of())
                 "several" -> Kind.Several(of())
                 "keyhash" -> Kind.Keyhash
+                "member" -> Kind.Member
+                "expiry" -> Kind.Expiry
                 else -> Kind.Unknown(named)
             },
         )
@@ -251,8 +268,40 @@ object Acts {
             } else {
                 "it is 64 lower-case hex digits"
             }
+        is Kind.Member ->
+            if (given.length == 64 && given.all { it in "0123456789abcdef" }) null else "choose who"
+        is Kind.Expiry ->
+            if (given.isNotEmpty() && given.all { it in '0'..'9' }) null else "it is a time, or never"
         is Kind.Unknown -> "this client does not draw a `${k.named}`"
     }
+
+    /** Somebody a member field offers: their keyhash, and what they are shown as. */
+    data class Person(val hex: String, val name: String)
+
+    /**
+     * **Who a member field offers** [author, 2026-11-28]: this identity
+     * first, then everyone it holds as a contact, each by the name they
+     * go by or the start of their key where none has been received; and
+     * the one a hint suggested, where it is nobody held, so a suggestion
+     * is never silently dropped.
+     */
+    fun people(me: Person?, contacts: List<Person>, hinted: String): List<Person> {
+        val out = mutableListOf<Person>()
+        me?.let { out += it.copy(name = "You" + if (it.name.isEmpty()) "" else " (${it.name})") }
+        for (c in contacts) {
+            if (out.none { it.hex == c.hex }) out += c.copy(name = c.name.ifEmpty { "${c.hex.take(8)}…" })
+        }
+        if (hinted.length == 64 && out.none { it.hex == hinted }) {
+            out += Person(hinted, "${hinted.take(8)}… (suggested)")
+        }
+        return out
+    }
+
+    /** The spans an expiry field offers beside never and a date, in days. */
+    val SPANS = listOf(7L, 30L, 90L)
+
+    /** `days` from `now`, as an expiry is sent: seconds since the epoch. */
+    fun lapsesIn(days: Long, now: Long): String = (now + days * 24 * 3600).toString()
 
     /**
      * **The body of an invocation**: the declared fields, in the order

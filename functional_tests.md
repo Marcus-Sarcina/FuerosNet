@@ -857,6 +857,7 @@ The Cargo workspace has **22 crates** (`crates/Cargo.toml`). Components below fo
 | OPS-036 | C | **A launched machine tries its first boot's steps again before giving up, keeps a record of where it got to, and its operator's client reads it** [author, 2026-11-28]. The script a machine runs once installs a program that fetches and starts the node: the engine's install and the image's pull each tried a bounded number of times with a lengthening pause, and one line written saying the step it is on, `started`, or which step failed for good with the last line that step printed. The client reads the line over the machine's ssh: while the boot is coming it says the step; where a step failed for good it stops waiting, names the step in a person's words and shows what the machine printed as text, held to what prints and to a length, and offers trying again, which runs the boot again for the image the first run named, or destroying the machine. No command is handed to the person. Test the program against an engine that fails on cue: a pull that fails twice is tried a third time and the node started; one that keeps failing is recorded with its last line after four attempts and nothing is started; a node that starts and exits is recorded with what it said; a second run with no image named takes the one recorded. Test the reading: each record, what is not a record, and a line carrying control characters. | L §10 |
 | OPS-037 | C | **A provider's refusal of the token itself is said as that, with the steps for making another** [author, 2026-11-28]. Where a provider answers that it does not accept the credential, or that the credential does not allow the act, the client says so in a sentence naming the provider and shows the provider's token steps, the provider already chosen; any other refusal is shown as the provider worded it. Test both answers, a refusal about the request, a transport failure and text that is no refusal. | L §10 |
 | OPS-038 | C | **What an operator's instances are owed is done when the operator's identity attaches, and from no screen** [author, 2026-10-27]. On an attach of an identity that runs instances, the client visits each: signs the next run where the held one is inside its last thirty days, contiguous from where it ends (UX-017); tells the instance its horizon; and re-signs its records where they name another address than the one it answers at. Nobody is asked and nothing is shown where it worked; what could not be done is one line. The screen that lists instances asks for the same visit and carries no renewal control of its own. An attach visits an instance at most once in a period, and a clock set back does not hold a visit off. An invitation is not part of the visit. | L §10; I §§4.4, 7 |
+| OPS-039 | C | **An instance declares a person as a member, a time as an expiry, its maintenance as maintenance, and a grant by what it says** [author, 2026-11-28]. The declared-act vocabulary carries two kinds beside the six, `member` and `expiry`, each the keyhash or the seconds the implementing route already read, and a tier on every act. A client draws a member as the people its identity knows to choose from, this identity first, and an expiry as never, a span or a date; it folds away the acts marked as maintenance, as the node's own page does. A grant is named by its own words wherever one is narrowed or withdrawn: a grant that has changed since is named by nothing, and a place in the list is refused. A clause naming one member takes the member chosen. Test the declaration's kinds and tiers, each act on its route with the new fields, the stale and the positional name refused, and each client's reading and drawing of both kinds. | I §8.3; L §10 |
 
 ### CLI, participant instrument and test-support integration
 
@@ -1144,7 +1145,7 @@ Open local parameters are not all specification defects: cache TTLs, queue cap, 
 
 ## 10. Document baseline and coverage totals
 
-This specification contains **641 numbered requirement/test families** across **27 ID prefixes**, in addition to the dispatch, boundary, retention and source-coverage matrices. They specify work to verify; they do not report executed passes.
+This specification contains **642 numbered requirement/test families** across **27 ID prefixes**, in addition to the dispatch, boundary, retention and source-coverage matrices. They specify work to verify; they do not report executed passes.
 
 | Prefix | Families |
 |---|---:|
@@ -1169,7 +1170,7 @@ This specification contains **641 numbered requirement/test families** across **
 | PKG | 25 |
 | APP | 21 |
 | UX | 34 |
-| OPS | 38 |
+| OPS | 39 |
 | TOOL | 7 |
 | SCH | 28 |
 | INT | 24 |

@@ -26,7 +26,7 @@
 //! and the node draws them, *"so an operator learns one idiom rather than
 //! one per package"* (`rhtn_node::resources::Operation`). **This is the
 //! same contract one level up.** The node declares its own acts in that
-//! same vocabulary, a client draws them natively and proves each
+//! same vocabulary, a client draws them natively and makes each
 //! invocation, and nothing about layout or behaviour is agreed between the
 //! two — only the field types, which were already a closed set because the
 //! node had to render every one of them.
@@ -37,7 +37,7 @@
 //! |---|---|---|
 //! | **what is shown** — the status, the rows, the planes, the counts | the node's | its own page, in the client's frame, read-only |
 //! | **what may be asked** | the node's, declared | [`Act`], drawn by whoever is asking |
-//! | **the asking** | the client's | one proved invocation on one route |
+//! | **the asking** | the client's | one invocation on one route |
 //!
 //! ## Three things a client needs and the page cannot give it
 //!
@@ -80,7 +80,10 @@ use rhtn_node::resources::{Kind, Operation, Parameter};
 /// field on an act — is a new version. **Bindings are only ever added
 /// within a version**, which is §9.3's rule for the host surface and is
 /// this one's for the same reason.
-pub const SURFACE: &str = "rhtn/administration@1";
+///
+/// **Version 2** [author, 2026-11-28] added two parameter kinds, `member`
+/// and `expiry`, and a `tier` on every act.
+pub const SURFACE: &str = "rhtn/administration@2";
 
 /// What an act is about, so a client knows what to fill in and what to
 /// ask.
@@ -135,6 +138,28 @@ impl Brings {
     }
 }
 
+/// **Whether an act is one an operator comes for, or one that keeps the
+/// machine running** [author, 2026-11-28]. A client draws the first
+/// where its person looks and folds the second away; nothing about what
+/// either does or who may ask for it differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    /// What an operator comes to do.
+    Routine,
+    /// Maintenance: reloading, stopping, the standing policy.
+    Advanced,
+}
+
+impl Tier {
+    /// Its name in the declaration.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Routine => "routine",
+            Tier::Advanced => "advanced",
+        }
+    }
+}
+
 /// One act this instance declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Act {
@@ -145,6 +170,16 @@ pub struct Act {
     pub about: About,
     /// What the client brings.
     pub brings: Brings,
+    /// Where a client draws it.
+    pub tier: Tier,
+}
+
+impl Act {
+    /// The same act, as maintenance.
+    fn advanced(mut self) -> Act {
+        self.tier = Tier::Advanced;
+        self
+    }
 }
 
 /// A parameter, shortly.
@@ -174,6 +209,7 @@ fn act(
         },
         about,
         brings,
+        tier: Tier::Routine,
     }
 }
 
@@ -204,7 +240,8 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
                     of: vec!["on".into(), "off".into()],
                 },
             )],
-        ),
+        )
+        .advanced(),
         act(
             "reload",
             "Re-read the hosting file",
@@ -212,7 +249,8 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
             About::Node,
             Brings::Nothing,
             Vec::new(),
-        ),
+        )
+        .advanced(),
         act(
             "stop",
             "Stop this node",
@@ -221,7 +259,8 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
             About::Node,
             Brings::Nothing,
             Vec::new(),
-        ),
+        )
+        .advanced(),
         act(
             "install",
             "Install a package on this machine",
@@ -235,7 +274,7 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
             Brings::HostKey,
             vec![
                 p("resource", "the resource it is hosted as", Kind::Keyhash),
-                p("owner", "whose horizon reaches it", Kind::Keyhash),
+                p("owner", "whose horizon reaches it", Kind::Member),
                 p(
                     "authority",
                     "the authority it answers under",
@@ -327,7 +366,8 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
             About::Node,
             Brings::SignedRunner,
             Vec::new(),
-        ),
+        )
+        .advanced(),
     ]
 }
 
@@ -342,8 +382,7 @@ pub const NODE_IMAGE_HINT: &str = "docker.io/sarcina/rhtnd:latest";
 ///
 /// **So the declaration is of this instant and not of this build.** A
 /// client that asks again after a grant gets a different one, which is
-/// what lets `at` be bounded by the grants that exist rather than by a
-/// number somebody guessed.
+/// what lets a grant be chosen from the grants that exist.
 pub fn resource_acts(view: &crate::operator::ResourceView, installed: bool) -> Vec<Act> {
     let roles: Vec<String> = view.roles.iter().map(|(r, _)| r.clone()).collect();
     let clauses = || {
@@ -373,18 +412,24 @@ pub fn resource_acts(view: &crate::operator::ResourceView, installed: bool) -> V
                 "that clause's parameter, where it takes one",
                 Kind::Text { max: 64 },
             ),
-            p(
-                "until",
-                "when it lapses, in seconds since the epoch; empty for never",
-                Kind::Text { max: 20 },
-            ),
+            p("member", "who, where it names one member", Kind::Member),
+            p("until", "when it lapses", Kind::Expiry),
         ],
     )];
     // **narrowing and withdrawing exist only where there is something to
-    // narrow**, and the grant is named by its place in the list the page
-    // shows, so the bound is the list's
+    // narrow**, and the grant is named by what it says [author,
+    // 2026-11-28], as the page shows it: a place in the list would name
+    // another grant once one before it was withdrawn
     if !view.grants.is_empty() {
-        let high = (view.grants.len() - 1) as i64;
+        let standing = || {
+            let mut of: Vec<String> = Vec::new();
+            for g in &view.grants {
+                if !of.contains(g) {
+                    of.push(g.clone());
+                }
+            }
+            Kind::Choice { of }
+        };
         out.push(act(
             "grant-narrow",
             "Narrow a grant",
@@ -394,13 +439,14 @@ pub fn resource_acts(view: &crate::operator::ResourceView, installed: bool) -> V
             Brings::Nothing,
             vec![
                 p("resource", "the resource", Kind::Keyhash),
-                p("at", "which grant", Kind::Number { low: 0, high }),
+                p("grant", "which grant", standing()),
                 p("of", "and also", Kind::Choice { of: clauses() }),
                 p(
                     "with",
                     "that clause's parameter, where it takes one",
                     Kind::Text { max: 64 },
                 ),
+                p("member", "who, where it names one member", Kind::Member),
             ],
         ));
         out.push(act(
@@ -411,7 +457,7 @@ pub fn resource_acts(view: &crate::operator::ResourceView, installed: bool) -> V
             Brings::Nothing,
             vec![
                 p("resource", "the resource", Kind::Keyhash),
-                p("at", "which grant", Kind::Number { low: 0, high }),
+                p("grant", "which grant", standing()),
             ],
         ));
     }
@@ -573,6 +619,12 @@ fn parameter_json(p: &Parameter) -> serde_json::Value {
         Kind::Keyhash => {
             o.insert("kind".into(), "keyhash".into());
         }
+        Kind::Member => {
+            o.insert("kind".into(), "member".into());
+        }
+        Kind::Expiry => {
+            o.insert("kind".into(), "expiry".into());
+        }
     }
     v
 }
@@ -585,6 +637,7 @@ pub fn act_json(a: &Act) -> serde_json::Value {
         "help": a.operation.help,
         "about": a.about.name(),
         "brings": a.brings.name(),
+        "tier": a.tier.name(),
         "parameters": a.operation.parameters.iter().map(parameter_json).collect::<Vec<_>>(),
     })
 }
@@ -614,6 +667,7 @@ pub fn declaration(
                 operation: op.clone(),
                 about: About::Resource,
                 brings: Brings::Nothing,
+                tier: Tier::Routine,
             }));
         }
         per.push(serde_json::json!({
@@ -672,6 +726,40 @@ mod tests {
         assert_eq!(brings("acknowledge"), Brings::Nothing);
     }
 
+    /// **The acts that keep a machine running are marked so, and the ones
+    /// an operator comes for are not** [author, 2026-11-28]; a member is
+    /// declared as one and an expiry as one, never as hex or a number.
+    // acceptance: DMN-40
+    // functional: OPS-039
+    #[test]
+    fn maintenance_is_marked_and_a_person_or_a_time_is_declared_as_what_it_is() {
+        let acts = node_acts(false);
+        let tier = |n: &str| acts.iter().find(|a| a.operation.name == n).expect(n).tier;
+        for n in ["acknowledge", "reload", "stop", "runner-refresh"] {
+            assert_eq!(tier(n), Tier::Advanced, "{n}");
+        }
+        for n in ["install", "upgrade", "running", "move"] {
+            assert_eq!(tier(n), Tier::Routine, "{n}");
+        }
+        let d = declaration(false, &[]);
+        assert_eq!(d["surface"], "rhtn/administration@2");
+        for a in d["node"].as_array().unwrap() {
+            assert!(
+                matches!(a["tier"].as_str(), Some("routine" | "advanced")),
+                "{}",
+                a["name"]
+            );
+        }
+        let install = acts.iter().find(|a| a.operation.name == "install").unwrap();
+        let owner = install
+            .operation
+            .parameters
+            .iter()
+            .find(|p| p.name == "owner")
+            .unwrap();
+        assert_eq!(owner.kind, Kind::Member);
+    }
+
     // acceptance: DMN-40
     #[test]
     fn a_toggle_is_labelled_by_what_it_does_rather_than_by_what_is_true() {
@@ -706,7 +794,11 @@ mod tests {
             for p in a["parameters"].as_array().unwrap() {
                 let kind = p["kind"].as_str().expect("a kind");
                 assert!(
-                    ["flag", "number", "text", "choice", "several", "keyhash"].contains(&kind),
+                    [
+                        "flag", "number", "text", "choice", "several", "keyhash", "member",
+                        "expiry"
+                    ]
+                    .contains(&kind),
                     "{kind} is not in the closed set"
                 );
                 match kind {

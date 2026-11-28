@@ -95,8 +95,9 @@ usage: rhtn <command> [...]
         grandclients, distance, most-trusted, top-fraction, joined-before,
         named.
   node grants --at <surface> --resource <keyhash>
-        The grants in force, numbered. A number is a position and moves
-        when a grant before it is withdrawn.
+        The grants in force, numbered. A number is this instrument's, read
+        off the listing as it stands; the node is told the grant's own
+        words, so a list that moved names nothing rather than another.
   node grant-narrow --at <surface> --resource <keyhash> --grant <n>
         --of <clause> [--with <value>]
         Add a clause to grant <n>, which is the and.
