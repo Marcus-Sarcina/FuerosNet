@@ -536,6 +536,10 @@ object Attachments {
             if (first == null) first = if (a == null) Connection.Detached else Connection.Attached(node, a.primary)
         }
         Model.connectionOf(id, first ?: Connection.Detached)
+        // **an identity that attached looks after the instances it runs**
+        // [2026-11-28]: their runs, their horizon and their records, with
+        // nobody asked and no screen open ([Upkeep])
+        if (missed < tabs.size) Gateway.appContext?.let { Upkeep.attached(it, id) }
         if (missed > 0) reattachLater(id, p, scope, attempt + 1)
     }
 

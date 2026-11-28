@@ -214,8 +214,8 @@ object OperatorStore {
      * Anything short of that leaves it unassigned. Off the main thread:
      * it is several round trips.
      */
-    fun assign(context: Context, by: String, i: Instance, token: String, to: Meet.Scope): Gateway.Placed {
-        val placed = Gateway.assign(by, i.at, token, to.id, i.endpoint.ifEmpty { null }, i.asn, i.zone.ifEmpty { null })
+    fun assign(context: Context, by: String, i: Instance, to: Meet.Scope): Gateway.Placed {
+        val placed = Gateway.assign(by, i.at, to.id, i.endpoint.ifEmpty { null }, i.asn, i.zone.ifEmpty { null })
         if (placed.taken) remember(context, by, assigned(i, to))
         return placed
     }

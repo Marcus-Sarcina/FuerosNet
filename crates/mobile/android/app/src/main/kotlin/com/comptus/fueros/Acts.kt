@@ -294,4 +294,14 @@ object Acts {
         }
         return out.toString("UTF-8")
     }
+
+    /**
+     * **Whether an act's answer says nothing reaches the resource yet**:
+     * the node's own line after an install whose roles are bound to
+     * nobody (`rhtn_daemon::administration`, `grants none`). What a shell
+     * offers the grant on, as the next step
+     * (`light-client-requirements.md` §10).
+     */
+    fun ungranted(answer: String?): Boolean =
+        answer?.lineSequence()?.any { it.trim() == "grants none" } == true
 }

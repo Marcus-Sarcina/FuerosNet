@@ -2158,6 +2158,17 @@ impl Surface {
             held(&self.endpoint_record),
             held(&self.anchor_entry),
         );
+        // **the last credential of the run it holds, as its operator signed
+        // it** [author, 2026-11-28]: a client renewing signs only over a
+        // transport key its identity has already signed for, which it
+        // checks on this, and opens the next run where this one ends. So
+        // a renewal needs nothing kept from the enrolment, and a device
+        // restored from its phrase renews as the one that launched this
+        // machine did. A credential is what this instance presents to
+        // every client in any case (§7), so showing it discloses nothing.
+        if let Some(last) = issued.iter().max_by_key(|i| i.not_after) {
+            said.push_str(&format!("credential {}\n", hex(&last.raw)));
+        }
         if let Some(e) = &entry {
             said.push_str(&format!(
                 "anchor-claims {}\nanchor-seqno {}\nanchor-series {}\nanchor-points {}\n",

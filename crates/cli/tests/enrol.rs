@@ -119,6 +119,64 @@ fn surface(token: [u8; 32], key: [u8; 32], fields: String, n: usize) -> (Socket,
     (addr, asked)
 }
 
+/// When the run the scripted instance holds ends.
+const ENDS: u64 = 1_800_000_000;
+
+/// **The line an instance shows its last credential in**: one this
+/// operator signed over the instance's key, ending at [`ENDS`].
+fn shows(me: &rhtn_crypto::SigningIdentity, key: &[u8; 32]) -> String {
+    let run = rhtn_crypto::delegation::issue_run(me, key, ENDS - 48 * 3600, 1);
+    format!("credential {}\n", hex(&run[0]))
+}
+
+/// **A renewal signs only over a key this identity has already signed
+/// for** [author, 2026-11-28]: it needs no token, and where the instance
+/// shows no credential, another identity's, or one over another key than
+/// it offers, nothing is signed and nothing is put.
+// functional: UX-017
+#[test]
+fn a_renewal_signs_only_over_a_key_this_identity_already_signed_for() {
+    let me = test_identity("bob");
+    let key = [9u8; 32];
+    let base = "phase serving\ncredentials 1\nrun-ends 1800000000\nendpoint-record held\n\
+                anchor-entry held\nsubtree 2\nanchor-claims 2\nanchor-seqno 3\n";
+    let ask = |at: String| rhtn_cli::enrol::Ask {
+        at,
+        token: None,
+        credentials: 2,
+        endpoint: None,
+        place: None,
+    };
+    for (what, shown) in [
+        ("none shown", String::new()),
+        ("another identity's", shows(&test_identity("alice"), &key)),
+        ("over another key", shows(&me, &[8u8; 32])),
+        ("not a credential", "credential 00ff\n".to_string()),
+    ] {
+        let (at, asked) = surface([7u8; 32], key, format!("{base}{shown}"), 1);
+        let refused = rhtn_cli::enrol::renew(&me, &ask(at.to_string()));
+        assert!(refused.is_err(), "{what}: {refused:?}");
+        assert_eq!(
+            asked.lock().unwrap().len(),
+            1,
+            "{what}: the fetch and nothing put"
+        );
+    }
+    // **and it opens where the credential ends, not where the instance
+    // says its run does**: the signed window is the fact
+    let lying = "phase serving\ncredentials 1\nrun-ends 1900000000\nendpoint-record held\n\
+                 anchor-entry held\nsubtree 2\nanchor-claims 2\nanchor-seqno 3\n";
+    let (at, asked) = surface([7u8; 32], key, format!("{lying}{}", shows(&me, &key)), 3);
+    let said = rhtn_cli::enrol::renew(&me, &ask(at.to_string())).expect("renewed");
+    assert!(said.contains("already signed for"), "{said}");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 3, "the fetch and two credentials");
+    let first = rhtn_crypto::verify::delegation(std::slice::from_ref(&me.public), &asked[1].1)
+        .expect("a credential of this identity's");
+    assert_eq!(first.key, key);
+    assert_eq!(first.not_before, ENDS, "contiguous with the one held");
+}
+
 #[test]
 fn a_renewal_signs_the_next_run_and_re_signs_the_entry_where_the_subtree_moved() {
     let me = test_identity("bob");
@@ -128,8 +186,9 @@ fn a_renewal_signs_the_next_run_and_re_signs_the_entry_where_the_subtree_moved()
     let point = rhtn_node::resolution::NetworkPoint::new([203, 0, 113, 9], Some(7431));
     let fields = format!(
         "phase serving\ncredentials 1\nrun-ends 1800000000\nendpoint-record held\n\
-         anchor-entry held\nsubtree 4\nanchor-claims 1\nanchor-seqno 3\nanchor-points {}\n",
-        hex(&point.encode_bytes())
+         anchor-entry held\nsubtree 4\nanchor-claims 1\nanchor-seqno 3\nanchor-points {}\n{}",
+        hex(&point.encode_bytes()),
+        shows(&me, &key)
     );
     // the fetch, one run credential, and the re-signed entry
     let (at, asked) = surface(token, key, fields, 3);
@@ -137,7 +196,7 @@ fn a_renewal_signs_the_next_run_and_re_signs_the_entry_where_the_subtree_moved()
         &me,
         &rhtn_cli::enrol::Ask {
             at: at.to_string(),
-            token,
+            token: None,
             credentials: 1,
             endpoint: None,
             place: None,
@@ -178,13 +237,14 @@ fn a_renewal_leaves_the_entry_alone_where_the_count_is_what_it_claims() {
     let key = [9u8; 32];
     let fields = "phase serving\ncredentials 1\nrun-ends 1800000000\nendpoint-record held\n\
                   anchor-entry held\nsubtree 2\nanchor-claims 2\nanchor-seqno 3\n"
-        .to_string();
+        .to_string()
+        + &shows(&me, &key);
     let (at, asked) = surface(token, key, fields, 2);
     let said = rhtn_cli::enrol::renew(
         &me,
         &rhtn_cli::enrol::Ask {
             at: at.to_string(),
-            token,
+            token: None,
             credentials: 1,
             endpoint: None,
             place: None,
@@ -221,7 +281,7 @@ fn an_enrolment_puts_the_provider_and_the_zone_in_the_records_it_signs() {
         &me,
         &rhtn_cli::enrol::Ask {
             at: at.to_string(),
-            token,
+            token: Some(token),
             credentials: 1,
             endpoint: Some(endpoint),
             place: Some((14_061, Some("nyc1".to_string()))),
@@ -251,7 +311,7 @@ fn an_enrolment_puts_the_provider_and_the_zone_in_the_records_it_signs() {
         &me,
         &rhtn_cli::enrol::Ask {
             at: at2.to_string(),
-            token,
+            token: Some(token),
             credentials: 1,
             endpoint: Some(endpoint),
             place: None,
@@ -292,15 +352,16 @@ fn a_renewal_places_the_addresses_it_carries_over_and_corrects_a_wrong_one() {
         .with_zone("ams3");
     let fields = format!(
         "phase serving\ncredentials 1\nrun-ends 1800000000\nendpoint-record held\n\
-         anchor-entry held\nsubtree 4\nanchor-claims 1\nanchor-seqno 3\nanchor-points {}\n",
-        hex(&standing.encode_bytes())
+         anchor-entry held\nsubtree 4\nanchor-claims 1\nanchor-seqno 3\nanchor-points {}\n{}",
+        hex(&standing.encode_bytes()),
+        shows(&me, &key)
     );
     let (at, asked) = surface(token, key, fields, 3);
     rhtn_cli::enrol::renew(
         &me,
         &rhtn_cli::enrol::Ask {
             at: at.to_string(),
-            token,
+            token: None,
             credentials: 1,
             endpoint: None,
             place: Some((14_061, Some("nyc1".to_string()))),

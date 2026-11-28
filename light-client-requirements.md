@@ -1963,7 +1963,11 @@ one that is true.
   mail between. No application is registered with any provider on the
   project's behalf, so the client ships nothing that names the project to a
   provider. A token the operator gave an expiry is replaced the same way
-  when it lapses. **The image is pulled from the reference registry unless the
+  when it lapses. **Say so when the provider refuses the token itself**
+  [author, 2026-11-28]: a provider that no longer accepts it, or says it
+  does not allow the act, is answered with that in a sentence and the
+  steps for making another, the provider already chosen, rather than
+  with the refusal as the provider worded it. **The image is pulled from the reference registry unless the
   operator names another**, which is how a custom or third-party node is
   launched by the same pages. Order the providers and zones offered as §6
   says, by concentration inside this operator's own horizon. **And record
@@ -2066,18 +2070,30 @@ one that is true.
   - **Say what the wait is for while it waits.** A first boot installs a
     container engine and pulls the node's image; an operator watching a blank
     screen cannot tell that from a failure.
+  - **Have the machine try again before it gives up, and keep a record of
+    where it got to** [author, 2026-11-28]. In the script it runs once, each
+    step that reaches the network, the engine's install and the image's pull,
+    is tried a bounded number of times with a pause that lengthens, so a
+    mirror or a registry that fails once does not leave a machine with no
+    node. The machine writes one line saying which step it is on, or which
+    step failed for good and the last thing that step printed.
+  - **Read that record over the machine's own ssh, and say what it says**
+    [author, 2026-11-28]. While the boot is still coming, say which step it
+    is on. Where a step failed for good, stop waiting, name the step and
+    show what it printed as text, and offer the two things there are to do:
+    try again, which runs the boot again on the same machine, or destroy the
+    machine and launch another. **Hand the person no command.**
   - **Open the machine's other door to tell the two apart.** A machine that
-    answers ssh and serves no node is a machine that is up and whose **node did
-    not start** — which is a different fact from a machine that is not answering
-    at all, and calls for a different act. **Stop waiting once that is known**:
-    the engine and the pull have had their chance by then.
-  - **Name the causes without claiming which it was.** The image could not be
-    pulled, the configuration was refused, the container started and exited —
-    in the order they happen. A client that asserted one of them would be
-    reporting something it did not look at.
-  - **Say where the truth is, and that it is reachable.** It is in the machine's
-    own log, which wants a shell this client does not have and the operator's
-    own derived key does open (§10's key above). Give them the command.
+    answers ssh, kept no record and serves no node is a machine that is up
+    and whose **node did not start** — which is a different fact from a
+    machine that is not answering at all, and calls for a different act.
+    **Stop waiting once that is known**: the engine and the pull have had
+    their chance by then.
+  - **Name the causes without claiming which it was.** That is what is left
+    to say of a machine that kept no record: the image could not be pulled,
+    the configuration was refused, the container started and exited — in the
+    order they happen. A client that asserted one of them would be reporting
+    something it did not look at.
   - **Keep the verdict with the instance**, not only in the line that was on
     screen: an operator who looked away should still find out what became of a
     machine they are paying for, and what is theirs to destroy.
@@ -2170,6 +2186,16 @@ one that is true.
   knows the machine it reaches. Refuse a machine that shows another key,
   and say so. Where no key is held for a machine, as on a device restored
   from the phrase, keep the one it shows first.
+- **Do what your instances are owed when you attach, and from no screen**
+  [author, 2026-10-27]. A run renewed inside its last thirty days [author,
+  2026-11-28], the horizon an instance is told, and its records re-signed where its address moved are
+  each this client's to sign or to state, and an operator who never opens
+  the screen that lists their instances owes them all the same. So make
+  the visit whenever the identity that runs an instance attaches, with
+  nobody asked: say nothing where it worked, and one line where something
+  could not be done. **An invitation is not among them**: it goes through
+  the person's own messaging app, and stays with the screen they are
+  looking at.
 - **Renew a run before it lapses, from where it ends** [author,
   2026-10-16]. An instance holds 45 credentials of 48 hours and signs none
   of them: it tells its operator before the last one
@@ -2177,10 +2203,16 @@ one that is true.
   that can answer**, since the key that signs a credential stays on the
   ceremony device (design §23.3). The next run opens exactly where the
   held run ends, which the instance reports, so the run stays contiguous
-  (`wire-format.md` §8.2) and nothing guesses from a clock; the proof over
-  the instance's transport key is checked again first, a renewal being no
-  more an occasion to sign for a stranger's key than an enrolment was; and
-  neither record of `infra-client-requirements.md` §4.4 is re-signed, a
-  renewal being about the credential alone.
+  (`wire-format.md` §8.2) and nothing guesses from a clock. **Sign it only
+  over a transport key this identity has already signed for** [author,
+  2026-11-28]: the instance shows the last credential of the run it holds
+  (`infra-client-requirements.md` §9.3), you check your own signature on
+  it, over the key the instance offers, and the next run opens where that
+  credential ends. A renewal is no more an occasion to sign for a
+  stranger's key than an enrolment was, and it needs nothing kept from
+  the enrolment, so a device restored from the phrase renews as the one
+  that launched the machine did. Neither record of
+  `infra-client-requirements.md` §4.4 is re-signed, a renewal being about
+  the credential alone.
 
 ---

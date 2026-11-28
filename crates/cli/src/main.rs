@@ -62,10 +62,11 @@ usage: rhtn <command> [...]
         one is corrected (I §4.4). The addresses themselves do not change.
         This is the provisioning page's work as an instrument: in a product
         the client does it (L §8.3). It crosses no protocol request.
-  node renew <identity> <surface> --token <64 hex> [--credentials <n>]
+  node renew <identity> <surface> [--credentials <n>]
         Sign the next run for an instance already enrolled, opening where
-        its current run ends (I §7). The proof is checked again; neither
-        record of §4.4 is re-signed.
+        its current run ends (I §7), and only over the transport key this
+        identity has already signed for, which the instance shows; no
+        token is needed. Neither record of §4.4 is re-signed.
 
   node install --at <surface> --identity <file> --resource <keyhash>
         --owner <keyhash> (--manifest <file> --image <ref> --authority <name>
@@ -370,7 +371,11 @@ fn do_node(rest: &[&str]) -> Result<String, String> {
                 .into(),
         );
     }
-    let token = token.ok_or("--token is 64 hex digits, the one the configuration carries")?;
+    // **an enrolment's alone**: a renewal signs only over a key this
+    // identity has already signed for, which the instance shows
+    if *sub == "enrol" && token.is_none() {
+        return Err("--token is 64 hex digits, the one the configuration carries".into());
+    }
     if credentials == 0 {
         return Err("a run of no credentials would enrol nothing".into());
     }

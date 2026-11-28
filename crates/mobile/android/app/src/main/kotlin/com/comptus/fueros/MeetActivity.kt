@@ -1333,14 +1333,12 @@ class MeetActivity : Activity() {
         Diag.event("meet.serve", "state" to "assigning", "subnet" to into.id.take(8))
         Thread({
             val i = OperatorStore.instances(this, by).firstOrNull { it.at == at }
-            val token = OperatorStore.prefs(this, by).getString("token:$at", null)
             val said = when {
                 // a screen recreated after the assignment went asks again
                 i != null && !i.unassigned && i.subnet == into.id -> "It serves $name."
                 i == null || !i.unassigned -> "This phone no longer holds it as serving no subnet, so nothing was signed."
-                token == null -> "This phone holds no token for it, so nothing was signed: it serves no subnet yet."
                 else -> {
-                    val placed = OperatorStore.assign(this, by, i, token, into)
+                    val placed = OperatorStore.assign(this, by, i, into)
                     val state = if (placed.taken) "assigned" else "refused"
                     Diag.event("meet.serve", "state" to state, "subnet" to into.id.take(8))
                     if (placed.taken) {

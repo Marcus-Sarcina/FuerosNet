@@ -47,6 +47,15 @@ class ActActivity : Activity() {
     private lateinit var narration: TextView
     private lateinit var answer: TextView
     private lateinit var fields: LinearLayout
+
+    /**
+     * **The step an install leaves owed** (`light-client-requirements.md`
+     * §10): a package's roles start bound to nobody, so an operator who
+     * has just installed one is offered the grant, rather than left to
+     * look for why it refuses them. Shown only once the node has said
+     * that nothing reaches the resource.
+     */
+    private lateinit var granting: Button
     private var at: String = ""
     private var act: Acts.Act? = null
     private val answers = LinkedHashMap<String, String>()
@@ -74,6 +83,10 @@ class ActActivity : Activity() {
             setTextColor(Palette.now.muted)
         }
         fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        granting = Button(this).apply {
+            text = "Choose who may reach it"
+            visibility = android.view.View.GONE
+        }
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -82,6 +95,7 @@ class ActActivity : Activity() {
             addView(narration)
             addView(fields)
             addView(answer)
+            addView(granting)
         }
         val root = ScrollView(this).apply { addView(body) }
         Screen.insetting(root)
@@ -338,6 +352,22 @@ class ActActivity : Activity() {
                     { "${it.message}" + (brought?.let { why -> "\n($why)" } ?: "") },
                 )
                 button.isEnabled = true
+                // **nobody may reach it yet, and the grant is the next
+                // step** (§10): the node says so in a line of its own, and
+                // the resource is the one this act named
+                val resource = answers["resource"].orEmpty()
+                if (Acts.ungranted(said.getOrNull()) && resource.isNotEmpty()) {
+                    granting.visibility = android.view.View.VISIBLE
+                    granting.setOnClickListener {
+                        startActivity(
+                            android.content.Intent(this, ActActivity::class.java)
+                                .putExtra("by", by)
+                                .putExtra("at", at)
+                                .putExtra("act", "grant")
+                                .putExtra("query", "resource=$resource"),
+                        )
+                    }
+                }
             }
         }.start()
     }

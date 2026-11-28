@@ -154,6 +154,21 @@ pub const ENABLE_SEALING: &str =
 /// readable on the host it lands on.
 pub const PACKAGE_RUNNER: &str = include_str!("../../packaging/package-runner.sh");
 
+/// **The program a machine fetches and starts its node with**
+/// (`packaging/first-boot.sh`) [author, 2026-11-28]: each step that
+/// reaches the network tried a bounded number of times, and what happened
+/// written as one line at [`BOOT_STATUS`], which the operator's client
+/// reads over the machine's own ssh ([`silence::boot`]) rather than
+/// handing its person a command.
+pub const FIRST_BOOT: &str = include_str!("../../packaging/first-boot.sh");
+
+/// Where [`FIRST_BOOT`] is installed on the machine.
+pub const FIRST_BOOT_PATH: &str = "/usr/local/bin/rhtn-first-boot";
+
+/// **Where a machine keeps the one line that says how its first boot
+/// stands**: outside the node's own state, which a move carries away.
+pub const BOOT_STATUS: &str = "/var/lib/rhtn-boot/status";
+
 /// **The runner's version**, as its own `RUNNER_VERSION=` line says: what a
 /// client compares a machine's against to say a newer runner is available
 /// [author, 2026-11-16]. A runner that names none is version 1, which is
@@ -296,6 +311,40 @@ pub fn node_config(token_hex: &str, quic: u16) -> String {
     )
 }
 
+/// **What a provider's refusal says of the credential itself**, where it
+/// is one [author, 2026-11-28]: a token the provider no longer accepts
+/// (it answered 401) or one that does not allow the act (403). Nothing
+/// for any other refusal, which is about the request and is shown as the
+/// provider worded it.
+///
+/// A token expires, and an operator who meets that as the provider's own
+/// sentence has to work out that the remedy is a new token; this says so,
+/// and a client shows the steps for making one beside it
+/// (`light-client-requirements.md` §10).
+///
+/// `refusal` is what a [`Provider`] returned: `<name> answered <status>`,
+/// with the provider's own words after it where it gave any.
+#[must_use]
+pub fn credential_said(refusal: &str) -> Option<String> {
+    let (name, rest) = refusal.split_once(" answered ")?;
+    let status: u16 = rest
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
+    match status {
+        401 => Some(format!(
+            "{name} no longer accepts this token: it expired, was cancelled, or was mistyped. \
+             Make a new one there and paste it here."
+        )),
+        403 => Some(format!(
+            "{name} accepted this token and it does not allow this. Make one there with the \
+             access the steps name, and paste it here."
+        )),
+        _ => None,
+    }
+}
+
 /// Where the image is pulled from and how it is run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
@@ -402,6 +451,22 @@ pub fn user_data(
                 .collect::<String>()
         ),
     };
+    // **the program that fetches and starts the node, and its record's
+    // first line**, written before any package is installed, so a client
+    // that looks early reads what the machine is doing
+    let first_boot: String = format!(
+        "\x20 - path: {FIRST_BOOT_PATH}\n\
+         \x20   permissions: '0755'\n\
+         \x20   content: |\n{}\
+         \x20 - path: {BOOT_STATUS}\n\
+         \x20   permissions: '0644'\n\
+         \x20   content: |\n\
+         \x20     installing-engine\n",
+        FIRST_BOOT
+            .lines()
+            .map(|l| format!("\x20     {l}\n"))
+            .collect::<String>()
+    );
     format!(
         "#cloud-config\n\
          package_update: true\n\
@@ -427,6 +492,7 @@ pub fn user_data(
          \x20     # the packages this instance hosts: none yet\n\
          {ssh}\
          {runner}\
+         {first_boot}\
          runcmd:\n\
          \x20 - {CLEAR_EXPIRY}\n\
          \x20 - mkdir -p {HOSTED_STATE}\n\
@@ -437,7 +503,7 @@ pub fn user_data(
          \x20 - {ENABLE_SECURITY_UPDATES}\n\
          \x20 - {ENABLE_SEALING}\n\
          \x20 - systemctl enable --now podman-restart.service\n\
-         \x20 - podman run -d --name rhtnd --restart=always --network=host -v /var/lib/rhtn:/var/lib/rhtn {}\n",
+         \x20 - {FIRST_BOOT_PATH} {}\n",
         image.reference()
     )
 }
@@ -1370,7 +1436,7 @@ mod tests {
                 .find(&format!("  - {ENABLE_SEALING}\n"))
                 .expect("sealing is enabled");
             assert!(
-                sealing < s[runcmd..].find("podman run").expect("the node"),
+                sealing < s[runcmd..].find(FIRST_BOOT_PATH).expect("the node"),
                 "{s}"
             );
         }
@@ -1378,8 +1444,58 @@ mod tests {
             ENABLE_SEALING.starts_with("tune2fs -O encrypt ")
                 && ENABLE_SEALING.ends_with("|| true")
         );
-        assert!(script.contains("-v /var/lib/rhtn:/var/lib/rhtn reg.example/x/rhtnd:abc123\n"));
+        // **the node is fetched and started by the first-boot program**
+        // [author, 2026-11-28], the last thing the machine runs once, with
+        // the image named: the program installed, and its record's first
+        // line written before any package is installed
+        assert!(
+            script.ends_with("  - /usr/local/bin/rhtn-first-boot reg.example/x/rhtnd:abc123\n"),
+            "{script}"
+        );
+        assert!(
+            script.contains("  - path: /usr/local/bin/rhtn-first-boot\n    permissions: '0755'\n"),
+            "{script}"
+        );
+        assert!(
+            script.contains(
+                "  - path: /var/lib/rhtn-boot/status\n    permissions: '0644'\n    content: |\n      installing-engine\n"
+            ),
+            "{script}"
+        );
+        assert!(
+            script.contains("      -v /var/lib/rhtn:/var/lib/rhtn \"$IMAGE\""),
+            "{script}"
+        );
         assert!(!script.contains("seed"));
+    }
+
+    // functional: OPS-037
+    #[test]
+    fn a_refused_credential_is_said_as_one_and_any_other_refusal_is_left_as_worded() {
+        let expired = credential_said("Hetzner answered 401: unable to authenticate").unwrap();
+        assert!(
+            expired.starts_with("Hetzner no longer accepts this token"),
+            "{expired}"
+        );
+        assert!(expired.contains("Make a new one"), "{expired}");
+        let narrow = credential_said("DigitalOcean answered 403: You are not authorized").unwrap();
+        assert!(
+            narrow.starts_with("DigitalOcean accepted this token"),
+            "{narrow}"
+        );
+        // with no words of the provider's after the status
+        assert!(credential_said("DigitalOcean answered 401").is_some());
+        // a refusal about the request, a transport failure, and text that
+        // is not a provider's refusal at all
+        for other in [
+            "DigitalOcean answered 422: region is unavailable",
+            "Hetzner answered 500",
+            "no route to host",
+            "",
+            "DigitalOcean answered: nothing",
+        ] {
+            assert_eq!(credential_said(other), None, "{other:?}");
+        }
     }
 
     // acceptance: PRT-08

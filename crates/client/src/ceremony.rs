@@ -8425,6 +8425,19 @@ impl Client {
         ))
     }
 
+    /// **Whether `credential` is a delegation this identity signed**, and
+    /// what it delegates: the transport key and the window
+    /// (`wire-format.md` §8.2). What a renewal checks before it signs the
+    /// next run [author, 2026-11-28]: only over a key this identity has
+    /// already signed for, from where that credential ends. Nothing where
+    /// the bytes are not a delegation or the signature is not this
+    /// identity's.
+    #[must_use]
+    pub fn own_delegation(&self, credential: &[u8]) -> Option<rhtn_crypto::verify::Delegation> {
+        let d = verify::delegation(std::slice::from_ref(&self.public), credential).ok()?;
+        (d.keyhash == self.keyhash()).then_some(d)
+    }
+
     /// A run of `count` contiguous delegations from `start`: what an
     /// instance or a desktop is provisioned with
     /// (`infra-client-requirements.md` §7).

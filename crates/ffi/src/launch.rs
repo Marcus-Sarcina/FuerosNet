@@ -325,6 +325,63 @@ pub fn launch_silence_label(ssh: bool, surface: bool, waited_secs: u64, gave_up:
     .to_string()
 }
 
+/// **What a provider's refusal says of the token itself**, where it is
+/// one (`rhtn_launch::credential_said`): the provider no longer accepts
+/// it, or it does not allow the act. A shell shows this with the steps
+/// for making a token, and any other refusal as the provider worded it.
+#[uniffi::export]
+#[must_use]
+pub fn launch_credential_said(refusal: String) -> Option<String> {
+    rhtn_launch::credential_said(&refusal)
+}
+
+/// **What a machine's own record of its first boot comes to**
+/// (`rhtn_launch::silence::boot`) [author, 2026-11-28]: read by the
+/// client over the machine's ssh ([`launch_boot_status_command`]), so its
+/// person is told which step failed and what it said rather than handed a
+/// command.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BootSaid {
+    /// What to tell the operator, as lines.
+    pub lines: Vec<String>,
+    /// Whether the boot failed for good: nothing further is coming unless
+    /// it is run again ([`launch_boot_retry_command`]).
+    pub failed: bool,
+    /// The label the instance is remembered under.
+    pub label: String,
+}
+
+/// Read a first-boot record; nothing where the text is not one.
+#[uniffi::export]
+#[must_use]
+pub fn launch_boot_said(
+    record: String,
+    host: String,
+    provider: String,
+    id: String,
+) -> Option<BootSaid> {
+    let b = rhtn_launch::silence::boot(&record)?;
+    Some(BootSaid {
+        lines: rhtn_launch::silence::said_of_boot(&b, &host, &provider, &id),
+        failed: b.failed(),
+        label: rhtn_launch::silence::label_of_boot(&b).to_string(),
+    })
+}
+
+/// The command that prints a machine's first-boot record.
+#[uniffi::export]
+#[must_use]
+pub fn launch_boot_status_command() -> String {
+    rhtn_launch::silence::BOOT_STATUS_COMMAND.to_string()
+}
+
+/// The command that runs a machine's first boot again.
+#[uniffi::export]
+#[must_use]
+pub fn launch_boot_retry_command() -> String {
+    rhtn_launch::silence::BOOT_RETRY_COMMAND.to_string()
+}
+
 /// How long a first boot may reasonably take before a wait stops being
 /// progress (`rhtn_launch::silence::FIRST_BOOT_SECS`).
 #[uniffi::export]

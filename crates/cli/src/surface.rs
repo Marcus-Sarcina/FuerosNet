@@ -110,6 +110,30 @@ pub fn exchange(
     }
 }
 
+/// **What a command on `machine` printed**, over its ssh with the
+/// operator's key: how an instrument reads a machine's own record of its
+/// first boot (`rhtn_launch::silence::boot`).
+pub fn run(
+    machine: &str,
+    key: &HostControlKey,
+    command: &str,
+    budget: Duration,
+) -> Result<String, String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    rt.block_on(async {
+        let session = rhtn_reach::Session::open(&rhtn_reach::Machine::at(machine, None), key)
+            .await
+            .map_err(|e| e.to_string())?;
+        let ran = session.run(command, budget).await;
+        session.close().await;
+        ran.map(|(_, out)| String::from_utf8_lossy(&out).into_owned())
+            .map_err(|e| e.to_string())
+    })
+}
+
 /// **Whether a failure is a machine that is not ready yet** rather than
 /// an answer: not reached, a key it has not been given yet, no node at
 /// its socket, or silence. What a launch waits through.

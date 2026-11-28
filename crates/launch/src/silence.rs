@@ -41,6 +41,18 @@
 //! said "the image could not be pulled" would be asserting something it
 //! did not look at. What it knows is that the node did not start and what
 //! the three reasons are; which one it was is on the machine.
+//!
+//! ## And then the client could look [author, 2026-11-28]
+//!
+//! Every client that holds the seed now opens the machine's ssh itself
+//! (`rhtn_reach`), so the one place the truth is has become a place it can
+//! read. The machine keeps one line saying how its first boot stands
+//! (`packaging/first-boot.sh`, [`crate::BOOT_STATUS`]), the client reads
+//! it ([`BOOT_STATUS_COMMAND`]), and [`boot`] turns it into what its
+//! person is told: what the machine is doing while it is still coming,
+//! and, where a step failed for good, **which step and what it said**,
+//! with trying again ([`BOOT_RETRY_COMMAND`]) or destroying the machine
+//! as the two things to do about it. Nobody is handed a command.
 
 /// What the client reached at the machine, and how long it waited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +86,147 @@ pub enum Silence {
     NodeDidNotStart,
     /// There was no silence.
     Serving,
+}
+
+/// **The command that prints a machine's first-boot record**, run over
+/// its ssh by the operator's client.
+pub const BOOT_STATUS_COMMAND: &str = "cat /var/lib/rhtn-boot/status";
+
+/// **The command that runs a machine's first boot again**, for the image
+/// its first run named: what a client asks for when its person says to
+/// try again. **Started and left**: a boot takes minutes, and the client
+/// reads its record as it did the first time rather than holding a
+/// session open for it.
+pub const BOOT_RETRY_COMMAND: &str =
+    "nohup /usr/local/bin/rhtn-first-boot > /dev/null 2>&1 < /dev/null &";
+
+/// The step of a first boot that failed for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The container engine could not be installed.
+    Engine,
+    /// The node's image could not be downloaded.
+    Pull,
+    /// The engine would not start the node.
+    Start,
+    /// The node started and exited, which is a node refusing its
+    /// configuration.
+    Exited,
+}
+
+/// **How a machine's first boot stands**, as its own record says
+/// (`packaging/first-boot.sh`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Boot {
+    /// The container engine is being installed.
+    Installing,
+    /// The node's image is being downloaded.
+    Pulling,
+    /// The node is being started.
+    Starting,
+    /// The node was started and stayed up.
+    Started,
+    /// A step failed after every attempt, and the last line it printed.
+    Failed {
+        /// Which step.
+        step: Step,
+        /// What it said, as the machine recorded it.
+        line: String,
+    },
+}
+
+impl Boot {
+    /// Whether the boot has failed for good: nothing further is coming
+    /// unless it is run again.
+    #[must_use]
+    pub fn failed(&self) -> bool {
+        matches!(self, Boot::Failed { .. })
+    }
+}
+
+/// **Read a machine's first-boot record.** Nothing where it is not one: a
+/// machine launched before the record existed prints an error, and what
+/// that says is nothing about its boot.
+///
+/// **The line it carries is the machine's and is shown as text**: held to
+/// what prints and to a length, since a machine is a party a seized node
+/// could speak for.
+#[must_use]
+pub fn boot(record: &str) -> Option<Boot> {
+    let line = record.lines().next()?.trim();
+    Some(match line {
+        "installing-engine" => Boot::Installing,
+        "pulling-image" => Boot::Pulling,
+        "starting-node" => Boot::Starting,
+        "started" => Boot::Started,
+        _ => {
+            let rest = line.strip_prefix("failed:")?;
+            let (step, said) = rest.split_once(' ').unwrap_or((rest, ""));
+            let step = match step {
+                "engine" => Step::Engine,
+                "pull" => Step::Pull,
+                "start" => Step::Start,
+                "exited" => Step::Exited,
+                _ => return None,
+            };
+            Boot::Failed {
+                step,
+                line: said
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(200)
+                    .collect::<String>()
+                    .trim()
+                    .to_string(),
+            }
+        }
+    })
+}
+
+/// **What to tell the operator of a machine whose first-boot record was
+/// read**: one line while it is still coming, and where it failed for
+/// good, which step, what it said, and the two things to do about it.
+#[must_use]
+pub fn said_of_boot(b: &Boot, host: &str, provider: &str, id: &str) -> Vec<String> {
+    let host = host.rsplit_once(':').map_or(host, |(h, _)| h);
+    match b {
+        Boot::Installing => vec![format!(
+            "waiting for {host}: it is installing its container engine"
+        )],
+        Boot::Pulling => vec![format!("waiting for {host}: it is downloading the node")],
+        Boot::Starting | Boot::Started => {
+            vec![format!("waiting for {host}: its node is starting")]
+        }
+        Boot::Failed { step, line } => {
+            let what = match step {
+                Step::Engine => "its container engine could not be installed",
+                Step::Pull => "the node could not be downloaded",
+                Step::Start => "the node could not be started",
+                Step::Exited => "the node started and stopped",
+            };
+            let said = if line.is_empty() {
+                String::new()
+            } else {
+                format!(": {line}")
+            };
+            vec![
+                format!("The node on {host} is not running: {what}{said}."),
+                format!(
+                    "Nothing is enrolled. Try again, or destroy machine {id} at {provider} \
+                     and launch another."
+                ),
+            ]
+        }
+    }
+}
+
+/// The label an instance whose first boot failed is remembered under.
+#[must_use]
+pub fn label_of_boot(b: &Boot) -> &'static str {
+    match b {
+        Boot::Failed { .. } => "launched, its node did not start",
+        _ => "launching",
+    }
 }
 
 /// Read the probe.
@@ -128,15 +281,10 @@ pub fn said(p: &Probed, host: &str, provider: &str, id: &str) -> Vec<String> {
             "Three things stop it, in the order they happen: the image could not be pulled; \
              the configuration was refused; the container started and exited."
                 .into(),
-            // **the one place the truth is, and the operator can reach
-            // it**: the key is derived from their own seed and this client
-            // shows it (`light-client-requirements.md` §10)
-            format!(
-                "Which of them it was is in the machine's own log, and your node-control ssh \
-                 key opens it: `ssh root@{} 'cloud-init status --long; podman ps -a; podman \
-                 logs --tail 20 rhtnd'`. This client cannot read it for you.",
-                host.rsplit_once(':').map_or(host, |(h, _)| h)
-            ),
+            // **where the machine kept a record of its first boot, the
+            // client has read it and says that instead** ([`said_of_boot`]);
+            // this is what is said of a machine that kept none
+            "This machine kept no record of which it was.".into(),
             format!(
                 "Nothing is enrolled, so there is nothing to undo here. Machine {id} at \
                  {provider} is running and is yours to destroy."
@@ -184,14 +332,12 @@ mod tests {
         assert!(whole.contains("could not be pulled"), "{whole}");
         assert!(whole.contains("configuration was refused"), "{whole}");
         assert!(whole.contains("started and exited"), "{whole}");
-        // the one place the truth is, reachable with the key the operator
-        // already holds, and the host without the surface's port on it
-        assert!(whole.contains("ssh root@203.0.113.9 "), "{whole}");
-        assert!(!whole.contains("root@203.0.113.9:7449"), "{whole}");
-        assert!(whole.contains("cloud-init status"), "{whole}");
-        assert!(whole.contains("logs --tail 20 rhtnd"), "{whole}");
-        // and it does not claim to know which it was
-        assert!(whole.contains("cannot read it for you"), "{whole}");
+        // **nobody is handed a command** [author, 2026-11-28]: a machine
+        // that kept a record has it read ([`said_of_boot`]), and one that
+        // kept none is said to have kept none
+        assert!(!whole.contains("ssh root@"), "{whole}");
+        assert!(!whole.contains("podman"), "{whole}");
+        assert!(whole.contains("kept no record"), "{whole}");
         // the machine is named, since every one of these ends in a choice
         // about that machine
         assert!(
@@ -242,6 +388,90 @@ mod tests {
             "{whole}"
         );
         assert_eq!(label(&out), "launched, not answering");
+    }
+
+    // acceptance: PRD-23
+    // functional: OPS-036
+    #[test]
+    fn a_first_boot_record_is_read_and_a_failure_is_said_with_its_step_and_its_line() {
+        assert_eq!(boot("installing-engine\n"), Some(Boot::Installing));
+        assert_eq!(boot("pulling-image"), Some(Boot::Pulling));
+        assert_eq!(boot("starting-node\n"), Some(Boot::Starting));
+        assert_eq!(boot("started\n"), Some(Boot::Started));
+        // what is not a record says nothing of the boot: a machine
+        // launched before one was kept, or a step this client has no
+        // word for
+        for not in [
+            "",
+            "cat: /var/lib/rhtn-boot/status: No such file or directory",
+            "failed:other x",
+            "failed",
+        ] {
+            assert_eq!(boot(not), None, "{not:?}");
+        }
+        let failed = boot("failed:pull Error: initializing source: 403 (Forbidden)\n").unwrap();
+        assert_eq!(
+            failed,
+            Boot::Failed {
+                step: Step::Pull,
+                line: "Error: initializing source: 403 (Forbidden)".into()
+            }
+        );
+        assert!(failed.failed() && !Boot::Pulling.failed());
+        let whole = said_of_boot(&failed, "203.0.113.9:7449", "digitalocean", "123").join("\n");
+        // which step, in a person's words, and what the machine said
+        assert!(
+            whole.contains("The node on 203.0.113.9 is not running: the node could not be downloaded: Error: initializing source: 403 (Forbidden)."),
+            "{whole}"
+        );
+        // the two things to do about it, and no command to type
+        assert!(
+            whole.contains("Try again, or destroy machine 123 at digitalocean"),
+            "{whole}"
+        );
+        assert!(
+            !whole.contains("ssh ") && !whole.contains("podman"),
+            "{whole}"
+        );
+        assert_eq!(label_of_boot(&failed), "launched, its node did not start");
+
+        // a step with nothing to say still names the step
+        let quiet = boot("failed:exited").unwrap();
+        let whole = said_of_boot(&quiet, "203.0.113.9", "hetzner", "9").join("\n");
+        assert!(whole.contains("the node started and stopped."), "{whole}");
+
+        // **a line is shown as text and held to a length**: control
+        // characters dropped, 200 characters kept
+        let long = format!("failed:start \u{1b}[31m{}", "x".repeat(400));
+        let Some(Boot::Failed { line, .. }) = boot(&long) else {
+            panic!("a failure")
+        };
+        assert!(
+            !line.contains('\u{1b}') && line.chars().count() == 200,
+            "{line}"
+        );
+
+        // while it is still coming, what it is doing, and nothing called
+        // a failure
+        for (b, doing) in [
+            (Boot::Installing, "installing its container engine"),
+            (Boot::Pulling, "downloading the node"),
+            (Boot::Starting, "its node is starting"),
+            (Boot::Started, "its node is starting"),
+        ] {
+            let whole = said_of_boot(&b, "203.0.113.9", "digitalocean", "123").join("\n");
+            assert!(whole.contains(doing), "{whole}");
+            assert!(!whole.contains("not running"), "{whole}");
+            assert_eq!(label_of_boot(&b), "launching");
+        }
+        // the commands a client runs name the record and the program the
+        // launch installed
+        assert_eq!(BOOT_STATUS_COMMAND, format!("cat {}", crate::BOOT_STATUS));
+        assert!(
+            BOOT_RETRY_COMMAND.starts_with(&format!("nohup {} ", crate::FIRST_BOOT_PATH))
+                && BOOT_RETRY_COMMAND.ends_with('&'),
+            "{BOOT_RETRY_COMMAND}"
+        );
     }
 
     // acceptance: PRD-23

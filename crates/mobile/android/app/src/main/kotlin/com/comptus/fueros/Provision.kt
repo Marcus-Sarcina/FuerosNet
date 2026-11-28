@@ -78,9 +78,14 @@ object Provision {
         val phase: String,
         /** How many credentials its run already carries. */
         val credentials: Int,
-        /** When its run ends, in seconds, or 0 where it holds none: what a
-         *  renewal starts from (`infra-client-requirements.md` §7). */
+        /** When its run ends, in seconds, or 0 where it holds none, as it
+         *  says (`infra-client-requirements.md` §7). */
         val runEnds: Long,
+        /** **The last credential of the run it holds**, as its operator
+         *  signed it, or null where it holds none: what a renewal checks
+         *  this identity's own signature on, and starts from the end of
+         *  ([Gateway.own]). */
+        val credential: ByteArray?,
         /** `held`, `wanted` or `unconfigured`, for each of §4.4's records. */
         val endpointRecord: String,
         val anchorEntry: String,
@@ -116,6 +121,7 @@ object Provision {
             phase = field(said, "phase") ?: "unknown",
             credentials = field(said, "credentials")?.toIntOrNull() ?: 0,
             runEnds = field(said, "run-ends")?.toLongOrNull() ?: 0,
+            credential = field(said, "credential")?.let { runCatching { unhex(it) }.getOrNull() },
             endpointRecord = field(said, "endpoint-record") ?: "unconfigured",
             anchorEntry = field(said, "anchor-entry") ?: "unconfigured",
             subtree = field(said, "subtree")?.toLongOrNull() ?: 0,

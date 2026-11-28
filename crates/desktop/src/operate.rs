@@ -544,6 +544,16 @@ pub fn said_script(act: &str, resource: Option<&str>, ok: bool, text: &str) -> S
     )
 }
 
+/// **Whether an act's answer says nothing reaches the resource yet**: the
+/// node's own line after an install whose roles are bound to nobody
+/// (`rhtn_daemon::administration`, `grants none`). What the window brings
+/// the grant into view on, as the next step
+/// (`light-client-requirements.md` §10).
+#[must_use]
+pub fn ungranted(answer: &str) -> bool {
+    answer.lines().any(|l| l.trim() == "grants none")
+}
+
 /// **A form filled with hints**, shown and scrolled to, sent by nobody.
 pub fn fill_script(act: &str, resource: Option<&str>, values: &[(String, String)]) -> String {
     let j = |s: &str| serde_json::Value::String(s.to_string()).to_string();
@@ -992,6 +1002,13 @@ mod tests {
         );
         assert_eq!(machine(&["nonsense".into()]), None);
         assert!(said_script("grant", Some("ab"), true, "granted \"x\"").contains("\\\"x\\\""));
+        // **an install that leaves nothing granted says so in a line of
+        // its own**, which is what the grant is offered on
+        assert!(ungranted(
+            "installed ab\ngrants none\nnext nobody may reach it until a role is granted on it"
+        ));
+        assert!(!ungranted("installed ab\ngrants 2, kept from before"));
+        assert!(!ungranted("the manifest grants none of them"));
         assert!(
             fill_script("install", None, &[("name".into(), "Ledger".into())])
                 .starts_with("fill(\"install\", null")

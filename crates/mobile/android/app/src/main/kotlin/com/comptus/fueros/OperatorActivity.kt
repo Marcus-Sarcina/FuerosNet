@@ -45,13 +45,14 @@ class OperatorActivity : Activity() {
     private var chosen: Meet.Scope? = null
 
     /**
-     * **The token this screen was given for an instance**, kept so a
-     * renewal need not be retyped. It is the instance's configuration
-     * secret, not an identity's: what it authorises is signing a run for
-     * **that** instance's key, and the fetch's proof is checked against
-     * it before anything is signed (§8.2). **An act needs none**: the
-     * surface is reached over the machine's ssh, and arriving is the
-     * authorisation ([Gateway.surface]).
+     * **The token minted for an instance at its launch**, kept only
+     * until it is enrolled: the fetch's proof is checked against it
+     * before the first run is signed (§8.2), and a launch whose node did
+     * not start is enrolled with it on a second try. **Nothing after
+     * enrolment needs it** [author, 2026-11-28]: an act arrives over the
+     * machine's ssh ([Gateway.surface]), and a renewal signs only over a
+     * key this identity has already signed for ([Gateway.own]). So it is
+     * forgotten once the run is taken.
      */
     /**
      * **The identity this screen acts for**, named by whoever opened it
@@ -80,6 +81,11 @@ class OperatorActivity : Activity() {
             .putString("token:$at", token).apply()
     }
 
+    /** The token is spent once the instance holds a run. */
+    private fun forgetToken(at: String) {
+        OperatorStore.prefs(this, by).edit().remove("token:$at").apply()
+    }
+
     private fun instances(): List<Instance> = OperatorStore.instances(this, by)
 
     private fun remember(i: Instance) = OperatorStore.remember(this, by, i)
@@ -89,6 +95,19 @@ class OperatorActivity : Activity() {
     private companion object {
         /** The one request code this screen opens another app under. */
         const val COMPOSE_REQUEST = 7447
+
+        /**
+         * What joins an instance's label to how its launch stands, where
+         * its node has not served yet: the label before it is the
+         * instance's own once it does.
+         */
+        const val NOT_STARTED = " — "
+
+        /** How a launch that has not served is labelled (`rhtn_launch::silence`). */
+        val STALLED = listOf("launched, its node did not start", "launched, not answering")
+
+        /** Whether `label` is an instance's whose node has not served yet. */
+        fun stalled(label: String): Boolean = STALLED.any { label.endsWith(NOT_STARTED + it) }
 
         /** What an instance serving no subnet is listed as. */
         const val NO_SUBNET = "an instance serving no subnet"
@@ -177,23 +196,14 @@ class OperatorActivity : Activity() {
     private fun drawInstances() {
         roll.removeAllViews()
         val held = instances()
-        // **the horizon is not a thing a screen remembers to send**
-        // [2026-11-04]. It hung off one of two "open its administration
-        // page" buttons and the other was the one an operator actually
-        // used, so a node was told nothing and nothing said why. Every
-        // instance this device holds a record of is caught up here, each
-        // time this list is drawn: idempotent, since a row the node holds
-        // at a later revision is answered `Stale` and nothing moves.
-        for (i in held) {
-            assertHorizon(i.at, narration)
-        }
-        // **and its records for where it answers now** [bench, 2026-11-17]:
-        // a node that moved, or whose provider changed its address, holds
-        // records naming the old one until this device signs new ones
-        for (i in held) {
-            if (i.unassigned) continue
-            val t = tokenFor(i.at) ?: continue
-            Thread { readdressIfMoved(i, t) }.start()
+        // **what its instances are owed is not a thing a screen remembers
+        // to do** [2026-11-04; 2026-11-28]: the run renewed, the horizon
+        // told and the records re-signed where the address moved all run
+        // when this identity attaches ([Upkeep]), looked at or not. The
+        // screen asks for the same visit now, and is told only what could
+        // not be done.
+        Upkeep.now(this, by) { lines ->
+            runOnUiThread { narration.text = (listOf(narration.text.toString()) + lines).filter { it.isNotBlank() }.joinToString("\n") }
         }
         // **and the invitations the same way**, for the same reason the
         // horizon is caught up here rather than hung off a button. The one
@@ -248,32 +258,17 @@ class OperatorActivity : Activity() {
                     }
                 },
             )
-            roll.addView(
-                Button(this).apply {
-                    // **a run is 45 × 48 h and nothing renewed it**
-                    // (`infra-client-requirements.md` §7): the next run
-                    // starts where this one ends, which the instance says
-                    text = "Renew its run"
-                    setOnClickListener {
-                        isEnabled = false
-                        narration.text = "asking ${i.at} where its run ends…"
-                        val token = tokenFor(i.at)
-                        if (token == null) {
-                            narration.text = "this screen holds no token for ${i.at}; " +
-                                "paste it above and enrol again, which renews too"
-                            isEnabled = true
-                        } else {
-                            Thread {
-                                val said = Gateway.renew(by, i.at, token, 45, i.subnet, i.unassigned)
-                                runOnUiThread {
-                                    narration.text = said.joinToString("\n")
-                                    isEnabled = true
-                                }
-                            }.start()
-                        }
-                    }
-                },
-            )
+            // **a machine whose node did not start is tried again from
+            // here** [author, 2026-11-28]: its first boot run again, and
+            // enrolled when its node answers
+            if (i.remoteId.isNotEmpty() && stalled(i.label)) {
+                roll.addView(
+                    Button(this).apply {
+                        text = "Try again"
+                        setOnClickListener { tryAgain(i, this) }
+                    },
+                )
+            }
             roll.addView(
                 Button(this).apply {
                     text = "Forget it here"
@@ -330,13 +325,6 @@ class OperatorActivity : Activity() {
                     text = "Serve ${s.label()}"
                     setOnClickListener {
                         isEnabled = false
-                        val token = tokenFor(i.at)
-                        if (token == null) {
-                            narration.text = "this screen holds no token for ${i.at}, so nothing was signed; " +
-                                "paste it above and enrol again"
-                            isEnabled = true
-                            return@setOnClickListener
-                        }
                         narration.text = "signing its records for ${s.label()}…"
                         Thread {
                             // the record as it stands, so a second press
@@ -345,7 +333,7 @@ class OperatorActivity : Activity() {
                             val said = if (now == null) {
                                 "${i.at} no longer serves no subnet here, so nothing was signed"
                             } else {
-                                val placed = OperatorStore.assign(this@OperatorActivity, by, now, token, s)
+                                val placed = OperatorStore.assign(this@OperatorActivity, by, now, s)
                                 val state = if (placed.taken) "assigned" else "refused"
                                 Diag.event("operator.assign", "state" to state, "subnet" to s.id.take(8))
                                 (if (placed.taken) "it serves ${s.label()}: " else "it was not assigned, and serves no subnet yet: ") +
@@ -585,7 +573,6 @@ class OperatorActivity : Activity() {
                                     endpoint = ask.endpoint.orEmpty(),
                                 ),
                             )
-                            rememberToken(ask.at, ask.token)
                             drawInstances()
                             // **and it is told who is in the horizon it
                             // serves** [author, 2026-11-04]: a node learns
@@ -913,7 +900,8 @@ class OperatorActivity : Activity() {
                     runOnUiThread {
                         isEnabled = true
                         if (r.isFailure || s.isFailure) {
-                            narration.text = (r.exceptionOrNull() ?: s.exceptionOrNull())?.message ?: "refused"
+                            val why = (r.exceptionOrNull() ?: s.exceptionOrNull())?.message
+                            narration.text = tokenRefused(provider, why) ?: why ?: "refused"
                             return@runOnUiThread
                         }
                         allRegions = r.getOrThrow().filter { it.available }
@@ -1012,7 +1000,7 @@ class OperatorActivity : Activity() {
                     fun show() = runOnUiThread { narration.text = said.joinToString("\n") }
                     val launched = provider.launch(cred, plan, "rhtn-${minted.take(8)}", Launch.userData(by, material, minted, plan.registry, plan.tag, hostKey = hostKey))
                     val id = launched.getOrElse {
-                        said += "launch refused: ${it.message}"; show(); runOnUiThread { isEnabled = true }; return@Thread
+                        said += tokenRefused(provider, it.message) ?: "launch refused: ${it.message}"; show(); runOnUiThread { isEnabled = true }; return@Thread
                     }.id
                     said += "${provider.name} created machine $id in ${region.slug}; waiting for its address"; show()
                     var ip: String? = null
@@ -1036,33 +1024,49 @@ class OperatorActivity : Activity() {
                     val up = began + 8 * 60_000
                     var answered = false
                     // **the wait says what it is waiting for, and stops as
-                    // soon as the answer is known** [author, 2026-11-02]:
-                    // a machine answering ssh with no node has had its
-                    // engine and its pull, so there is nothing further to
-                    // wait for ([Launch.silence])
+                    // soon as the answer is known** [author, 2026-11-02].
+                    // **What the machine is doing is read from the
+                    // machine** [author, 2026-11-28]: its own record of
+                    // its first boot, over its ssh ([Launch.boot]), so a
+                    // step that failed for good ends the wait with what
+                    // it said. A machine that answers ssh and keeps no
+                    // record has had its engine and its pull by the end
+                    // of a first boot's time ([Launch.silence]).
                     var reachedSsh = false
                     var waited = 0L
+                    var boot: Launch.Boot? = null
                     while (!answered && System.currentTimeMillis() < up) {
                         Thread.sleep(10_000)
                         waited = (System.currentTimeMillis() - began) / 1000
                         answered = Provision.fetch(by, surface).isSuccess
                         if (answered) break
                         reachedSsh = Launch.reachable(ip, 22)
-                        if (reachedSsh && waited >= Launch.firstBootSeconds()) break
+                        boot = if (reachedSsh) Launch.boot(by, surface, provider.name, id) else null
+                        if (boot?.failed == true) break
+                        if (boot == null && reachedSsh && waited >= Launch.firstBootSeconds()) break
                         // one progress line, replaced rather than piled up
                         if (said.isNotEmpty() && said.last().startsWith("waiting ")) {
                             said.removeAt(said.size - 1)
                         }
-                        said += Launch.silence(reachedSsh, false, waited, false, surface, provider.name, id)
+                        said += boot?.lines ?: Launch.silence(reachedSsh, false, waited, false, surface, provider.name, id)
                         show()
                     }
                     if (!answered) {
-                        // **what it was, and the one place the truth is**:
-                        // the client cannot read the machine's log, and
-                        // the operator's own key can
-                        said += Launch.silence(reachedSsh, false, waited, true, surface, provider.name, id)
-                        val how = Launch.silenceLabel(reachedSsh, false, waited, true)
-                        remember(Instance(surface, subnet, "$label — $how", provider.name.lowercase(), id, Launch.RUNNER_VERSION))
+                        // **what it was, in the machine's own words where
+                        // it kept them**, and remembered with what a
+                        // second try needs to enrol it ([tryAgain])
+                        if (said.isNotEmpty() && said.last().startsWith("waiting ")) {
+                            said.removeAt(said.size - 1)
+                        }
+                        said += boot?.takeIf { it.failed }?.lines
+                            ?: Launch.silence(reachedSsh, false, waited, true, surface, provider.name, id)
+                        val how = boot?.takeIf { it.failed }?.label ?: Launch.silenceLabel(reachedSsh, false, waited, true)
+                        remember(
+                            Instance(
+                                surface, subnet, "$label$NOT_STARTED$how", provider.name.lowercase(), id, Launch.RUNNER_VERSION,
+                                endpoint = "$ip:${Launch.QUIC_PORT}", asn = provider.asn, zone = region.slug,
+                            ),
+                        )
                         rememberToken(surface, minted)
                         show(); runOnUiThread { isEnabled = true; drawInstances() }; return@Thread
                     }
@@ -1093,7 +1097,7 @@ class OperatorActivity : Activity() {
                                     zone = region.slug,
                                 ),
                             )
-                            rememberToken(surface, minted)
+                            forgetToken(surface)
                             // **the launch enrols too, and this is the path
                             // a new machine actually takes** [2026-11-04]:
                             // the first wiring of this put it only on the
@@ -1184,7 +1188,6 @@ class OperatorActivity : Activity() {
             narration.text = Runner.EARLIER
             return
         }
-        val oldToken = tokenFor(i.at) ?: run { narration.text = "no enrolment token is held for ${i.at}, so its records could not be signed where it lands"; return }
         val oldCred = Gateway.providerCredentials(by)[i.provider]
         val oldProvider = Launch.providers().firstOrNull { it.name.lowercase() == i.provider }
         val material = Gateway.materialHex(by) ?: run { narration.text = "the kernel is not running"; return }
@@ -1207,7 +1210,9 @@ class OperatorActivity : Activity() {
                 "rhtn-${fresh.take(8)}",
                 Launch.userData(by, material, fresh, plan.registry, plan.tag, hostKey = hostKey),
             )
-            val id = launched.getOrElse { return@Thread stop("launch refused: ${it.message}; nothing moved") }.id
+            val id = launched.getOrElse {
+                return@Thread stop((Launch.credentialSaid(it.message) ?: "launch refused: ${it.message}.") + " Nothing moved.")
+            }.id
             said += "${provider.name} created machine $id in ${plan.region}; waiting for its address"; show()
             var ip: String? = null
             val deadline = System.currentTimeMillis() + 5 * 60_000
@@ -1238,15 +1243,11 @@ class OperatorActivity : Activity() {
                         if (gone) ", and machine $id is destroyed" else ", and machine $id is still running",
                 )
             }
-            // **arrived means the node it was is answering there**: the
-            // fetch's proof checks under the token this client already
-            // holds for it, which the fresh node it replaced never held
-            fun arrived(): Boolean {
-                val got = Provision.fetch(by, surface).getOrNull() ?: return false
-                return runCatching {
-                    uniffi.rhtn_ffi.enrolmentProofChecks(Provision.unhex(oldToken), got.nonce, got.transportKey, got.proof)
-                }.getOrDefault(false)
-            }
+            // **arrived means the node it was is answering there**: it
+            // shows a credential this identity signed over the key it
+            // offers, which the fresh node it replaced holds none of
+            // ([Gateway.own])
+            fun arrived(): Boolean = Gateway.own(by, surface).isSuccess
             val landed = System.currentTimeMillis() + 10 * 60_000
             while (!arrived() && System.currentTimeMillis() < landed) Thread.sleep(10_000)
             if (!arrived()) {
@@ -1262,7 +1263,7 @@ class OperatorActivity : Activity() {
             } else if (point == null) {
                 listOf("$ip is not an address a record can name")
             } else {
-                Gateway.readdress(by, surface, oldToken, listOf(point), i.subnet)
+                Gateway.readdress(by, surface, listOf(point), i.subnet)
             }
             remember(
                 i.copy(
@@ -1275,7 +1276,6 @@ class OperatorActivity : Activity() {
                     zone = plan.region,
                 ),
             )
-            rememberToken(surface, oldToken)
             forget(i.at)
             Gateway.keyhash(by)?.let { me -> Attachments.serveFrom(by, this@OperatorActivity, me, "$ip:${Launch.QUIC_PORT}") }
             if (oldProvider != null && oldCred != null) {
@@ -1289,21 +1289,59 @@ class OperatorActivity : Activity() {
     }
 
     /**
-     * **Re-sign an instance's records where they name another address**
-     * than the one it answers at: each point keeps what it was signed
-     * with but the address. Quiet where they agree.
+     * **Run a machine's first boot again, and enrol its node when it
+     * answers** [author, 2026-11-28]: for a machine whose node did not
+     * start. The wait reads the machine's own record as the launch's did,
+     * and ends with what the failing step said where it fails again.
      */
-    private fun readdressIfMoved(i: Instance, token: String) {
-        if (i.unassigned) return
-        val got = Provision.fetch(by, i.at).getOrNull() ?: return
-        val here = Relocate.host(i.at)
-        val named = got.anchorPoints.mapNotNull { Provision.pointIp(it) }
-        if (named.isEmpty() || here in named) return
-        val points = got.anchorPoints.mapNotNull { Provision.pointAt(it, here) }
-        if (points.isEmpty()) return
-        val said = Gateway.readdress(by, i.at, token, points, i.subnet)
-        Diag.event("operator.readdress", "from" to named.joinToString(","), "to" to here, "said" to said.joinToString(" / "))
-        runOnUiThread { narration.text = "its records named ${named.joinToString()}, and it answers at $here:\n" + said.joinToString("\n") }
+    private fun tryAgain(i: Instance, button: Button) {
+        val token = tokenFor(i.at) ?: run {
+            narration.text = "this phone did not launch that machine, so it holds nothing to enrol it with"
+            return
+        }
+        button.isEnabled = false
+        Thread {
+            val said = mutableListOf<String>()
+            fun show() = runOnUiThread { narration.text = said.joinToString("\n") }
+            fun stop(lines: List<String>) { said += lines; show(); runOnUiThread { button.isEnabled = true; drawInstances() } }
+            if (!Launch.bootAgain(by, i.at)) {
+                return@Thread stop(listOf("the machine at ${Relocate.host(i.at)} did not answer, so nothing was tried"))
+            }
+            said += "waiting for ${Relocate.host(i.at)}: trying again"; show()
+            val up = System.currentTimeMillis() + 10 * 60_000
+            var answered = false
+            var boot: Launch.Boot? = null
+            while (!answered && System.currentTimeMillis() < up) {
+                Thread.sleep(10_000)
+                answered = Provision.fetch(by, i.at).isSuccess
+                if (answered) break
+                boot = Launch.boot(by, i.at, i.provider, i.remoteId)
+                if (boot?.failed == true) break
+                if (said.isNotEmpty() && said.last().startsWith("waiting ")) said.removeAt(said.size - 1)
+                said += boot?.lines ?: listOf("waiting for ${Relocate.host(i.at)}")
+                show()
+            }
+            if (said.isNotEmpty() && said.last().startsWith("waiting ")) said.removeAt(said.size - 1)
+            if (!answered) {
+                return@Thread stop(
+                    boot?.takeIf { it.failed }?.lines
+                        ?: listOf("the node on ${Relocate.host(i.at)} has not answered yet; try again, or destroy the machine"),
+                )
+            }
+            said += "its node answers; enrolling"; show()
+            said += Gateway.enrol(by, i.at, token, 7, i.endpoint.ifEmpty { null }, i.subnet, i.asn, i.zone.ifEmpty { null })
+            val took = said.any { it.startsWith("credential") }
+            if (took) {
+                val none = said.contains(Gateway.SERVES_NONE)
+                remember(i.copy(label = if (none) NO_SUBNET else i.label.substringBeforeLast(NOT_STARTED), unassigned = none))
+                forgetToken(i.at)
+                assertHorizon(i.at, narration)
+                if (i.endpoint.isNotEmpty()) {
+                    Gateway.keyhash(by)?.let { me -> Attachments.serveFrom(by, this@OperatorActivity, me, i.endpoint) }
+                }
+            }
+            stop(emptyList())
+        }.start()
     }
 
     /**
@@ -1337,10 +1375,23 @@ class OperatorActivity : Activity() {
         Thread {
             val r = provider.destroy(cred, i.remoteId)
             runOnUiThread {
-                narration.text = r.fold({ "destroyed machine ${i.remoteId}" }, { "destroy refused: ${it.message}" })
+                narration.text = r.fold({ "destroyed machine ${i.remoteId}" }, { Launch.credentialSaid(it.message) ?: "destroy refused: ${it.message}" })
                 if (r.isSuccess) { forget(i.at); drawInstances() }
             }
         }.start()
+    }
+
+    /**
+     * **A provider's refusal of the token itself, said as that, with the
+     * steps for making another** [author, 2026-11-28]
+     * (`light-client-requirements.md` §10): a token expires, and the
+     * remedy is a new one from the provider's own page, which the button
+     * beside the field opens. Null for any other refusal.
+     */
+    private fun tokenRefused(provider: Launch.Provider, refusal: String?): String? {
+        val said = Launch.credentialSaid(refusal) ?: return null
+        return said + "\n\n" + provider.tokenWalkthrough.withIndex()
+            .joinToString("\n") { (n, step) -> "${n + 1}. $step" }
     }
 
     /** What the screen was asked to do, so the thread carries no views. */

@@ -88,11 +88,13 @@ class OperatorStoreTest {
         val screen = File("src/main/kotlin/com/comptus/fueros/OperatorActivity.kt").readText()
         assertTrue(screen.contains("for (inst in instances()) {\n            // **nobody is invited"))
         assertTrue(screen.contains("if (inst.unassigned) continue"))
-        assertTrue(screen.contains("if (i.unassigned) return"))
-        assertTrue(screen.contains("Gateway.renew(by, i.at, token, 45, i.subnet, i.unassigned)"))
+        val upkeep = File("src/main/kotlin/com/comptus/fueros/Upkeep.kt").readText()
+        assertTrue(upkeep.contains("if (!i.unassigned) {"))
+        assertTrue(upkeep.contains("Gateway.renew(by, i.at, RUN, i.subnet, i.unassigned)"))
+        // the typed enrolment, the launch's, and a stalled launch tried again
         assertEquals(
             "an enrolment's record is unassigned exactly where enrolment said so",
-            2,
+            3,
             Regex("""val none = said\.contains\(Gateway\.SERVES_NONE\)""").findAll(screen).count(),
         )
     }
@@ -141,8 +143,8 @@ class OperatorStoreTest {
         // screen and the adoption's answer
         val screen = File("src/main/kotlin/com/comptus/fueros/OperatorActivity.kt").readText()
         val meet = File("src/main/kotlin/com/comptus/fueros/MeetActivity.kt").readText()
-        assertTrue(screen.contains("OperatorStore.assign(this@OperatorActivity, by, now, token, s)"))
-        assertTrue(meet.contains("OperatorStore.assign(this, by, i, token, into)"))
+        assertTrue(screen.contains("OperatorStore.assign(this@OperatorActivity, by, now, s)"))
+        assertTrue(meet.contains("OperatorStore.assign(this, by, i, into)"))
         assertTrue(screen.contains("OperatorStore.assignable(Gateway.subnets(by).map(Meet.Scope::of))"))
         assertFalse("the adoption's question is gated on the record's flag alone", meet.contains("Gateway.unassigned(by)"))
     }

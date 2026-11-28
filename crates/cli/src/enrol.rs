@@ -31,8 +31,9 @@ pub struct Ask {
     /// Where the surface is: its socket's path on this machine, or the
     /// machine it is on ([`crate::surface::at`]).
     pub at: String,
-    /// The token the configuration carried, 32 bytes of hex.
-    pub token: [u8; 32],
+    /// The token the configuration carried, 32 bytes of hex: what an
+    /// enrolment checks the fetch's proof under. A renewal needs none.
+    pub token: Option<[u8; 32]>,
     /// How many credentials the run carries. Each is 48 hours
     /// (`wire-format.md` §8.2), so the default is a fortnight.
     pub credentials: usize,
@@ -49,9 +50,13 @@ pub struct Ask {
 
 /// **Renew a run before it lapses** (`infra-client-requirements.md` §7):
 /// the instance says where its run ends, and the next run opens exactly
-/// there, contiguous as §8.2 requires. The proof is checked again first —
-/// a key that is not this instance's gets no signature of this operator's,
-/// renewal or not.
+/// there, contiguous as §8.2 requires. **Only over a transport key this
+/// identity has already signed for** [author, 2026-11-28]: the instance
+/// shows the last credential of its run, and the next run is signed over
+/// the key that credential delegates, from where it ends, once this
+/// identity's own signature on it has checked. So a renewal needs no
+/// token, and a key that is not this instance's gets no signature of
+/// this operator's.
 ///
 /// **And the anchor entry is re-signed where the subtree has moved under
 /// it** [author, 2026-10-26]. §4.4 has the entry re-signed "when the
@@ -65,18 +70,33 @@ pub struct Ask {
 pub fn renew(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
     let to = Reached::of(me, ask)?;
     let mut out = String::new();
-    let seen = checked(&to, &ask.token, &mut out)?;
-    if seen.ends == 0 {
+    let (seen, _) = fetched(&to)?;
+    let Some(shown) = &seen.credential else {
         return Err(format!(
             "the instance at {} holds no run to renew: `node enrol` signs its first",
             ask.at
         ));
-    }
+    };
+    // **this identity's own signature, over the key it is offered**: a
+    // credential anybody could have copied still names only the key its
+    // holder has, so a run signed over that key is worth nothing to
+    // anybody else
+    let held = rhtn_crypto::verify::delegation(std::slice::from_ref(&me.public), shown)
+        .ok()
+        .filter(|d| d.keyhash == me.public.keyhash && d.key == seen.key)
+        .ok_or_else(|| {
+            format!(
+                "**nothing was signed**: what answered at {} shows no credential of this \
+                 identity's over the key it offers",
+                to.at
+            )
+        })?;
     out.push_str(&format!(
-        "the run ends at {}; the next opens there\n",
-        seen.ends
+        "transport key {}, already signed for; the run ends at {} and the next opens there\n",
+        hex(&seen.key),
+        held.not_after
     ));
-    let run = issue_run(me, &seen.key, seen.ends, ask.credentials);
+    let run = issue_run(me, &seen.key, held.not_after, ask.credentials);
     for (i, d) in run.iter().enumerate() {
         let said = push(&to, "/node/run", d)?;
         out.push_str(&format!("credential {} of {}: {said}\n", i + 1, run.len()));
@@ -148,11 +168,11 @@ fn reanchored(
     ))
 }
 
-/// What the fetch said, once its proof has checked.
+/// What the fetch said.
 struct Seen {
     key: [u8; 32],
-    /// When the run it holds ends, or 0 where it holds none.
-    ends: u64,
+    /// The last credential of the run it holds, as it showed it.
+    credential: Option<Vec<u8>>,
     /// The subtree this instance counts beneath itself now (§4.4).
     subtree: u64,
     /// What its anchor entry claims, the sequence number it carries and
@@ -160,20 +180,16 @@ struct Seen {
     anchor: Option<(u64, rhtn_archive::tx::Seqno, Vec<NetworkPoint>)>,
 }
 
-/// The fetch and its proof, which both commands do first.
+/// The fetch with its proof checked under `token`, which an enrolment
+/// does first: nothing has been signed for this instance yet, so the
+/// token its configuration carried is all that says the key is its own.
 fn checked(to: &Reached, token: &[u8; 32], out: &mut String) -> Result<Seen, String> {
-    let nonce: [u8; 16] = rhtn_transport::tls::random_bytes::<16>();
-    let (code, got) = to.ask("GET", &format!("/node?nonce={}", hex(&nonce)), b"")?;
-    if code != 200 {
-        return Err(format!("the surface refused the fetch:\n{got}"));
-    }
+    let (seen, (nonce, shown)) = fetched(to)?;
     let addr = &to.at;
-    let key_hex = field(&got, "transport").ok_or("the answer carries no transport key")?;
-    let shown = field(&got, "proof").ok_or("the answer carries no proof")?;
-    let key: [u8; 32] = unhex(&key_hex)
-        .and_then(|b| b.try_into().ok())
-        .ok_or("the transport key is not 32 bytes of hex")?;
-    let want = hex(&rhtn_daemon::administration::proof(token, &nonce, &key));
+    let key_hex = hex(&seen.key);
+    let want = hex(&rhtn_daemon::administration::proof(
+        token, &nonce, &seen.key,
+    ));
     if want != shown {
         return Err(format!(
             "**the proof did not check**: something answered at {addr} that does not hold the \
@@ -182,9 +198,23 @@ fn checked(to: &Reached, token: &[u8; 32], out: &mut String) -> Result<Seen, Str
         ));
     }
     out.push_str(&format!("transport key {key_hex}, proof checks\n"));
-    let ends = field(&got, "run-ends")
-        .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(0);
+    Ok(seen)
+}
+
+/// The fetch: what the instance said, and the nonce it was asked under
+/// with the proof it showed.
+fn fetched(to: &Reached) -> Result<(Seen, ([u8; 16], String)), String> {
+    let nonce: [u8; 16] = rhtn_transport::tls::random_bytes::<16>();
+    let (code, got) = to.ask("GET", &format!("/node?nonce={}", hex(&nonce)), b"")?;
+    if code != 200 {
+        return Err(format!("the surface refused the fetch:\n{got}"));
+    }
+    let key_hex = field(&got, "transport").ok_or("the answer carries no transport key")?;
+    let shown = field(&got, "proof").ok_or("the answer carries no proof")?;
+    let key: [u8; 32] = unhex(&key_hex)
+        .and_then(|b| b.try_into().ok())
+        .ok_or("the transport key is not 32 bytes of hex")?;
+    let credential = field(&got, "credential").and_then(|h| unhex(&h));
     let subtree = field(&got, "subtree")
         .and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(0);
@@ -211,12 +241,15 @@ fn checked(to: &Reached, token: &[u8; 32], out: &mut String) -> Result<Seen, Str
         }
         _ => None,
     };
-    Ok(Seen {
-        key,
-        ends,
-        subtree,
-        anchor,
-    })
+    Ok((
+        Seen {
+            key,
+            credential,
+            subtree,
+            anchor,
+        },
+        (nonce, shown),
+    ))
 }
 
 /// Run the exchange, and say what happened at each step.
@@ -228,7 +261,10 @@ pub fn enrol(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
     // choosing is what makes the answer unreplayable, and the token it is
     // checked under is what makes the key this instance's rather than
     // whatever answered (`rhtn_daemon::administration`).
-    let seen = checked(&to, &ask.token, &mut out)?;
+    let token = ask
+        .token
+        .ok_or("an enrolment names --token, the one the instance's configuration carried")?;
+    let seen = checked(&to, &token, &mut out)?;
 
     // **the records first and the run last**: taking the run is what ends
     // the instance's wait, and the node then reads the two records from the

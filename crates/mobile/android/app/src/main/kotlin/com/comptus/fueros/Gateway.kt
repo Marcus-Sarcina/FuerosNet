@@ -239,37 +239,52 @@ object Gateway {
         return Placed(said, true, taken && put.isSuccess)
     }
 
+    /** What an instance said, and where the run this identity signed for it ends. */
+    internal class Own(val got: Provision.Fetched, val ends: Long)
+
+    /**
+     * **An instance's fetch, once the credential it shows is this
+     * identity's own over the key it offers** [author, 2026-11-28]: what
+     * everything this client signs for an enrolled instance rests on. A
+     * renewal signs only over a transport key this identity has already
+     * signed for, from where that credential ends, so nothing has to be
+     * kept from the enrolment and a device restored from its phrase looks
+     * after its instances as the one that launched them did.
+     *
+     * **A credential anybody could copy still names only the key its
+     * holder has**, so a run signed over that key is worth nothing to
+     * whoever showed it.
+     */
+    internal fun own(by: String, at: String): Result<Own> = runCatching {
+        val p = loaded[by] ?: error("the kernel is not running")
+        val got = Provision.fetch(by, at).getOrThrow()
+        val shown = got.credential
+            ?: error("that instance holds no run of this identity's: enrol it, which signs its first.")
+        val mine = call<uniffi.rhtn_ffi.OwnDelegation?>("ownDelegation", { null }) { p.ownDelegation(shown) }
+        if (mine == null || !mine.transportKey.contentEquals(got.transportKey)) {
+            error("whatever answered at $at shows no credential of this identity's over the key it offers. Nothing was signed.")
+        }
+        Own(got, mine.notAfter.toLong())
+    }
+
     /**
      * **Assign an unassigned instance to the subnet `subnet` names** [author,
      * 2026-11-21]: any subnet this key holds a position in, chosen on the
      * Operator screen or as the answer to the question an adoption as
-     * patron asks, into a new subnet or one held. The proof is checked
-     * first, as at enrolment, and then [place] signs both records on the
+     * patron asks, into a new subnet or one held. The instance is checked
+     * to be one this identity enrolled ([own]), and then [place] signs both records on the
      * subnet's line, over what the enrolment was told of where the
      * instance is. No run is signed: it holds its own.
      */
     fun assign(
         by: String,
         at: String,
-        tokenHex: String,
         subnet: String,
         endpoint: String?,
         asn: Long?,
         zone: String?,
     ): Placed {
-        val token = runCatching { Provision.unhex(tokenHex.trim()) }.getOrNull()
-            ?.takeIf { it.size == 32 } ?: return Placed(listOf("the token is 64 lower-case hex digits"), false, false)
-        val got = Provision.fetch(by, at).getOrElse { return Placed(listOf("${it.message}"), false, false) }
-        val checks = call("enrolmentProofChecks", { false }) {
-            uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
-        }
-        if (!checks) {
-            return Placed(
-                listOf("the proof did not check: whatever answered at $at does not hold this instance's token. Nothing was signed."),
-                false,
-                false,
-            )
-        }
+        own(by, at).getOrElse { return Placed(listOf("${it.message}"), false, false) }
         return place(by, at, endpoint, subnet, asn, zone)
     }
 
@@ -287,17 +302,9 @@ object Gateway {
      * advances both. An equal counter over a changed list is the conflict
      * §7.6 exists to prevent, and the node refuses it [bench, 2026-11-17].
      */
-    fun readdress(by: String, at: String, tokenHex: String, points: List<ByteArray>, subnet: String?): List<String> {
+    fun readdress(by: String, at: String, points: List<ByteArray>, subnet: String?): List<String> {
         val p = loaded[by] ?: return listOf("the kernel is not running")
-        val token = runCatching { Provision.unhex(tokenHex.trim()) }.getOrNull()
-            ?.takeIf { it.size == 32 } ?: return listOf("the token is 64 lower-case hex digits")
-        val got = Provision.fetch(by, at).getOrElse { return listOf("${it.message}") }
-        val checks = call("enrolmentProofChecks", { false }) {
-            uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
-        }
-        if (!checks) {
-            return listOf("the proof did not check: whatever answered at $at does not hold this instance's token. Nothing was signed.")
-        }
+        val got = own(by, at).getOrElse { return listOf("${it.message}") }.got
         val line = subnet?.takeIf { it.length == 64 }?.let { unhex(it) }
         val next = ((got.anchorSeqno ?: 0) + 1).toUInt()
         val said = mutableListOf<String>()
@@ -316,9 +323,11 @@ object Gateway {
      * **Renew an instance's run before it lapses**
      * (`infra-client-requirements.md` §7): a run is 45 credentials of 48
      * hours, contiguous, and **the next starts where the last ends** —
-     * which is what the instance reports, so nothing here guesses. The
-     * proof is checked again first: a key that is not this instance's own
-     * gets no signature of this operator's, renewal or not.
+     * which is where the credential the instance shows ends, so nothing
+     * here guesses. **Only over a transport key this identity has already
+     * signed for** [author, 2026-11-28] ([own]): a key that is not this
+     * instance's own gets no signature of this operator's, and no token
+     * from the enrolment is needed.
      *
      * Nothing else is re-signed. The endpoint record and the anchor entry
      * are what §4.4 asks of an operator once, and a renewal is about the
@@ -327,7 +336,6 @@ object Gateway {
     fun renew(
         by: String,
         at: String,
-        tokenHex: String,
         credentials: Int,
         /** The subnet this instance's records were signed on, hex, or null
          *  for the line under this device's own key: a re-signed anchor
@@ -339,31 +347,15 @@ object Gateway {
         unassigned: Boolean = false,
     ): List<String> {
         val p = loaded[by] ?: return listOf("the kernel is not running")
-        val token = runCatching { Provision.unhex(tokenHex.trim()) }.getOrElse {
-            return listOf("the token is 64 lower-case hex digits")
-        }
-        if (token.size != 32) return listOf("the token is 64 lower-case hex digits")
-        val got = Provision.fetch(by, at).getOrElse { return listOf("${it.message}") }
-        val checks = call("enrolmentProofChecks", { false }) {
-            uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
-        }
-        if (!checks) {
-            return listOf(
-                "the proof did not check: whatever answered at $at does not hold the token " +
-                    "this instance was configured with. Nothing was signed.",
-            )
-        }
-        if (got.runEnds == 0L) {
-            return listOf(
-                "that instance holds no run to renew: enrol it, which signs its first.",
-            )
-        }
+        val own = own(by, at).getOrElse { return listOf("${it.message}") }
+        val got = own.got
         val said = mutableListOf(
-            "it holds ${got.credentials} credential(s), the last ending at ${got.runEnds}",
+            "it holds ${got.credentials} credential(s), the last ending at ${own.ends}",
         )
-        // **contiguous**: the next window opens exactly where the run ends
+        // **contiguous**: the next window opens exactly where the
+        // credential this identity signed ends
         val run = call("delegate", { null }) {
-            p.delegate(got.transportKey, got.runEnds.toULong(), credentials.toUInt())
+            p.delegate(got.transportKey, own.ends.toULong(), credentials.toUInt())
         } ?: return said + "the renewal was not signed"
         run.forEachIndexed { i, credential ->
             said += "credential ${i + 1} of ${run.size}: " +
@@ -384,7 +376,7 @@ object Gateway {
             said += "anchor entry: it claims a subtree of $claims and counts ${got.subtree}, so it stands"
         } else {
             val points = got.anchorPoints.map { Provision.unhex(it) }
-                .ifEmpty { listOfNotNull(point(at)) }
+                .ifEmpty { listOfNotNull(point("${at.substringBefore(':')}:${Launch.QUIC_PORT}")) }
             val line = subnet?.takeIf { it.length == 64 }?.let { unhex(it) }
             val entry = call("anchorEntry", { null }) {
                 p.anchorEntry(line, points, got.subtree.toULong(), (seqno + 1).toUInt())

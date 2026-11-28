@@ -242,7 +242,7 @@ pub fn launch(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
     ));
     let enrol_ask = enrol::Ask {
         at: surface.clone(),
-        token,
+        token: Some(token),
         credentials: ask.credentials,
         endpoint: Some(
             format!("{ip}:{}", rhtn_launch::QUIC_PORT)
@@ -262,9 +262,7 @@ pub fn launch(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
             Ok(lines) => {
                 said.push("its surface answers; enrolled:".into());
                 said.push(lines);
-                said.push(format!(
-                    "token {token_hex}\nkeep it: `node renew <identity> {surface} --token <it>` renews the run"
-                ));
+                said.push(format!("`node renew <identity> {surface}` renews the run"));
                 return Ok(said.join("\n"));
             }
             Err(e) => {
@@ -274,6 +272,25 @@ pub fn launch(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
                 // and ends this
                 if !crate::surface::not_yet(&e) {
                     return Err(format!("{}\n{e}", said.join("\n")));
+                }
+                // **what the machine says of its own first boot**
+                // [author, 2026-11-28], where its ssh answers: a step
+                // that failed for good ends the wait with what it said
+                let boot = crate::surface::run(
+                    &ip,
+                    &control,
+                    rhtn_launch::silence::BOOT_STATUS_COMMAND,
+                    Duration::from_secs(20),
+                )
+                .ok()
+                .and_then(|record| rhtn_launch::silence::boot(&record));
+                if let Some(b) = boot.filter(rhtn_launch::silence::Boot::failed) {
+                    return Err(format!(
+                        "{}\n{}",
+                        said.join("\n"),
+                        rhtn_launch::silence::said_of_boot(&b, &ip, provider.name(), &launched.id)
+                            .join("\n")
+                    ));
                 }
                 last = e;
                 std::thread::sleep(Duration::from_secs(10));

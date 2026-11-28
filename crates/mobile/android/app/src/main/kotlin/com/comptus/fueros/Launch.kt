@@ -95,6 +95,43 @@ object Launch {
             uniffi.rhtn_ffi.launchSilenceLabel(ssh, surface, waitedSecs.toULong(), gaveUp)
         }.getOrDefault("launched, not enrolled")
 
+    /** What a machine's own record of its first boot comes to. */
+    data class Boot(
+        /** What to tell the operator. */
+        val lines: List<String>,
+        /** Whether it failed for good: nothing more is coming unless it is run again. */
+        val failed: Boolean,
+        /** The label the instance is remembered under. */
+        val label: String,
+    )
+
+    /**
+     * **How a launched machine's first boot stands, read from the machine**
+     * [author, 2026-11-28] (`rhtn_launch::silence::boot`): its own
+     * one-line record, over its ssh, as the identity that launched it. So
+     * a node that did not start is said with the step that failed and
+     * what it printed, and nobody is handed a command. Null where the
+     * machine was not reached or keeps no record.
+     */
+    fun boot(by: String, at: String, provider: String, id: String): Boot? {
+        val record = Gateway.machineSaid(by, at, uniffi.rhtn_ffi.launchBootStatusCommand(), 20) ?: return null
+        val said = runCatching { uniffi.rhtn_ffi.launchBootSaid(record, at, provider, id) }.getOrNull() ?: return null
+        return Boot(said.lines, said.failed, said.label)
+    }
+
+    /** Start a machine's first boot again; whether the machine took the ask. */
+    fun bootAgain(by: String, at: String): Boolean =
+        Gateway.machineSaid(by, at, uniffi.rhtn_ffi.launchBootRetryCommand(), 20) != null
+
+    /**
+     * **What a provider's refusal says of the token itself**, where it is
+     * one (`rhtn_launch::credential_said`): no longer accepted, or not
+     * allowing the act. Null for any other refusal, which is shown as the
+     * provider worded it.
+     */
+    fun credentialSaid(refusal: String?): String? =
+        refusal?.let { runCatching { uniffi.rhtn_ffi.launchCredentialSaid(it) }.getOrNull() }
+
     /** How long a first boot may reasonably take, in seconds. */
     fun firstBootSeconds(): Long =
         runCatching { uniffi.rhtn_ffi.launchFirstBootSeconds().toLong() }.getOrDefault(240L)

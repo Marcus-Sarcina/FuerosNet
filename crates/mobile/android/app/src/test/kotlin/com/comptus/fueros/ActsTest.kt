@@ -199,4 +199,24 @@ class ActsTest {
             Acts.body(grant, mapOf("resource" to "aa", "key" to "secret")),
         )
     }
+
+    /**
+     * **An install that leaves nothing granted says so in a line of its
+     * own**, which is what the grant is offered on as the next step
+     * (`light-client-requirements.md` §10).
+     */
+    // functional: OPS-025
+    @Test
+    fun an_install_that_grants_nobody_is_read_as_that_and_nothing_else_is() {
+        assertTrue(Acts.ungranted("installed ab\ngrants none\nnext nobody may reach it until a role is granted on it"))
+        assertFalse(Acts.ungranted("installed ab\ngrants 2, kept from before"))
+        assertFalse(Acts.ungranted("the manifest grants none of them"))
+        assertFalse(Acts.ungranted(null))
+        val screen = java.io.File("src/main/kotlin/com/comptus/fueros/ActActivity.kt").readText()
+        assertTrue(
+            "the grant is offered where the node said nothing reaches it",
+            screen.contains("if (Acts.ungranted(said.getOrNull()) && resource.isNotEmpty()) {") &&
+                screen.contains(".putExtra(\"act\", \"grant\")"),
+        )
+    }
 }

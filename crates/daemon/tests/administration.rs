@@ -339,6 +339,11 @@ fn an_instance_is_enrolled_over_its_own_surface_and_then_serves() {
         field(&got, "credentials").unwrap(),
         "nothing is in the run yet"
     );
+    assert_eq!(
+        None,
+        field(&got, "credential"),
+        "and so no credential to show"
+    );
     // **one fetch says what it still wants**, so a page drives the exchange
     // from the answer rather than from steps written down elsewhere
     assert_eq!("wanted", field(&got, "endpoint-record").unwrap());
@@ -1310,6 +1315,20 @@ fn the_surface_is_a_socket_of_the_nodes_own_and_arriving_on_it_is_the_authorisat
     assert_eq!(
         field(&got, "proof").as_deref(),
         Some(hex(&rhtn_daemon::administration::proof(&TOKEN, &nonce, &key)).as_str())
+    );
+    // **and it shows the last credential of the run it holds** [author,
+    // 2026-11-28] (UX-017): its operator's own signature over the key it
+    // offers, ending where the run does, which is what a renewal checks
+    // and starts from
+    let shown = unhex(&field(&got, "credential").expect("the last credential of its run"));
+    let held =
+        rhtn_crypto::verify::delegation(std::slice::from_ref(&test_identity("bob").public), &shown)
+            .expect("its operator's signature");
+    assert_eq!(held.key, key, "over the key it offers");
+    assert_eq!(
+        field(&got, "run-ends"),
+        Some(held.not_after.to_string()),
+        "and ending where the run does"
     );
     d.stop();
     let _ = std::fs::remove_dir_all(&l.dir);

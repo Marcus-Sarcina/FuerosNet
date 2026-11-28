@@ -672,6 +672,17 @@ impl Participant {
     }
 }
 
+/// A delegation this identity signed ([`Participant::own_delegation`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OwnDelegation {
+    /// The transport key it delegates.
+    pub transport_key: Vec<u8>,
+    /// When its window opens, in seconds.
+    pub not_before: u64,
+    /// When its window closes: where the next run opens.
+    pub not_after: u64,
+}
+
 /// What an instance's surface answered ([`Participant::surface_exchange`]).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SurfaceAnswer {
@@ -1872,6 +1883,24 @@ impl Participant {
     pub fn holds_seed(&self) -> bool {
         self.call_plain("holds_seed", || {
             self.handle.with_blocking(|c| c.holds_seed())
+        })
+    }
+
+    /// **Whether a credential an instance shows is this identity's own**
+    /// (`rhtn_client::ceremony::Client::own_delegation`) [author,
+    /// 2026-11-28]: the transport key it delegates and its window, where
+    /// this identity's signature is on it. A renewal signs the next run
+    /// only over that key and from where that window ends.
+    #[must_use]
+    pub fn own_delegation(&self, credential: Vec<u8>) -> Option<OwnDelegation> {
+        self.call_plain("own_delegation", || {
+            self.handle.with_blocking(move |c| {
+                c.own_delegation(&credential).map(|d| OwnDelegation {
+                    transport_key: d.key.to_vec(),
+                    not_before: d.not_before,
+                    not_after: d.not_after,
+                })
+            })
         })
     }
 

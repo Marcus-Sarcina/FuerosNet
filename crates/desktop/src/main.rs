@@ -2725,11 +2725,23 @@ fn invoke(
     match again {
         Some(d) if ok => {
             let html = operate::page(&format!("The node at 127.0.0.1:{}", tunnel.port), &d);
+            // **nobody may reach a package just installed, and the grant
+            // is the next step** (`light-client-requirements.md` §10): the
+            // node says so in a line of its own, and the form for it, on
+            // the resource this act named, is brought into view. Sent by
+            // nobody.
+            let next = fields
+                .iter()
+                .find(|(k, _)| k == "resource")
+                .filter(|_| operate::ungranted(&shown))
+                .filter(|(_, r)| d.act("grant", Some(r.as_str())).is_some())
+                .map(|(_, r)| operate::fill_script("grant", Some(r.as_str()), &[]))
+                .unwrap_or_default();
             *declared.lock().unwrap() = d;
             let _ = back.send_event(Said::OperatorRedraw(
                 id,
                 html,
-                operate::said_script(name, resource, ok, &shown),
+                format!("{}{next}", operate::said_script(name, resource, ok, &shown)),
             ));
         }
         _ => say(ok, &shown),

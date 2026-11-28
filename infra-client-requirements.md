@@ -1113,6 +1113,14 @@ the key, so a client told nothing yet knows the key is yours and not
 whatever answered. **The token is never sent**, and it answers a fetch and
 nothing else.
 
+**And show the last credential of the run you hold**, as your operator
+signed it [author, 2026-11-28]. Their client renews only over a transport
+key its identity has already signed for, which it checks on that
+credential, and opens the next run where it ends; so a renewal needs
+nothing kept from your enrolment. A credential is what you present to
+every client in any case (§7), so showing it discloses nothing, and a
+copy of it names only the key you hold.
+
 **What you may ask of your own host, and what may ask it** [2026-11-02].
 You hold no standing authority over the machine you run on: no engine
 socket, no privilege, nothing that would let a seized instance reach its
