@@ -3,7 +3,6 @@
 #  smoke.sh -- the image, booted in each of the two shapes a node takes.
 #
 #    packaging/smoke.sh [<image>]
-#    RHTN_SMOKE_PORT=<port> packaging/smoke.sh <image>   beside a live node
 #
 #  Four assertions, each a thing an operator would otherwise find out on a
 #  rented host:
@@ -17,11 +16,12 @@
 #       enrolment handshake's node half, and the public half it prints is what
 #       the client signs.
 #    4. The transport key it minted is readable by its owner alone.
-#    5. Its operator's surface answers a fetch with that key and a proof
-#       that it holds the token its configuration carried, and refuses a
-#       fetch with no nonce (`rhtn_daemon::administration`).  The proof is
-#       recomputed here with a stock HMAC, so the image is checked against
-#       something other than itself.
+#    5. Its operator's surface, a socket in its own state and no port,
+#       answers a fetch with that key and a proof that it holds the token
+#       its configuration carried, and refuses a fetch with no nonce
+#       (`rhtn_daemon::administration`).  The proof is recomputed here with
+#       a stock HMAC, so the image is checked against something other than
+#       itself.
 #
 #  **The two that serve run detached.**  A node that is working does not exit,
 #  so each is started with its output to the engine's log, waited for by the
@@ -150,12 +150,26 @@ fi
 
 # ---- 5. the operator's surface, inside the image --------------------------
 # a token a provisioning page would have written into the configuration it
-# composed, and a port published off the container
+# composed, and the socket the surface listens on in its own state, which
+# publishes nothing and so runs beside a live node as it is
+# (`tools/bench-smoke.py`)
 TOKEN=5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
-# **its own port where a node already serves**: `RHTN_SMOKE_PORT` moves
-# the surface this test publishes off a live node's 7449, which is how it
-# runs on a hosted test node (`tools/bench-smoke.py`)
-PORT="${RHTN_SMOKE_PORT:-7449}"
+# **the socket is its owner's alone**, the image's uid: root reaches it as
+# it is, and a rootless engine's user through the engine's own namespace
+surface() {
+  if [ "$(id -u)" -ne 0 ] && [ "$(basename "$ENGINE")" = podman ]; then
+    "$ENGINE" unshare curl "$@"
+  else
+    curl "$@"
+  fi
+}
+surface_mode() {
+  if [ "$(id -u)" -ne 0 ] && [ "$(basename "$ENGINE")" = podman ]; then
+    "$ENGINE" unshare stat -c '%a' "$1" 2> /dev/null || echo "?"
+  else
+    stat -c '%a' "$1" 2> /dev/null || echo "?"
+  fi
+}
 d="$(state enrolling)"
 if ! minting "$d" keys mint /var/lib/rhtn/operator.key > "$d/operator.txt" 2>&1; then
   bad "could not mint an operator identity for the enrolment case"
@@ -165,9 +179,9 @@ else
     'operator = "/var/lib/rhtn/operator.material"' \
     'transport-key = "/var/lib/rhtn/transport.key"' \
     'delegations = "/var/lib/rhtn/delegations"'
-  printf '\n[administration]\nlisten = "0.0.0.0:%s"\ntoken = "%s"\n' "$PORT" "$TOKEN" >> "$d/rhtnd.conf"
+  printf '\n[administration]\nlisten = "/var/lib/rhtn/admin.sock"\ntoken = "%s"\n' "$TOKEN" >> "$d/rhtnd.conf"
   NAMES+=(rhtn-smoke-enrolling)
-  "$ENGINE" run -d --name rhtn-smoke-enrolling -p "127.0.0.1:$PORT:$PORT" \
+  "$ENGINE" run -d --name rhtn-smoke-enrolling \
     -v "$d:/var/lib/rhtn" "$IMAGE" > /dev/null
   i=0; up=""
   while [ "$i" -lt 60 ]; do
@@ -178,7 +192,7 @@ else
     bad "the operator's surface did not open: $(logs rhtn-smoke-enrolling)"
   else
     nonce=07070707070707070707070707070707
-    got="$(curl -s -m 10 "http://127.0.0.1:$PORT/node?nonce=$nonce" || true)"
+    got="$(surface -s -m 10 --unix-socket "$d/admin.sock" "http://surface/node?nonce=$nonce" || true)"
     key="$(printf '%s' "$got" | awk '$1 == "transport" {print $2}')"
     shown="$(printf '%s' "$got" | awk '$1 == "proof" {print $2}')"
     want="$(python3 - "$TOKEN" "$nonce" "$key" <<'PY'
@@ -192,11 +206,17 @@ PY
     else
       bad "the proof did not check: key '${key:0:16}' proof '${shown:0:16}' wanted '${want:0:16}'"
     fi
-    code="$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://127.0.0.1:$PORT/node" || true)"
+    code="$(surface -s -o /dev/null -w '%{http_code}' -m 10 --unix-socket "$d/admin.sock" "http://surface/node" || true)"
     if [ "$code" = "400" ]; then
       ok "and refuses a fetch with no nonce"
     else
       bad "a nonceless fetch answered $code, not 400"
+    fi
+    mode="$(surface_mode "$d/admin.sock")"
+    if [ "$mode" = "600" ]; then
+      ok "and the socket it answers on is its owner's alone"
+    else
+      bad "the surface's socket is $mode, not 0600"
     fi
   fi
 fi

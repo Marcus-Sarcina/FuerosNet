@@ -710,12 +710,12 @@ stays in step with it as that software changes.
 #### What is shown and what may be asked are different halves
 
 **The page shows; the client asks** [author, 2026-11-02]. The division above
-held while a form could act, and a form cannot: an act that does not arrive on
-your loopback proves itself with a MAC over its own body (§8.2), and HTML has no
-way to compute one. An act on the machine itself needs more than that — the key
-for it is derived from a signing seed, and **the frame is deliberately isolated
-from that seed**, which is the paragraph above. So the half that acts had to move
-out of the page, and the half that shows did not.
+held while a form could act, and a form cannot: your surface is reached over
+your machine's own ssh (§9.3), with a key derived from a signing seed, and
+**the frame is deliberately isolated from that seed**, which is the paragraph
+above. An act on the machine itself needs a second key from the same seed. So
+the half that acts had to move out of the page, and the half that shows did
+not.
 
 | | Whose it is | How it travels |
 |---|---|---|
@@ -1089,32 +1089,29 @@ them, and a request of theirs is refused as a stranger's — which is correct
 and is why the first thing an operator does with a new instance is attach
 to it.
 
-**What authorises an act on your surface** [author, 2026-10-08, narrowed
-2026-11-02]: arriving on the loopback, or a proof under your token. §8.2
-puts administration out of band with everything else about the host, and
-where the surface binds was the whole of the access decision — which
-holds on the loopback and nowhere else. **A rented instance binds this
-surface on every interface it has**, where reaching the port is evidence
-of nothing: anyone could stop you or grant themselves a role on a package
-you host. So an act arriving from anywhere else carries a nonce and a
-proof, the proof being `HMAC-SHA256` under your token over the method,
-the target and the body; a nonce is spent by the act it authorised, so a
-captured proof is worth nothing after it; and the enrolment fetch stays
-open, being the bootstrap, where you prove yourself to a client that has
-been told nothing yet and what you disclose is a public half. **The token
-is still never sent**, an act still carries no signature, and a desktop
-holding no seed still administers — which is what the original rule was
-for.
+**What authorises an act on your surface is having arrived on it**
+[author, 2026-10-08], **and it is a socket reached over your machine's own
+ssh** [author, 2026-11-27]. §8.2 puts administration out of band with
+everything else about the host, and where the surface binds is the whole
+of the access decision. **So bind a socket in a directory that is yours
+alone, and no port**: you share your machine's network with every package
+you host, and on a port reaching you is evidence of nothing — a package
+could stop you or grant itself a role on another. A package does not mount
+your state, so it has no way to the socket at all. Your operator's client
+reaches it through the machine's ssh, with the key it derives from its
+signing seed and the machine took at launch
+(`light-client-requirements.md` §10), a phone as a desktop does; a device
+that holds no seed derives no key and administers nothing. An act carries
+no proof and no signature, and you hold no secret to check one under.
+**Refuse a configuration that names an address and port for the
+surface.**
 
-**And the token an act is proved under is not the one you were given.**
-The token in your configuration arrived in the provisioning data of the
-machine, which anything on it can read back from a provider's metadata
-service — a package you host among them. So your operator's client
-replaces it once your surface has proved itself, and you keep the
-replacement where the next start will find it (`[administration]
-token-file`). **Refuse a replacement you cannot keep**: a token held only
-in memory would be forgotten at a restart, and your operator would be
-locked out with nothing to tell them why.
+**The enrolment fetch still proves you.** Before a client signs a run
+over the transport key you minted, you show that you hold the token your
+configuration carried: `HMAC-SHA256` under it over the client's nonce and
+the key, so a client told nothing yet knows the key is yours and not
+whatever answered. **The token is never sent**, and it answers a fetch and
+nothing else.
 
 **What you may ask of your own host, and what may ask it** [2026-11-02].
 You hold no standing authority over the machine you run on: no engine

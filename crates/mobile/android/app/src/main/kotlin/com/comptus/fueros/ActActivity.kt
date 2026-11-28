@@ -22,9 +22,9 @@ import android.widget.TextView
  *
  * **Three things it does that the node's page cannot.**
  *
- *  - **It proves the act.** A management act off the loopback carries a
- *    MAC under the instance's token over its own body ([Provision.proved]),
- *    which HTML in a frame cannot compute.
+ *  - **It reaches the surface.** The surface is a socket on the machine,
+ *    reached over the machine's ssh with a key derived from the signing
+ *    seed ([Gateway.surface]), which a page in a frame has no way to.
  *  - **It brings the credential.** Where the declaration says the act
  *    needs the host key, this derives it from the signing seed for that
  *    one act — and **asks first**, because an act that reaches the
@@ -48,7 +48,6 @@ class ActActivity : Activity() {
     private lateinit var answer: TextView
     private lateinit var fields: LinearLayout
     private var at: String = ""
-    private var token: String = ""
     private var act: Acts.Act? = null
     private val answers = LinkedHashMap<String, String>()
 
@@ -62,8 +61,6 @@ class ActActivity : Activity() {
         at = intent.getStringExtra("at") ?: ""
         val name = intent.getStringExtra("act") ?: ""
         val query = intent.getStringExtra("query")
-        token = OperatorStore.prefs(this, by)
-            .getString("token:$at", null) ?: ""
 
         narration = TextView(this).apply {
             textSize = 13f
@@ -94,13 +91,8 @@ class ActActivity : Activity() {
             narration.text = "No act was named."
             return
         }
-        if (token.isEmpty()) {
-            narration.text = "This client holds no administration token for $at, so it cannot " +
-                "prove an act to it. Enrol the instance from the Operator screen first."
-            return
-        }
         Thread {
-            val said = Provision.acts(at, token)
+            val said = Provision.acts(by, at)
             runOnUiThread { found(said, name, query) }
         }.start()
     }
@@ -306,7 +298,7 @@ class ActActivity : Activity() {
             // **a machine behind this app is brought up first** [author,
             // 2026-11-17], unasked and unnamed: why it was not is said only
             // if the act fails too
-            val brought = if (a.brings == Acts.Brings.HOST_KEY) Runner.bring(this, by, at, token) else null
+            val brought = if (a.brings == Acts.Brings.HOST_KEY) Runner.bring(this, by, at) else null
             // **the credential, derived for this act and held no longer**:
             // the kernel holds the seed, and nothing of the key is written
             // down here or there
@@ -335,7 +327,7 @@ class ActActivity : Activity() {
                 fields.add("runner" to signed.runner)
                 fields.add("signature" to signed.signature)
             }
-            val said = Provision.act(at, token, a.name, fields)
+            val said = Provision.act(by, at, a.name, fields)
             // **what the machine now runs, recorded where the prompt reads it**
             said.getOrNull()?.let { text ->
                 OperatorStore.runnerSaid(text)?.let { v -> OperatorStore.recordRunner(this, by, at, v) }

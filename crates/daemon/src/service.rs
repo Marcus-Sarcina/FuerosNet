@@ -413,20 +413,9 @@ impl Service {
                 let surface = cfg.administration.as_ref().map(|a| {
                     tokio::spawn(
                         crate::administration::Surface {
-                            listen: a.listen,
+                            listen: a.listen.clone(),
                             transport: cfg.listen.port(),
-                            // **the token acts are proved under**: the
-                            // replacement where the operator's client has
-                            // set one, and the configuration's until then
-                            // (`Surface::token`)
-                            token: Arc::new(std::sync::Mutex::new(
-                                crate::administration::token_in_force(
-                                    a.token,
-                                    a.token_file.as_deref(),
-                                ),
-                            )),
-                            token_file: a.token_file.clone(),
-                            nonces: Arc::new(std::sync::Mutex::new(Default::default())),
+                            token: a.token,
                             credential: cred.clone(),
                             operator: operator.clone(),
                             delegations: dir.clone(),
@@ -452,7 +441,6 @@ impl Service {
                                 )
                             }),
                             host_shell: a.host_shell,
-                            bound: Arc::new(std::sync::Mutex::new(None)),
                             stopping: stopping.clone(),
                             reopened: reopened.clone(),
                         }

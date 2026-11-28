@@ -24,6 +24,7 @@ protocol fact; code cites them and never the other way round.
 | `model/` | `rhtn-model`: the nouns, once — the read model every client of the protocol shares (full identities, wire-level enums) rather than a copy of its own |
 | `engine/` | `rhtn-engine`: the reference client's biometric engine, SFace with YuNet for detection and alignment over `tract`, so one implementation serves every platform the kernel builds for |
 | `launch/` | `rhtn-launch`: launching an instance at a hosting provider — the enrolment token, the configuration the instance cannot supply for itself, the once-run script, and the wait for the address — for the phone, the desktop and `rhtn node launch` alike |
+| `reach/` | `rhtn-reach`: an operator's way to the machine their instance runs on — an ssh session opened with the host control key the seed derives, the administration surface's socket through it, and a command's output — for the phone's kernel and `rhtn` alike (`infra-client-requirements.md` §9.3) |
 | `participant/` | `rhtn-participant`: `rhtnp`, a participant an experiment can drive. An instrument and not a product |
 | `resources/` | `rhtn-resources`: the sandbox a hosted package runs in, with no host binding that exposes network state to a package (`infra-client-requirements.md` §9.2) |
 | `testapp/` | `rhtn-testapp`: a test resource that asks a real client for every utility in turn, takes each answer back and verifies it, hosted on a bench node as a package |

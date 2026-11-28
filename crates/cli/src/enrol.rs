@@ -16,11 +16,11 @@
 //! request at all, being out-of-band administration (§8.2), and what it
 //! hands over carries the operator's own signature.
 
+use crate::surface::{self, At};
 use rhtn_crypto::SigningIdentity;
 use rhtn_crypto::delegation::issue_run;
 use rhtn_node::resolution::{NetworkPoint, anchor_entry, endpoint_record};
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 /// How long one exchange with the surface may take.
@@ -28,7 +28,8 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What `enrol` was asked to do.
 pub struct Ask {
-    /// Where the surface answers, as `host:port`.
+    /// Where the surface is: its socket's path on this machine, or the
+    /// machine it is on ([`crate::surface::at`]).
     pub at: String,
     /// The token the configuration carried, 32 bytes of hex.
     pub token: [u8; 32],
@@ -62,9 +63,9 @@ pub struct Ask {
 /// is not touched — an address change is the operator's to state, and
 /// nothing here knows one happened.
 pub fn renew(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
-    let addr = resolve(&ask.at)?;
+    let to = Reached::of(me, ask)?;
     let mut out = String::new();
-    let seen = checked(addr, &ask.token, &mut out)?;
+    let seen = checked(&to, &ask.token, &mut out)?;
     if seen.ends == 0 {
         return Err(format!(
             "the instance at {} holds no run to renew: `node enrol` signs its first",
@@ -77,10 +78,10 @@ pub fn renew(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
     ));
     let run = issue_run(me, &seen.key, seen.ends, ask.credentials);
     for (i, d) in run.iter().enumerate() {
-        let said = push(addr, "/node/run", d)?;
+        let said = push(&to, "/node/run", d)?;
         out.push_str(&format!("credential {} of {}: {said}\n", i + 1, run.len()));
     }
-    out.push_str(&reanchored(me, addr, ask, &seen)?);
+    out.push_str(&reanchored(me, &to, ask, &seen)?);
     Ok(out)
 }
 
@@ -88,7 +89,7 @@ pub fn renew(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
 /// what its entry claims; a line saying so either way.
 fn reanchored(
     me: &SigningIdentity,
-    addr: SocketAddr,
+    to: &Reached,
     ask: &Ask,
     seen: &Seen,
 ) -> Result<String, String> {
@@ -104,7 +105,10 @@ fn reanchored(
     // the addresses the standing entry names, so a re-signing moves the
     // size and nothing else; where it named none, the one in hand
     let points: Vec<NetworkPoint> = if points.is_empty() {
-        vec![point_of(ask.endpoint.unwrap_or(addr), ask.place.as_ref())]
+        vec![point_of(
+            ask.endpoint.unwrap_or(to.serves),
+            ask.place.as_ref(),
+        )]
     } else {
         points.clone()
     };
@@ -136,7 +140,7 @@ fn reanchored(
             counter: next,
         },
     );
-    let said = push(addr, "/node/anchor-entry", &entry)?;
+    let said = push(to, "/node/anchor-entry", &entry)?;
     Ok(format!(
         "anchor entry re-signed at seqno {next}: a subtree of {} where it claimed {claims}: \
          {said}\n",
@@ -157,16 +161,13 @@ struct Seen {
 }
 
 /// The fetch and its proof, which both commands do first.
-fn checked(addr: SocketAddr, token: &[u8; 32], out: &mut String) -> Result<Seen, String> {
+fn checked(to: &Reached, token: &[u8; 32], out: &mut String) -> Result<Seen, String> {
     let nonce: [u8; 16] = rhtn_transport::tls::random_bytes::<16>();
-    let got = ask_surface(
-        addr,
-        &format!("GET /node?nonce={} HTTP/1.1", hex(&nonce)),
-        b"",
-    )?;
-    if status(&got) != 200 {
-        return Err(format!("the surface refused the fetch:\n{}", body(&got)));
+    let (code, got) = to.ask("GET", &format!("/node?nonce={}", hex(&nonce)), b"")?;
+    if code != 200 {
+        return Err(format!("the surface refused the fetch:\n{got}"));
     }
+    let addr = &to.at;
     let key_hex = field(&got, "transport").ok_or("the answer carries no transport key")?;
     let shown = field(&got, "proof").ok_or("the answer carries no proof")?;
     let key: [u8; 32] = unhex(&key_hex)
@@ -220,14 +221,14 @@ fn checked(addr: SocketAddr, token: &[u8; 32], out: &mut String) -> Result<Seen,
 
 /// Run the exchange, and say what happened at each step.
 pub fn enrol(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
-    let addr = resolve(&ask.at)?;
+    let to = Reached::of(me, ask)?;
     let mut out = String::new();
 
     // **the fetch, and the proof over it.** A nonce of this caller's
     // choosing is what makes the answer unreplayable, and the token it is
     // checked under is what makes the key this instance's rather than
     // whatever answered (`rhtn_daemon::administration`).
-    let seen = checked(addr, &ask.token, &mut out)?;
+    let seen = checked(&to, &ask.token, &mut out)?;
 
     // **the records first and the run last**: taking the run is what ends
     // the instance's wait, and the node then reads the two records from the
@@ -235,66 +236,66 @@ pub fn enrol(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
     if let Some(ep) = ask.endpoint {
         let point = point_of(ep, ask.place.as_ref());
         let record = endpoint_record(me, std::slice::from_ref(&point), seqno(1));
-        let said = push(addr, "/node/endpoint-record", &record)?;
+        let said = push(&to, "/node/endpoint-record", &record)?;
         out.push_str(&format!("endpoint record naming {ep}: {said}\n"));
     }
     // **the anchor entry is always signed at enrolment** [author,
     // 2026-10-25], with the subtree a fresh instance has beneath it
     {
         let size = rhtn_node::resolution::FRESH_SUBTREE;
-        let point = point_of(ask.endpoint.unwrap_or(addr), ask.place.as_ref());
+        let point = point_of(ask.endpoint.unwrap_or(to.serves), ask.place.as_ref());
         let entry = anchor_entry(me, std::slice::from_ref(&point), size, seqno(1));
-        let said = push(addr, "/node/anchor-entry", &entry)?;
+        let said = push(&to, "/node/anchor-entry", &entry)?;
         out.push_str(&format!(
             "anchor entry, a subtree of {size} beneath it: {said}\n"
         ));
     }
     let run = issue_run(me, &seen.key, now(), ask.credentials);
     for (i, d) in run.iter().enumerate() {
-        let said = push(addr, "/node/run", d)?;
+        let said = push(&to, "/node/run", d)?;
         out.push_str(&format!("credential {} of {}: {said}\n", i + 1, run.len()));
     }
-    out.push_str(&format!(
-        "\nthe node is enrolled; its administration page is at http://{addr}/\n"
-    ));
+    out.push_str("\nthe node is enrolled\n");
     Ok(out)
+}
+
+/// **A surface, and what reaching it takes**: where it is, the key a
+/// machine is reached with, and the address the node on it serves at,
+/// which an anchor entry names where the operator named no other.
+struct Reached {
+    at: At,
+    key: rhtn_crypto::ssh::HostControlKey,
+    serves: SocketAddr,
+}
+
+impl Reached {
+    fn of(me: &SigningIdentity, ask: &Ask) -> Result<Reached, String> {
+        let at = surface::at(&ask.at)?;
+        // the node's own port on the machine named, or on this one
+        let ip = match &at {
+            At::Machine(m) => m.parse().unwrap_or(std::net::IpAddr::from([127, 0, 0, 1])),
+            At::Socket(_) => std::net::IpAddr::from([127, 0, 0, 1]),
+        };
+        Ok(Reached {
+            at,
+            key: me.host_control_key(),
+            serves: SocketAddr::new(ip, rhtn_launch::QUIC_PORT),
+        })
+    }
+
+    fn ask(&self, method: &str, path: &str, body: &[u8]) -> Result<(u16, String), String> {
+        surface::exchange(&self.at, Some(&self.key), method, path, body, TIMEOUT)
+    }
 }
 
 /// One PUT, and the first line of what came back.
-fn push(addr: SocketAddr, path: &str, body_bytes: &[u8]) -> Result<String, String> {
-    let r = ask_surface(addr, &format!("PUT {path} HTTP/1.1"), body_bytes)?;
-    let said = body(&r).lines().next().unwrap_or("").to_string();
-    if status(&r) != 200 {
-        return Err(format!("{path}: {} {said}", status(&r)));
+fn push(to: &Reached, path: &str, body_bytes: &[u8]) -> Result<String, String> {
+    let (code, text) = to.ask("PUT", path, body_bytes)?;
+    let said = text.lines().next().unwrap_or("").to_string();
+    if code != 200 {
+        return Err(format!("{path}: {code} {said}"));
     }
     Ok(said)
-}
-
-/// One exchange: the request line, a host and a length, and the response.
-fn ask_surface(addr: SocketAddr, line: &str, body_bytes: &[u8]) -> Result<String, String> {
-    let mut s =
-        TcpStream::connect_timeout(&addr, TIMEOUT).map_err(|e| format!("connect {addr}: {e}"))?;
-    s.set_read_timeout(Some(TIMEOUT)).ok();
-    s.set_write_timeout(Some(TIMEOUT)).ok();
-    let head = format!(
-        "{line}\r\nhost: {addr}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-        body_bytes.len()
-    );
-    s.write_all(head.as_bytes())
-        .and_then(|()| s.write_all(body_bytes))
-        .and_then(|()| s.flush())
-        .map_err(|e| format!("write {addr}: {e}"))?;
-    let mut out = String::new();
-    s.read_to_string(&mut out)
-        .map_err(|e| format!("read {addr}: {e}"))?;
-    Ok(out)
-}
-
-fn resolve(at: &str) -> Result<SocketAddr, String> {
-    at.to_socket_addrs()
-        .map_err(|e| format!("{at}: {e}"))?
-        .next()
-        .ok_or_else(|| format!("{at}: no address"))
 }
 
 /// The same point, in the place stated: the ASN, and the zone beside it
@@ -335,23 +336,9 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-fn status(response: &str) -> u16 {
-    response
-        .lines()
-        .next()
-        .and_then(|l| l.split(' ').nth(1).and_then(|c| c.parse().ok()))
-        .unwrap_or(0)
-}
-
-fn body(response: &str) -> &str {
-    match response.find("\r\n\r\n") {
-        Some(i) => &response[i + 4..],
-        None => response,
-    }
-}
-
+/// One `name value` line of an answer's body.
 fn field(response: &str, name: &str) -> Option<String> {
-    body(response)
+    response
         .lines()
         .find_map(|l| l.strip_prefix(&format!("{name} ")))
         .map(|v| v.trim().to_string())

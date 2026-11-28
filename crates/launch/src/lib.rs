@@ -74,12 +74,12 @@ pub const HOSTED_STATE: &str = "/var/lib/rhtn/state";
 /// change that.
 pub const HORIZON: &str = "/var/lib/rhtn/horizon";
 
-/// **Where a replacement administration token is kept** [author,
-/// 2026-11-02]: the token in the configuration travelled in this script,
-/// which anything on the machine can read back from the provider's
-/// metadata service, so the operator's client sets a fresh one once the
-/// surface has proved itself and the instance keeps it here.
-pub const ADMIN_TOKEN_FILE: &str = "/var/lib/rhtn/administration.token";
+/// **The socket an instance's administration surface listens on**
+/// [author, 2026-11-27]: in the state directory the image mounts from the
+/// host, so the operator's client reaches it at this path through the ssh
+/// session it opens to the machine, and a hosted package, which shares
+/// the machine's network and not this directory, cannot reach it at all.
+pub const SURFACE_SOCKET: &str = "/var/lib/rhtn/admin.sock";
 
 /// **Where the host keeps the one program an instance may run on it**
 /// (`rhtn_crypto::ssh::RUNNER_PROGRAM`, which the key's own
@@ -174,8 +174,6 @@ pub fn runner_version_of(text: &str) -> u32 {
 /// The port the node serves on: `wire-format.md` §4.4's default, so an
 /// endpoint record may omit it.
 pub const QUIC_PORT: u16 = 7431;
-/// The administration surface's port, as the image exposes it.
-pub const ADMIN_PORT: u16 = 7449;
 /// The image's fixed uid (`packaging/Containerfile`), which the state
 /// volume is chowned to before the container runs.
 pub const IMAGE_UID: u32 = 10001;
@@ -262,10 +260,11 @@ pub const QUEUE_CAP_BYTES: usize = 256 << 20;
 
 /// **The instance's configuration**, the one `local.sh` writes and the
 /// daemon requires: the operator it speaks as, the paths under its state
-/// directory, the address it serves on, and the administration surface
-/// with its token.  Every field is a choice the operator makes
-/// (`infra-client-requirements.md` §1); these are this client's.
-pub fn node_config(token_hex: &str, quic: u16, admin: u16) -> String {
+/// directory, the address it serves on, and the administration surface's
+/// socket with the token its first fetch is proved under.  Every field is
+/// a choice the operator makes (`infra-client-requirements.md` §1); these
+/// are this client's.
+pub fn node_config(token_hex: &str, quic: u16) -> String {
     let cap = QUEUE_CAP_BYTES;
     format!(
         "operator = \"/var/lib/rhtn/operator.material\"\n\
@@ -289,9 +288,8 @@ pub fn node_config(token_hex: &str, quic: u16, admin: u16) -> String {
          requests = 120\n\
          seconds = 60\n\
          [administration]\n\
-         listen = \"0.0.0.0:{admin}\"\n\
+         listen = \"{SURFACE_SOCKET}\"\n\
          token = \"{token_hex}\"\n\
-         token-file = \"{ADMIN_TOKEN_FILE}\"\n\
          host-shell = \"{HOST_SHELL}\"\n\
          [federation]\n\
          store = \"/var/lib/rhtn/federation\"\n"
@@ -362,11 +360,10 @@ pub fn user_data(
     token_hex: &str,
     image: &Image,
     quic: u16,
-    admin: u16,
     ssh_public_line: Option<&str>,
     runner_restricted_line: Option<&str>,
 ) -> String {
-    let conf: String = node_config(token_hex, quic, admin)
+    let conf: String = node_config(token_hex, quic)
         .lines()
         .map(|l| format!("      {l}\n"))
         .collect();
@@ -1199,15 +1196,8 @@ mod tests {
             "{block:?}"
         );
         // and it follows the script as a top-level key
-        let script = user_data(
-            "82a301",
-            "tok",
-            &Image::default(),
-            QUIC_PORT,
-            ADMIN_PORT,
-            None,
-            None,
-        ) + &section;
+        let script =
+            user_data("82a301", "tok", &Image::default(), QUIC_PORT, None, None) + &section;
         assert!(script.starts_with("#cloud-config\n"));
         assert_eq!(script.matches("\nssh_keys:\n").count(), 1);
     }
@@ -1216,17 +1206,17 @@ mod tests {
     #[test]
     fn the_configuration_and_the_script_carry_what_the_instance_needs_and_no_seed() {
         let token = "ab".repeat(32);
-        let conf = node_config(&token, QUIC_PORT, ADMIN_PORT);
+        let conf = node_config(&token, QUIC_PORT);
         assert!(conf.contains(&format!("token = \"{token}\"")));
         assert!(conf.contains("listen = \"0.0.0.0:7431\""));
-        assert!(conf.contains("listen = \"0.0.0.0:7449\""));
+        // **the surface is a socket in the node's own state, and no
+        // port** [author, 2026-11-27]: reached over the machine's ssh
+        assert!(conf.contains("listen = \"/var/lib/rhtn/admin.sock\""));
+        assert!(!conf.contains("7449"), "{conf}");
         // **a launched instance can host a package**: the hosting file and
         // the state directory are named, so installing one is an entry
         // written and a re-read rather than a reprovisioning
         assert!(conf.contains("resources = \"/var/lib/rhtn/hosting\""));
-        // **a rented instance can replace the token it was given**, which
-        // it must, the first one having travelled in this very script
-        assert!(conf.contains("token-file = \"/var/lib/rhtn/administration.token\""));
         assert!(conf.contains("state = \"/var/lib/rhtn/state\""));
         // one member's queue is capped at the figure the sizing is worked from
         assert!(conf.contains("queue-cap = 268435456\n"), "{conf}");
@@ -1239,7 +1229,7 @@ mod tests {
             registry: "reg.example/x".into(),
             tag: "abc123".into(),
         };
-        let script = user_data("82a301", &token, &image, QUIC_PORT, ADMIN_PORT, None, None);
+        let script = user_data("82a301", &token, &image, QUIC_PORT, None, None);
         assert!(script.starts_with("#cloud-config\n"));
         assert!(script.contains("  - podman\n"));
         assert!(script.contains(&format!("      token = \"{token}\"")));
@@ -1261,7 +1251,6 @@ mod tests {
             &token,
             &image,
             QUIC_PORT,
-            ADMIN_PORT,
             Some("ssh-ed25519 AAAAC3Nza... rhtn-host-control"),
             None,
         );
@@ -1288,7 +1277,6 @@ mod tests {
             &token,
             &image,
             QUIC_PORT,
-            ADMIN_PORT,
             Some(&control.public_line),
             Some(&runner.restricted_line()),
         );
@@ -1743,7 +1731,7 @@ mod tests {
             registry: "reg.example/x".into(),
             tag: "abc123".into(),
         };
-        let user_data = user_data("82a301", "tok", &image, QUIC_PORT, ADMIN_PORT, None, None);
+        let user_data = user_data("82a301", "tok", &image, QUIC_PORT, None, None);
         for arg in [
             "--name rhtnd",
             "--restart=always",

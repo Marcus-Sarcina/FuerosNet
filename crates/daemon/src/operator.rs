@@ -1246,9 +1246,9 @@ fn escape_query(s: &str) -> String {
 /// shell.
 fn acts_are_the_clients() -> &'static str {
     "<p class=\"sub\">An act is made by the client this page is framed in, not by this page: \
-     it carries no form because a form cannot prove itself under this instance\u{2019}s token, \
-     and because the key an act on the machine needs is derived from a seed the frame is \
-     isolated from (<code>infra-client-requirements.md</code> \u{a7}8.2, \u{a7}8.3). \
+     it carries no form because this surface is reached over the machine\u{2019}s own ssh, \
+     with a key derived from a seed the frame is isolated from, as the key an act on the \
+     machine needs is (<code>infra-client-requirements.md</code> \u{a7}8.2, \u{a7}8.3). \
      This instance declares what it can be asked for at \
      <code>GET /node/acts</code>; a browser that is not a client reads this page and makes \
      acts with <code>rhtn node</code>.</p>\n"
@@ -1325,10 +1325,9 @@ fn owed(status: &StatusView) -> String {
 ///
 /// **The page draws what it declares** ([`crate::acts::node_acts`]), so
 /// the list here and the list a client reads cannot drift: there is one.
-/// What the page does *not* do is carry a form — an act off the loopback
-/// proves itself under this instance's token and HTML cannot compute that
-/// MAC, and an act on the machine needs a key derived from a seed this
-/// frame is isolated from (§8.3). So each control is a link in
+/// What the page does *not* do is carry a form — the surface is reached
+/// over the machine's ssh, and an act on the machine needs a second key,
+/// both derived from a seed this frame is isolated from (§8.3). So each control is a link in
 /// [`ACT_SCHEME`] and the client makes the act.
 fn node_controls(status: &StatusView) -> String {
     let mut out = String::from("<h2>Acts</h2>\n");

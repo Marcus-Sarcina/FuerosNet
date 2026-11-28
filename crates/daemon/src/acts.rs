@@ -12,11 +12,12 @@
 //! shipping other pages, and would have to ship one per node version and
 //! one per third-party package besides.
 //!
-//! **But a form cannot prove itself.** An act that does not arrive on the
-//! loopback carries a MAC over its own body
-//! (`crate::administration::Surface::authorised`), and HTML in a frame
-//! cannot compute one. So either the page's acts stop working from a
-//! phone, or something outside the page makes them.
+//! **But a form in a frame cannot reach the surface.** The surface is a
+//! socket behind the machine's own ssh (`crate::administration`), opened
+//! with a key derived from the operator's seed, and the frame a page is
+//! shown in is deliberately kept from that seed. So either the page's
+//! acts stop working from a phone, or something outside the page makes
+//! them.
 //!
 //! ## The mechanism is the one a package already uses
 //!

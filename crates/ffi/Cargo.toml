@@ -54,6 +54,8 @@ rhtn-archive = { path = "../archive" }
 # client's own default
 rhtn-engine = { path = "../engine" }
 rhtn-launch = { path = "../launch" }
+# the operator's way to their own machine: ssh with the key the seed derives
+rhtn-reach = { path = "../reach" }
 rhtn-client = { path = "../client", default-features = false }
 rhtn-model = { path = "../model", features = ["ffi"] }
 rhtn-crypto = { path = "../crypto" }

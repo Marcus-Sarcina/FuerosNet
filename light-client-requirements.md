@@ -2158,6 +2158,18 @@ one that is true.
   public line is on the machines already, and the private half is derived
   again wherever the identity is, so a copy is never the only one and a
   screen that shows it says what holding it means.
+- **Reach an instance's administration surface over that way in**
+  [author, 2026-11-27]. The surface is a socket on the machine and no port
+  (`infra-client-requirements.md` §9.3), so every exchange with it, an
+  enrolment's, a renewal's and every act, goes through an ssh session
+  opened with the derived key, on a phone as on a desktop. Derive the key
+  for the session and keep it nowhere; a device that holds no seed derives
+  none and administers nothing. **Mint the machine's ssh host key at
+  launch and pin it**, as a move's receiver is pinned
+  (`infra-client-requirements.md` §9.4), so the first session already
+  knows the machine it reaches. Refuse a machine that shows another key,
+  and say so. Where no key is held for a machine, as on a device restored
+  from the phrase, keep the one it shows first.
 - **Renew a run before it lapses, from where it ends** [author,
   2026-10-16]. An instance holds 45 credentials of 48 hours and signs none
   of them: it tells its operator before the last one

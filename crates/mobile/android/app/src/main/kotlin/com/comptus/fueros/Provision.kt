@@ -1,8 +1,5 @@
 package com.comptus.fueros
 
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.SecureRandom
 
 /**
@@ -24,14 +21,50 @@ import java.security.SecureRandom
  * signed until that proof checks**, and nothing below the check is
  * reversible: a credential handed over is one the far side keeps.
  *
- * **This object holds the exchange and no keys.** The signing is
- * [Gateway]'s, because the seed is; what is here is HTTP and parsing, which
- * is why a test can drive it against an ordinary socket.
+ * **The way to the surface is the machine's own ssh** [author,
+ * 2026-11-27]: the surface is a socket in the node's state and no port,
+ * and the kernel reaches it through a session opened with the key this
+ * identity's seed derives ([Gateway.surface]). So an act carries no proof
+ * and this device holds no token for one; arriving is the authorisation.
+ *
+ * **This object holds the exchange and no keys.** The signing and the
+ * session are [Gateway]'s, because the seed is; what is here is the
+ * requests and their parsing, which is why a test can drive it against a
+ * carrier of its own ([carrier]).
  */
 object Provision {
 
-    /** How long one exchange may take, in milliseconds. */
-    private const val PATIENCE = 10_000
+    /** How long an ordinary exchange may take, in seconds. */
+    private const val PATIENCE = 30
+
+    /**
+     * **How long an act that reaches the machine may take**, in seconds:
+     * an install has the host pull an image, which is minutes
+     * (`rhtn_daemon::administration::PACKAGE_TIMEOUT`, with room).
+     */
+    private const val SLOW = 320
+
+    /** How one exchange reaches a surface: the status and the body. */
+    fun interface Carrier {
+        fun carry(
+            by: String,
+            at: String,
+            method: String,
+            path: String,
+            media: String?,
+            body: ByteArray,
+            seconds: Int,
+        ): Pair<Int, ByteArray>
+    }
+
+    /**
+     * **The carrier in force**: the kernel's ssh session to the machine,
+     * as the identity `by`. A JVM test, which has no kernel, sets its own.
+     */
+    @Volatile
+    var carrier: Carrier = Carrier { by, at, method, path, media, body, seconds ->
+        Gateway.surface(by, at, method, path, media, body, seconds)
+    }
 
     /** What an instance answered a fetch with. */
     data class Fetched(
@@ -74,8 +107,8 @@ object Provision {
      * proof returned under any other nonce is worthless, which is what
      * stops one captured earlier from standing in.
      */
-    fun fetch(at: String, nonce: ByteArray = nonce()): Result<Fetched> = runCatching {
-        val said = exchange(at, "GET", "/node?nonce=${hex(nonce)}", null).getOrThrow()
+    fun fetch(by: String, at: String, nonce: ByteArray = nonce()): Result<Fetched> = runCatching {
+        val said = exchange(by, at, "GET", "/node?nonce=${hex(nonce)}", null).getOrThrow()
         Fetched(
             transportKey = unhex(field(said, "transport") ?: error("the answer carries no key")),
             proof = unhex(field(said, "proof") ?: error("the answer carries no proof")),
@@ -95,77 +128,37 @@ object Provision {
     }
 
     /** `PUT` one signed object, and the first line of what came back. */
-    fun put(at: String, path: String, body: ByteArray): Result<String> =
-        exchange(at, "PUT", path, body).map { it.lineSequence().firstOrNull()?.trim() ?: "" }
-
-    /**
-     * **The target a management act carries**
-     * (`infra-client-requirements.md` §8.2): the path, a nonce of this
-     * device's own, and the proof over the act.
-     *
-     * **This is why the acts are drawn here and not in the node's page.**
-     * A proof is `HMAC-SHA256` under the instance's token over the
-     * method, the target without the proof, and the body — and HTML in a
-     * frame can compute no such thing (§8.3). So the page declares and
-     * this makes.
-     *
-     * The three routes that carry the operator's own signature need none
-     * of this: a run and the two records verify themselves, so [put] is
-     * unchanged.
-     */
-    fun proved(
-        tokenHex: String,
-        method: String,
-        path: String,
-        body: ByteArray,
-    ): Result<String> = runCatching {
-        val token = unhex(tokenHex.trim())
-        require(token.size == 32) { "an administration token is 64 lower-case hex digits" }
-        val n = nonce()
-        val joiner = if (path.contains('?')) '&' else '?'
-        // **the target as the instance will re-derive it**: everything a
-        // caller could change is inside what the proof covers, and only
-        // the proof itself is outside
-        val signed = "$path${joiner}nonce=${hex(n)}"
-        val proof = uniffi.rhtn_ffi.administrationActProof(token, n, method, signed, body)
-        "$signed&proof=$proof"
-    }
+    fun put(by: String, at: String, path: String, body: ByteArray): Result<String> =
+        exchange(by, at, "PUT", path, body).map { it.lineSequence().firstOrNull()?.trim() ?: "" }
 
     /**
      * **One declared act, invoked** (`rhtn_daemon::acts`): the act's name
      * on the one route a client needs, with its declared fields as the
-     * body, proved.
+     * body.
      *
      * The whole answer comes back rather than its first line: an act that
      * reached the machine has the host's own words in it, and an operator
      * reading them is being told something they can act on.
      */
-    fun act(at: String, tokenHex: String, name: String, fields: List<Pair<String, String>>): Result<String> =
-        runCatching {
-            val body = form(fields)
-            val target = proved(tokenHex, "POST", "/node/act/$name", body).getOrThrow()
-            exchange(at, "POST", target, body, "application/x-www-form-urlencoded").getOrThrow()
-        }
+    fun act(by: String, at: String, name: String, fields: List<Pair<String, String>>): Result<String> =
+        exchange(by, at, "POST", "/node/act/$name", form(fields), "application/x-www-form-urlencoded", SLOW)
 
     /**
-     * **One proved POST to a route that is not a declared act.**
+     * **One POST to a route that is not a declared act.**
      *
      * The declared acts are what an operator is *offered* on a page, with
      * their fields drawn as a form. The horizon routes are not that: a row
      * is hex a person has no reason to read or type, and putting them on
      * that surface would be plumbing in front of a user. So they are plain
-     * routes, posted with the same proof.
+     * routes.
      */
     fun post(
+        by: String,
         at: String,
-        tokenHex: String,
         path: String,
         fields: List<Pair<String, String>>,
-    ): Result<String> = runCatching {
-        val body = form(fields)
-        val target = proved(tokenHex, "POST", path, body).getOrThrow()
-        exchange(at, "POST", target, body, "application/x-www-form-urlencoded").getOrThrow()
-    }
+    ): Result<String> =
+        exchange(by, at, "POST", path, form(fields), "application/x-www-form-urlencoded")
 
     /**
      * **Assert this client's whole horizon to a node it operates**, a row
@@ -183,8 +176,8 @@ object Provision {
      * them and counts what the node said.
      */
     fun assertHorizon(
+        by: String,
         at: String,
-        tokenHex: String,
         rows: List<uniffi.rhtn_ffi.HorizonRow>,
     ): Result<Posted> = runCatching {
         var taken = 0
@@ -201,7 +194,7 @@ object Provision {
                 r.anchor?.let { add("anchor" to it) }
                 r.slot?.let { add("slot" to it.toString()) }
             }
-            post(at, tokenHex, "/node/horizon", fields).fold(
+            post(by, at, "/node/horizon", fields).fold(
                 onSuccess = { taken += 1 },
                 // **the member, and what the node said about it**: a row
                 // refused for one member is not the others' problem, and an
@@ -216,10 +209,7 @@ object Provision {
     data class Posted(val taken: Int, val refused: List<String>)
 
     /** **What the instance declares it can be asked for**, as it sent it. */
-    fun acts(at: String, tokenHex: String): Result<String> = runCatching {
-        val target = proved(tokenHex, "GET", "/node/acts", ByteArray(0)).getOrThrow()
-        exchange(at, "GET", target, null).getOrThrow()
-    }
+    fun acts(by: String, at: String): Result<String> = exchange(by, at, "GET", "/node/acts", null)
 
     /**
      * **The IPv4 address a `NetworkPoint` names**, read by the kernel's
@@ -265,38 +255,21 @@ object Provision {
      * replacing it with a code would throw that away.
      */
     fun exchange(
+        by: String,
         at: String,
         method: String,
         path: String,
         body: ByteArray?,
         contentType: String = "application/octet-stream",
+        seconds: Int = PATIENCE,
     ): Result<String> =
         runCatching {
-            val c = URL("http://$at$path").openConnection() as HttpURLConnection
-            try {
-                c.requestMethod = method
-                c.connectTimeout = PATIENCE
-                c.readTimeout = PATIENCE
-                c.useCaches = false
-                c.setRequestProperty("connection", "close")
-                if (body != null) {
-                    c.doOutput = true
-                    c.setFixedLengthStreamingMode(body.size)
-                    c.setRequestProperty("content-type", contentType)
-                    c.outputStream.use { it.write(body) }
-                }
-                val code = c.responseCode
-                val said = (if (code in 200..299) c.inputStream else c.errorStream)
-                    ?.use { stream ->
-                        val out = ByteArrayOutputStream()
-                        stream.copyTo(out)
-                        out.toString("UTF-8")
-                    } ?: ""
-                if (code !in 200..299) error("the surface refused: ${said.trim().ifEmpty { "$code" }}")
-                said
-            } finally {
-                c.disconnect()
-            }
+            val (code, bytes) = carrier.carry(
+                by, at, method, path, if (body != null) contentType else null, body ?: ByteArray(0), seconds,
+            )
+            val said = bytes.toString(Charsets.UTF_8)
+            if (code !in 200..299) error("the surface refused: ${said.trim().ifEmpty { "$code" }}")
+            said
         }
 
     /** One `name value` line of a fetch's answer. */

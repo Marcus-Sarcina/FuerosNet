@@ -39,9 +39,6 @@ object Launch {
     /** The port the node serves on: `wire-format.md` §4.4's default. */
     const val QUIC_PORT = 7431
 
-    /** The administration surface's port, as the image exposes it. */
-    const val ADMIN_PORT = 7449
-
     /** The image's tag pulled unless another is named. */
     const val TAG_DEFAULT = "latest"
 

@@ -46,3 +46,7 @@ reason = "informational (unmaintained): zvariant 4.2.0, reached through rhtn-des
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0372"
 reason = "informational (unmaintained): zvariant_derive 4.2.0, reached through rhtn-desktop -> keyring -> zbus -> zvariant; no known vulnerability"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "informational (unmaintained): chrono 0.4.45, a dependency of russh-util for target_arch = \"wasm32\" alone, reached through rhtn-reach -> russh; in the lockfile and compiled for no target this workspace builds (`cargo tree -p rhtn-reach -i chrono` prints nothing); no known vulnerability. Also ignored in deny.toml, where cargo-deny halts on it"

@@ -44,7 +44,7 @@ usage: rhtn <command> [...]
         List the provider's regions and sizes.
   node destroy --provider <name> --credential-file <file> --id <machine id>
         Destroy a machine launched this way, at the provider.
-  node enrol <identity> <host:port> --token <64 hex> [...]
+  node enrol <identity> <surface> --token <64 hex> [...]
         Enrol an instance over its administration surface: fetch the
         transport key it minted, check the proof that it holds the token
         its configuration carried, and hand back a run signed over that
@@ -62,65 +62,66 @@ usage: rhtn <command> [...]
         one is corrected (I §4.4). The addresses themselves do not change.
         This is the provisioning page's work as an instrument: in a product
         the client does it (L §8.3). It crosses no protocol request.
-  node renew <identity> <host:port> --token <64 hex> [--credentials <n>]
+  node renew <identity> <surface> --token <64 hex> [--credentials <n>]
         Sign the next run for an instance already enrolled, opening where
         its current run ends (I §7). The proof is checked again; neither
         record of §4.4 is re-signed.
 
-  node install --at <host:port> --identity <file> --resource <keyhash>
+  node install --at <surface> --identity <file> --resource <keyhash>
         --owner <keyhash> (--manifest <file> --image <ref> --authority <name>
-        --port <n> | --offering <link>) [--name <text>] [--token <64 hex>]
+        --port <n> | --offering <link>) [--name <text>]
         Install a package on an instance: the node writes its hosting
         entry, relays the manifest, and asks its host to pull and start
         the image (I §9.4). <identity> is the operator's, which the
-        restricted ssh key is derived from; --token proves an act that
-        does not arrive on the instance's loopback, and is the one
-        `node launch` printed. An option given beside --offering wins.
-  node remove --at <host:port> --identity <file> --resource <keyhash>
-  node packages --at <host:port>
+        restricted ssh key is derived from. An option given beside
+        --offering wins.
+  node remove --at <surface> --identity <file> --resource <keyhash>
+  node packages --at <surface>
         What the node installed: resource, container, image, port and
         authority.
-  node running --at <host:port> --identity <file>
-  node logs --at <host:port> --identity <file> --resource <keyhash>
+  node running --at <surface> --identity <file>
+  node logs --at <surface> --identity <file> --resource <keyhash>
         [--lines <n>]
         What the host runs, and one container's process output as its
         engine kept it (at most 500 lines).
-  node log --at <host:port> --resource <keyhash>
+  node log --at <surface> --resource <keyhash>
         What the instance wrote through its host's log binding (I §9.3),
         the last 64 KiB.
-  node grant --at <host:port> --resource <keyhash> --roles <a,b>
+  node grant --at <surface> --resource <keyhash> --roles <a,b>
         [--of <clause> [--with <value>]] [--until <epoch seconds>]
         Grant roles the package declared (I §10.3). With no --of it is
         every member of the owner's horizon. Clauses: clients,
         grandclients, distance, most-trusted, top-fraction, joined-before,
         named.
-  node grants --at <host:port> --resource <keyhash>
+  node grants --at <surface> --resource <keyhash>
         The grants in force, numbered. A number is a position and moves
         when a grant before it is withdrawn.
-  node grant-narrow --at <host:port> --resource <keyhash> --grant <n>
+  node grant-narrow --at <surface> --resource <keyhash> --grant <n>
         --of <clause> [--with <value>]
         Add a clause to grant <n>, which is the and.
-  node grant-drop --at <host:port> --resource <keyhash> --grant <n>
+  node grant-drop --at <surface> --resource <keyhash> --grant <n>
         Withdraw grant <n>, ending the sessions it carried (I §10.5).
-  node grant-template --at <host:port> --resource <keyhash> --name <name>
+  node grant-template --at <surface> --resource <keyhash> --name <name>
         Take a grant the package offers, by its name.
-  node relate --at <host:port> --resource <keyhash>
+  node relate --at <surface> --resource <keyhash>
         --relation <patron|subordinate|kin> [--group <name>]
         --instance <keyhash> [--address <host:port> --presents <64 hex>]
         Federate a package this node installed with another instance
         (I §9.2). --address and --presents are where another node hosts
         it: its federation listener and the key it presents.
-  node unrelate --at <host:port> --resource <keyhash>
+  node unrelate --at <surface> --resource <keyhash>
         --relation <patron|subordinate|kin> [--group <name>]
         --instance <keyhash>
         Withdraw one, and the work it authorised with it.
-  node acts --at <host:port>
+  node acts --at <surface>
         The acts this instance declares it can be asked for.
   node offer --manifest <file> --name <name> --image <ref>
         --authority <name> [--port <n>]
         Compose the package offering a distributor publishes, as a link.
-        Every verb above but `node offer` takes --token where the act does
-        not arrive on the instance's loopback.
+        <surface> is where the instance's administration surface is: the
+        path of its socket, on the machine itself, or the machine's
+        address, which is reached over its ssh with the key --identity
+        derives (I §8.2).
 
   probe <identity> <node-keyhash> <address> <ask> [...]
         Attach and ask one read-only question. <ask> is one of:
@@ -305,7 +306,7 @@ fn do_node(rest: &[&str]) -> Result<String, String> {
         _ => {}
     }
     let [sub, identity, at, opts @ ..] = rest else {
-        return Err("node enrol|renew <identity> <host:port> --token <64 hex> [...]".into());
+        return Err("node enrol|renew <identity> <surface> --token <64 hex> [...]".into());
     };
     if *sub != "enrol" && *sub != "renew" {
         return Err(format!(
@@ -521,16 +522,15 @@ enum Package {
 /// makes on the packages their own instance hosts ([`install`];
 /// `infra-client-requirements.md` §9.4).
 ///
-/// **`--token` is what an act off the loopback is proved under**
-/// (`rhtn_daemon::administration::Surface::authorised`). Run on the
-/// instance itself it is not wanted, because arriving on the loopback is
-/// the authorisation there.
+/// **`--at` is the surface's socket, or the machine it is on**
+/// ([`rhtn_cli::surface`]): arriving on the socket is the authorisation,
+/// and a machine is reached over its ssh with the key `--identity`
+/// derives.
 fn do_package(opts: &[&str], which: Package) -> Result<String, String> {
     let o = options(
         opts,
         &[
             "at",
-            "token",
             "identity",
             "resource",
             "owner",
@@ -562,15 +562,8 @@ fn do_package(opts: &[&str], which: Package) -> Result<String, String> {
                 .map_err(|_| format!("--{k} takes a number")),
         }
     };
-    let token = match o.get("token") {
-        None => None,
-        Some(t) => {
-            Some(enrol::hex32(t).ok_or("--token is 64 hex digits, the one acts are proved under")?)
-        }
-    };
     let ask = install::Ask {
         at: o.get("at").cloned().unwrap_or_default(),
-        token,
         identity: o.get("identity").map(PathBuf::from),
         resource: o.get("resource").cloned(),
         owner: o.get("owner").cloned(),

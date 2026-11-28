@@ -48,8 +48,10 @@ class OperatorActivity : Activity() {
      * **The token this screen was given for an instance**, kept so a
      * renewal need not be retyped. It is the instance's configuration
      * secret, not an identity's: what it authorises is signing a run for
-     * **that** instance's key, and the proof is checked against it on
-     * every exchange (§8.2).
+     * **that** instance's key, and the fetch's proof is checked against
+     * it before anything is signed (§8.2). **An act needs none**: the
+     * surface is reached over the machine's ssh, and arriving is the
+     * authorisation ([Gateway.surface]).
      */
     /**
      * **The identity this screen acts for**, named by whoever opened it
@@ -179,11 +181,11 @@ class OperatorActivity : Activity() {
         // [2026-11-04]. It hung off one of two "open its administration
         // page" buttons and the other was the one an operator actually
         // used, so a node was told nothing and nothing said why. Every
-        // instance this device holds a token for is caught up here, each
+        // instance this device holds a record of is caught up here, each
         // time this list is drawn: idempotent, since a row the node holds
         // at a later revision is answered `Stale` and nothing moves.
         for (i in held) {
-            tokenFor(i.at)?.let { t -> assertHorizon(i.at, t, narration) }
+            assertHorizon(i.at, narration)
         }
         // **and its records for where it answers now** [bench, 2026-11-17]:
         // a node that moved, or whose provider changed its address, holds
@@ -447,7 +449,7 @@ class OperatorActivity : Activity() {
             return
         }
 
-        val at = field("the instance's surface — host:port", "10.0.2.2:7449")
+        val at = field("the instance's machine — its address")
         val token = field("its enrolment token — 64 hex digits")
         val credentials = field("credentials, 48 hours each", "7", numeric = true)
         val endpoint = field("the address to publish — host:port, or blank")
@@ -592,7 +594,7 @@ class OperatorActivity : Activity() {
                             // to judge. Off this thread, since it is a row
                             // per member over the network, and the operator
                             // is told the count rather than asked anything.
-                            assertHorizon(ask.at, ask.token, narration)
+                            assertHorizon(ask.at, narration)
                         }
                     }
                 }.start()
@@ -996,13 +998,19 @@ class OperatorActivity : Activity() {
                 isEnabled = false
                 val plan = Launch.Plan(region.slug, size.slug, registry = registry.text.toString().trim(), tag = tag.text.toString().trim())
                 val minted = Launch.token()
+                // **the machine's ssh host key is minted here and pinned
+                // before anything reaches it** [author, 2026-11-27]: the
+                // surface is reached over that ssh, so the first session
+                // already knows the machine it is talking to
+                // (`rhtn_launch::host_key_section`)
+                val hostKey = uniffi.rhtn_ffi.launchHostKey()
                 val creds = credentials.text.toString().trim().toIntOrNull() ?: 7
                 val subnet = chosen?.id?.takeIf { it.length == 64 }
                 val label = chosen?.label() ?: "an instance (subnet not named)"
                 Thread {
                     val said = mutableListOf<String>()
                     fun show() = runOnUiThread { narration.text = said.joinToString("\n") }
-                    val launched = provider.launch(cred, plan, "rhtn-${minted.take(8)}", Launch.userData(by, material, minted, plan.registry, plan.tag))
+                    val launched = provider.launch(cred, plan, "rhtn-${minted.take(8)}", Launch.userData(by, material, minted, plan.registry, plan.tag, hostKey = hostKey))
                     val id = launched.getOrElse {
                         said += "launch refused: ${it.message}"; show(); runOnUiThread { isEnabled = true }; return@Thread
                     }.id
@@ -1019,7 +1027,10 @@ class OperatorActivity : Activity() {
                         remember(Instance("", subnet, "$label — launching, no address", provider.name.lowercase(), id, Launch.RUNNER_VERSION))
                         show(); runOnUiThread { isEnabled = true; drawInstances() }; return@Thread
                     }
-                    val surface = "$ip:${Launch.ADMIN_PORT}"
+                    // an instance is named by its machine's address: its
+                    // surface is a socket there, behind the machine's ssh
+                    val surface = ip
+                    OperatorStore.pinHostKey(this@OperatorActivity, by, surface, hostKey.publicLine)
                     said += "address $ip; waiting for the instance to install, pull the image and open its surface"; show()
                     val began = System.currentTimeMillis()
                     val up = began + 8 * 60_000
@@ -1034,7 +1045,7 @@ class OperatorActivity : Activity() {
                     while (!answered && System.currentTimeMillis() < up) {
                         Thread.sleep(10_000)
                         waited = (System.currentTimeMillis() - began) / 1000
-                        answered = Provision.fetch(surface).isSuccess
+                        answered = Provision.fetch(by, surface).isSuccess
                         if (answered) break
                         reachedSsh = Launch.reachable(ip, 22)
                         if (reachedSsh && waited >= Launch.firstBootSeconds()) break
@@ -1088,7 +1099,7 @@ class OperatorActivity : Activity() {
                             // the first wiring of this put it only on the
                             // separate enrolment flow, so a node launched
                             // from here was never told its horizon.
-                            assertHorizon(surface, minted, narration)
+                            assertHorizon(surface, narration)
                             // **and this device serves from it, without
                             // being asked** [author, 2026-11-04]:
                             // "attachment is not a separate act. The
@@ -1142,8 +1153,8 @@ class OperatorActivity : Activity() {
      * (`infra-client-requirements.md` §9.4) [author, 2026-11-16: "a
      * deliberate re-homing of the node"]: launch the machine the launch
      * section below is set to, with a host key minted here; ask the node
-     * to send itself there, pinned to that key; wait for the new machine
-     * to answer to the node's own token; sign its records for the new
+     * to send itself there, pinned to that key; wait for the node to
+     * answer at the new machine; sign its records for the new
      * address; then let the old machine go. The members are invited at
      * the new address when the list is drawn, as for any new address.
      *
@@ -1173,7 +1184,7 @@ class OperatorActivity : Activity() {
             narration.text = Runner.EARLIER
             return
         }
-        val oldToken = tokenFor(i.at) ?: run { narration.text = "no administration token is held for ${i.at}"; return }
+        val oldToken = tokenFor(i.at) ?: run { narration.text = "no enrolment token is held for ${i.at}, so its records could not be signed where it lands"; return }
         val oldCred = Gateway.providerCredentials(by)[i.provider]
         val oldProvider = Launch.providers().firstOrNull { it.name.lowercase() == i.provider }
         val material = Gateway.materialHex(by) ?: run { narration.text = "the kernel is not running"; return }
@@ -1185,7 +1196,7 @@ class OperatorActivity : Activity() {
             // **the machine being left is brought up to a move first**,
             // before anything is launched, and nothing names that to the
             // operator unless it fails
-            Runner.bring(this, by, i.at, oldToken)?.let { why ->
+            Runner.bring(this, by, i.at)?.let { why ->
                 return@Thread stop("the machine at ${i.at} could not be readied to move: $why; nothing moved")
             }
             val hostKey = uniffi.rhtn_ffi.launchHostKey()
@@ -1206,16 +1217,18 @@ class OperatorActivity : Activity() {
                 if (st.status == "active" && st.ipv4 != null) ip = st.ipv4
             }
             if (ip == null) return@Thread stop("no address within five minutes; machine $id is running at ${provider.name} and nothing moved")
-            val surface = "$ip:${Launch.ADMIN_PORT}"
+            val surface = ip
+            // the key minted for it above is the one it is known by
+            OperatorStore.pinHostKey(this, by, surface, hostKey.publicLine)
             said += "address $ip; waiting for it to install"; show()
             // **its own fresh node answering is what says it is ready to
             // receive**: the engine is in, the runner is written
             val up = System.currentTimeMillis() + 8 * 60_000
-            while (Provision.fetch(surface).isFailure && System.currentTimeMillis() < up) Thread.sleep(10_000)
-            if (Provision.fetch(surface).isFailure) return@Thread stop("$surface never answered; nothing moved, and machine $id can be destroyed")
+            while (Provision.fetch(by, surface).isFailure && System.currentTimeMillis() < up) Thread.sleep(10_000)
+            if (Provision.fetch(by, surface).isFailure) return@Thread stop("$surface never answered; nothing moved, and machine $id can be destroyed")
             val key = Gateway.hostRunnerPrivateKey(by) ?: return@Thread stop("this device could not derive the key for the machine; nothing moved")
             said += "sending the node to $ip"; show()
-            val sent = Provision.act(i.at, oldToken, "move", listOf("to" to ip, "host" to hostKey.publicLine, "key" to key))
+            val sent = Provision.act(by, i.at, "move", listOf("to" to ip, "host" to hostKey.publicLine, "key" to key))
             if (sent.isFailure) {
                 // **the machine launched for it goes too**: nothing was sent
                 // to it, and a machine left running is the operator's cost
@@ -1225,11 +1238,18 @@ class OperatorActivity : Activity() {
                         if (gone) ", and machine $id is destroyed" else ", and machine $id is still running",
                 )
             }
-            // **arrived means answering to its own token**: the state that
-            // came carries the token this client already holds for it
+            // **arrived means the node it was is answering there**: the
+            // fetch's proof checks under the token this client already
+            // holds for it, which the fresh node it replaced never held
+            fun arrived(): Boolean {
+                val got = Provision.fetch(by, surface).getOrNull() ?: return false
+                return runCatching {
+                    uniffi.rhtn_ffi.enrolmentProofChecks(Provision.unhex(oldToken), got.nonce, got.transportKey, got.proof)
+                }.getOrDefault(false)
+            }
             val landed = System.currentTimeMillis() + 10 * 60_000
-            while (Provision.acts(surface, oldToken).isFailure && System.currentTimeMillis() < landed) Thread.sleep(10_000)
-            if (Provision.acts(surface, oldToken).isFailure) {
+            while (!arrived() && System.currentTimeMillis() < landed) Thread.sleep(10_000)
+            if (!arrived()) {
                 return@Thread stop("the node did not arrive at $ip within ten minutes; if the send failed it is started again at ${i.at}")
             }
             said += "it answers at $ip; signing its records for the new address"; show()
@@ -1275,7 +1295,7 @@ class OperatorActivity : Activity() {
      */
     private fun readdressIfMoved(i: Instance, token: String) {
         if (i.unassigned) return
-        val got = Provision.fetch(i.at).getOrNull() ?: return
+        val got = Provision.fetch(by, i.at).getOrNull() ?: return
         val here = Relocate.host(i.at)
         val named = got.anchorPoints.mapNotNull { Provision.pointIp(it) }
         if (named.isEmpty() || here in named) return
@@ -1343,13 +1363,13 @@ class OperatorActivity : Activity() {
      * of key material is the kernel's decision and is not reported here as
      * a failure, because nothing failed.
      */
-    private fun assertHorizon(at: String, token: String, narration: TextView) {
+    private fun assertHorizon(at: String, narration: TextView) {
         Thread {
             val rows = Gateway.horizonRows(by)
             if (rows.isEmpty()) {
                 return@Thread
             }
-            val said = Provision.assertHorizon(at, token, rows).fold(
+            val said = Provision.assertHorizon(by, at, rows).fold(
                 onSuccess = { p ->
                     val refused = if (p.refused.isEmpty()) {
                         ""

@@ -35,6 +35,17 @@ confidence-threshold = 0.9
 # a vulnerability in the tree fails the gate; the rest is reported
 version = 2
 yanked = "deny"
+# **An entry here is a reason, never a silence** (as `osv-scanner.toml`
+# has it): one advisory id, why it does not halt, and the workspace crate
+# that brings it in.
+ignore = [
+  # informational (unmaintained): chrono 0.4.45 is a dependency of
+  # russh-util for `target_arch = "wasm32"` alone, reached through
+  # rhtn-reach -> russh. It is in the lockfile and is compiled for no
+  # target this workspace builds (`cargo tree -p rhtn-reach -i chrono`
+  # prints nothing); no known vulnerability
+  { id = "RUSTSEC-2026-0543", reason = "chrono is russh-util's wasm32-only dependency, built for no target of this workspace" },
+]
 
 [bans]
 multiple-versions = "warn"

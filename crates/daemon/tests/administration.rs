@@ -12,7 +12,7 @@ use rhtn_crypto::delegation::issue_run;
 use rhtn_crypto::identity::testkit::test_identity;
 use rhtn_node::resolution::{NetworkPoint, anchor_entry, endpoint_record};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -62,8 +62,8 @@ fn seqno(counter: u32) -> rhtn_archive::tx::Seqno {
     rhtn_archive::tx::Seqno { series: 0, counter }
 }
 
-/// An instance for bob, with its operator's surface on a port the
-/// operating system picks.
+/// An instance for bob, with its operator's surface on a socket in the
+/// instance's own directory.
 ///
 /// **Its QUIC port is named rather than left to the system** because
 /// `Service::start` compares the address it serves on against the one the
@@ -71,13 +71,6 @@ fn seqno(counter: u32) -> rhtn_archive::tx::Seqno {
 /// delivers a record has to know the port in advance. Where it is picked
 /// is `common::unclaimed_port`'s business.
 fn layout(tag: &str, token: &[u8; 32]) -> Layout {
-    layout_on(tag, token, "127.0.0.1:0")
-}
-
-/// The same with the surface bound where the caller says, so a test can
-/// reach it from an address that is not the loopback — which is where an
-/// act must prove itself (`Surface::authorised`).
-fn layout_on(tag: &str, token: &[u8; 32], surface: &str) -> Layout {
     let quic_port = common::unclaimed_port();
     let dir = std::env::temp_dir().join(format!("rhtnd-enrol-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -106,7 +99,7 @@ fn layout_on(tag: &str, token: &[u8; 32], surface: &str) -> Layout {
              resources = \"{}\"\ngrants = \"{}\"\nstate = \"{}\"\n\
              heartbeat = 30\ningestion = \"unverified-gossip\"\n\
              [allowance]\nrequests = 120\nseconds = 60\n\
-             [administration]\nlisten = \"{}\"\ntoken = \"{}\"\ntoken-file = \"{}\"\n\
+             [administration]\nlisten = \"{}\"\ntoken = \"{}\"\n\
              host-shell = \"127.0.0.1:22\"\n",
             dir.join("operator").display(),
             dir.join("transport.key").display(),
@@ -121,9 +114,8 @@ fn layout_on(tag: &str, token: &[u8; 32], surface: &str) -> Layout {
             dir.join("hosting").display(),
             dir.join("grants").display(),
             dir.join("state").display(),
-            surface,
+            dir.join("admin.sock").display(),
             hex(token),
-            dir.join("administration.token").display(),
         ),
     )
     .unwrap();
@@ -187,19 +179,18 @@ impl Daemon {
         None
     }
 
-    /// Where the operator's surface bound, from the line announcing it.
-    fn surface_at(&self) -> SocketAddr {
+    /// The socket the operator's surface listens on, from the line
+    /// announcing it: said once it is bound, so a caller that has this
+    /// can connect.
+    fn surface_at(&self) -> At {
         let line = self
             .wait_line("surface on", 20)
             .unwrap_or_else(|| panic!("no surface line; the daemon said {:?}", self.lines()));
-        let after = line.split("surface on ").nth(1).expect("an address");
-        after
-            .split(':')
-            .take(2)
-            .collect::<Vec<_>>()
-            .join(":")
-            .parse()
-            .expect("an address and port")
+        let after = line.split("surface on ").nth(1).expect("a path");
+        let path = after.split(": fetch").next().expect("a path");
+        // a test's own, for its whole run: leaked so it is `Copy` where a
+        // port was
+        Box::leak(PathBuf::from(path).into_boxed_path())
     }
 
     /// The QUIC address, once the daemon says it is serving. Only a daemon
@@ -265,12 +256,15 @@ impl Drop for Daemon {
     }
 }
 
+/// Where a surface is: its socket.
+type At = &'static Path;
+
 /// One request over the operator's surface, and the whole response.
-fn ask(at: SocketAddr, head: &str, body: &[u8]) -> String {
-    let mut s = TcpStream::connect(at).expect("the surface accepts");
+fn ask(at: At, head: &str, body: &[u8]) -> String {
+    let mut s = UnixStream::connect(at).expect("the surface accepts");
     s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let request = format!(
-        "{head}\r\nhost: {at}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        "{head}\r\nhost: surface\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
         body.len()
     );
     s.write_all(request.as_bytes()).unwrap();
@@ -639,13 +633,13 @@ fn a_nonceless_fetch_and_a_run_of_the_wrong_signer_are_refused() {
 /// Enrol an instance and leave it serving: the exchange the happy path
 /// walks through, as a helper for the tests that need a node rather than
 /// the enrolment.
-fn enrolled(tag: &str) -> (Layout, Daemon, SocketAddr) {
+fn enrolled(tag: &str) -> (Layout, Daemon, At) {
     enrolled_with(tag, |_| {})
 }
 
 /// The same, with a chance to write files the daemon reads at start and
 /// to shape the layout itself.
-fn enrolled_with(tag: &str, before: impl FnOnce(&mut Layout)) -> (Layout, Daemon, SocketAddr) {
+fn enrolled_with(tag: &str, before: impl FnOnce(&mut Layout)) -> (Layout, Daemon, At) {
     let mut l = layout(tag, &TOKEN);
     before(&mut l);
     let mut d = spawn(&l);
@@ -745,8 +739,8 @@ fn a_standing_policy_is_changed_from_the_page_and_a_stop_is_the_signal_s_path() 
     let page = ask(at, "GET / HTTP/1.1", b"");
     assert!(body(&page).contains("acknowledges no"), "off to begin with");
     // **the control bounces the act to the client** [author, 2026-11-02]:
-    // the page carries no form, because a form cannot compute the MAC an
-    // act off the loopback proves itself with (`rhtn_daemon::acts`)
+    // the page carries no form, because the frame it is shown in is kept
+    // from the key an act on the machine needs (`rhtn_daemon::acts`)
     assert!(
         body(&page).contains("rhtn-act:acknowledge"),
         "and the act is offered as a control: {}",
@@ -1271,238 +1265,78 @@ fn the_fetch_says_the_subtree_it_counts_and_the_page_owes_a_re_signed_entry() {
     let _ = std::fs::remove_dir_all(&l.dir);
 }
 
-/// **An enrolled instance whose surface is bound on every interface**,
-/// which is what a rented one binds: enrolled over the loopback, where
-/// arriving is the authorisation, and then reachable from this machine's
-/// own address, where an act must prove itself.
-fn enrolled_on(tag: &str, token: &[u8; 32]) -> (Layout, Daemon, SocketAddr) {
-    let l = layout_on(tag, token, "0.0.0.0:0");
-    let mut d = spawn(&l);
-    let port = d.surface_at().port();
-    let at: SocketAddr = (std::net::Ipv4Addr::LOCALHOST, port).into();
+/// **The surface is a socket of the node's own, and arriving on it is the
+/// authorisation** [author, 2026-11-27]: owner-only, in the instance's own
+/// directory, with no proof asked of an act and no route to set a token.
+/// What reaches it on a launched machine is the machine's own ssh, which
+/// `rhtn-reach` tests; a hosted package shares the machine's network and
+/// not this directory.
+// acceptance: DMN-36
+// functional: OPS-035
+#[test]
+fn the_surface_is_a_socket_of_the_nodes_own_and_arriving_on_it_is_the_authorisation() {
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    let (l, d, at) = enrolled("socket");
+    let meta = std::fs::metadata(at).expect("the socket is there");
+    assert!(meta.file_type().is_socket(), "{at:?} is a socket");
+    assert_eq!(
+        meta.permissions().mode() & 0o777,
+        0o600,
+        "and its owner's alone"
+    );
+    assert!(at.starts_with(&l.dir), "in the instance's own directory");
+
+    // an act carries nothing but what it asks
+    let done = ask(at, "POST /node/act/acknowledge HTTP/1.1", b"acknowledge=on");
+    assert_eq!(200, status(&done), "{done}");
+    // and there is no token to replace: the route is gone
+    let gone = ask(
+        at,
+        "POST /node/token HTTP/1.1",
+        format!("token={}", hex(&[7u8; 32])).as_bytes(),
+    );
+    assert_eq!(404, status(&gone), "{gone}");
+    // the fetch still proves the instance holds the token it was launched
+    // with, which is what a client checks at first contact
+    let nonce = [6u8; 16];
     let got = ask(
         at,
-        &format!("GET /node?nonce={} HTTP/1.1", hex(&[2u8; 16])),
+        &format!("GET /node?nonce={} HTTP/1.1", hex(&nonce)),
         b"",
     );
     let key: [u8; 32] = unhex(&field(&got, "transport").expect("a key"))
         .try_into()
         .expect("32 bytes");
-    let bob = test_identity("bob");
-    let point = NetworkPoint::new([127, 0, 0, 1], Some(u64::from(l.quic)));
-    let record = endpoint_record(&bob, std::slice::from_ref(&point), seqno(1));
-    let entry = anchor_entry(&bob, std::slice::from_ref(&point), 3, seqno(1));
     assert_eq!(
-        200,
-        status(&ask(at, "PUT /node/endpoint-record HTTP/1.1", &record))
+        field(&got, "proof").as_deref(),
+        Some(hex(&rhtn_daemon::administration::proof(&TOKEN, &nonce, &key)).as_str())
     );
-    assert_eq!(
-        200,
-        status(&ask(at, "PUT /node/anchor-entry HTTP/1.1", &entry))
-    );
-    for c in issue_run(&bob, &key, now(), 1) {
-        assert_eq!(200, status(&ask(at, "PUT /node/run HTTP/1.1", &c)));
-    }
-    d.serves_once_enrolled();
-    (l, d, at)
+    d.stop();
+    let _ = std::fs::remove_dir_all(&l.dir);
 }
 
-/// This machine's own outbound address, for reaching a surface from
-/// somewhere that is not the loopback.  **Nothing is sent**: a connected
-/// UDP socket only tells the kernel to pick a route, and the test says so
-/// and skips where there is none.
-fn outbound_address() -> Option<std::net::IpAddr> {
-    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    s.connect("192.0.2.1:9").ok()?;
-    let ip = s.local_addr().ok()?.ip();
-    (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
-}
-
-/// A nonce and the proof an act carries, as a query.
-fn proved(token: &[u8; 32], method: &str, path: &str, body: &[u8], nonce: &[u8; 16]) -> String {
-    let signed = format!("{path}?nonce={}", hex(nonce));
-    let p = rhtn_crypto::enrolment::act_proof(token, nonce, method, &signed, body);
-    format!("{signed}&proof={}", hex(&p))
-}
-
+/// **A surface named as an address and port is refused in the
+/// configuration**: a port is on the network every hosted package shares.
 // acceptance: DMN-36
 #[test]
-fn an_act_that_did_not_arrive_on_the_loopback_proves_itself_under_the_token() {
-    let Some(ip) = outbound_address() else {
-        eprintln!("no outbound address on this machine; the off-loopback half is skipped");
-        return;
-    };
-    let token = [0x5au8; 32];
-    let (_l, d, at) = enrolled_on("proof", &token);
-    let away: SocketAddr = (ip, at.port()).into();
-
-    // **on the loopback, arriving is the authorisation**, which is the
-    // rule §8.2 rests on and holds exactly there
-    let on_loopback = ask(at, "POST /node/acknowledge HTTP/1.1", b"acknowledge=on");
-    assert!(on_loopback.starts_with("HTTP/1.1 200"), "{on_loopback}");
-
-    // **from anywhere else it is not**: this is the surface a rented
-    // instance binds, where reaching the port is evidence of nothing
-    let bare = ask(away, "POST /node/acknowledge HTTP/1.1", b"acknowledge=off");
-    assert!(bare.starts_with("HTTP/1.1 401"), "{bare}");
-    assert!(body(&bare).contains("nonce and proof"), "{bare}");
-
-    // with the proof it is taken
-    let nonce = [1u8; 16];
-    let target = proved(
-        &token,
-        "POST",
-        "/node/acknowledge",
-        b"acknowledge=off",
-        &nonce,
-    );
-    let took = ask(away, &format!("POST {target} HTTP/1.1"), b"acknowledge=off");
-    assert!(took.starts_with("HTTP/1.1 200"), "{took}");
-
-    // **and a proof is worth the one act**: the same nonce again is
-    // refused, and so is a proof made for another path or another body
-    let again = ask(away, &format!("POST {target} HTTP/1.1"), b"acknowledge=off");
-    assert!(again.starts_with("HTTP/1.1 401"), "{again}");
-    assert!(body(&again).contains("has been used"), "{again}");
-
-    let elsewhere = proved(
-        &token,
-        "POST",
-        "/node/acknowledge",
-        b"acknowledge=on",
-        &[2u8; 16],
-    );
-    let wrong_body = ask(
-        away,
-        &format!("POST {elsewhere} HTTP/1.1"),
-        b"acknowledge=off",
-    );
-    assert!(wrong_body.starts_with("HTTP/1.1 401"), "{wrong_body}");
-
-    let other_token = proved(
-        &[0u8; 32],
-        "POST",
-        "/node/acknowledge",
-        b"acknowledge=on",
-        &[3u8; 16],
-    );
-    let wrong_token = ask(
-        away,
-        &format!("POST {other_token} HTTP/1.1"),
-        b"acknowledge=on",
-    );
-    assert!(wrong_token.starts_with("HTTP/1.1 401"), "{wrong_token}");
-
-    // the fetch stays open: it is the bootstrap, and what it discloses is
-    // the public half and a proof over it
-    let fetch = ask(
-        away,
-        &format!("GET /node?nonce={} HTTP/1.1", hex(&[4u8; 16])),
-        b"",
-    );
-    assert!(fetch.starts_with("HTTP/1.1 200"), "{fetch}");
-
-    d.stop();
-}
-
-// acceptance: DMN-36
-#[test]
-fn the_token_is_replaced_at_enrolment_and_the_replacement_survives_a_restart() {
-    let Some(ip) = outbound_address() else {
-        eprintln!("no outbound address on this machine; this test needs one");
-        return;
-    };
-    let old = [0x11u8; 32];
-    let fresh = [0x22u8; 32];
-    let (l, d, at) = enrolled_on("rotate", &old);
-    let away: SocketAddr = (ip, at.port()).into();
-
-    // **the replacement is set under the old token**, so a caller who
-    // cannot prove the old one cannot set a new one
-    let body_text = format!("token={}", hex(&fresh));
-    let unproved = ask(away, "POST /node/token HTTP/1.1", body_text.as_bytes());
-    assert!(unproved.starts_with("HTTP/1.1 401"), "{unproved}");
-
-    let target = proved(
-        &old,
-        "POST",
-        "/node/token",
-        body_text.as_bytes(),
-        &[7u8; 16],
-    );
-    let rotated = ask(
-        away,
-        &format!("POST {target} HTTP/1.1"),
-        body_text.as_bytes(),
-    );
-    assert!(rotated.starts_with("HTTP/1.1 200"), "{rotated}");
-
-    // kept where the next start will find it, and not readable by anyone
-    // else on the machine
-    let kept = l.dir.join("administration.token");
-    assert_eq!(
-        std::fs::read_to_string(&kept).unwrap().trim(),
-        hex(&fresh),
-        "the replacement is written"
-    );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&kept).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "the token in force is 0600");
-    }
-
-    // **the old token is spent**: an act proved under it is refused, and
-    // one proved under the replacement is taken
-    let stale = proved(
-        &old,
-        "POST",
-        "/node/acknowledge",
-        b"acknowledge=on",
-        &[8u8; 16],
-    );
-    let refused = ask(away, &format!("POST {stale} HTTP/1.1"), b"acknowledge=on");
-    assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
-    let now = proved(
-        &fresh,
-        "POST",
-        "/node/acknowledge",
-        b"acknowledge=on",
-        &[9u8; 16],
-    );
-    let took = ask(away, &format!("POST {now} HTTP/1.1"), b"acknowledge=on");
-    assert!(took.starts_with("HTTP/1.1 200"), "{took}");
-
-    // **and it survives a restart**, which is why it is refused where
-    // there is nowhere to keep it
-    d.stop();
-    let mut again = spawn(&l);
-    let away: SocketAddr = (ip, again.surface_at().port()).into();
-    // the restarted instance reads its run before it serves, and an act
-    // waits on that as any caller would
+fn a_surface_named_as_a_port_is_refused_in_the_configuration() {
+    let l = layout("surface-port", &TOKEN);
+    let conf = std::fs::read_to_string(&l.config).unwrap();
+    let socket = format!("listen = \"{}\"", l.dir.join("admin.sock").display());
+    assert!(conf.contains(&socket), "{conf}");
+    std::fs::write(
+        &l.config,
+        conf.replace(&socket, "listen = \"0.0.0.0:7449\""),
+    )
+    .unwrap();
+    let d = spawn(&l);
     assert!(
-        again.serving().is_some(),
-        "it serves again from its own files"
+        d.wait_line("the absolute path of a socket", 20).is_some(),
+        "the daemon said {:?}",
+        d.lines()
     );
-    let after = proved(
-        &fresh,
-        "POST",
-        "/node/acknowledge",
-        b"acknowledge=off",
-        &[10u8; 16],
-    );
-    let still = ask(away, &format!("POST {after} HTTP/1.1"), b"acknowledge=off");
-    assert!(still.starts_with("HTTP/1.1 200"), "{still}");
-    let stale = proved(
-        &old,
-        "POST",
-        "/node/acknowledge",
-        b"acknowledge=on",
-        &[11u8; 16],
-    );
-    let refused = ask(away, &format!("POST {stale} HTTP/1.1"), b"acknowledge=on");
-    assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
-    again.stop();
+    d.stop();
+    let _ = std::fs::remove_dir_all(&l.dir);
 }
 
 /// **A recorder in the ssh client's place** (`rhtn_daemon::runner::client`).
@@ -2033,11 +1867,6 @@ fn an_install_says_what_it_was_missing_rather_than_half_doing_it() {
         assert!(said.starts_with("HTTP/1.1 400"), "{what}: {said}");
     }
 
-    // **the surface's own port is not a package's**
-    let mine = refusing(install_body(&resource, &owner, image, at.port(), manifest));
-    assert!(mine.starts_with("HTTP/1.1 400"), "{mine}");
-    assert!(body(&mine).contains("administration surface"), "{mine}");
-
     // **two resources at one address is one resource answering for both**
     assert!(
         refusing(install_body(&resource, &owner, image, 37462, manifest))
@@ -2119,77 +1948,6 @@ fn a_host_shell_that_is_not_this_instances_own_is_refused_in_the_configuration()
         "the daemon said {:?}",
         d.lines()
     );
-    d.stop();
-    let _ = std::fs::remove_dir_all(&l.dir);
-}
-
-// acceptance: DMN-36
-#[test]
-fn the_three_routes_that_carry_a_signature_need_no_proof_from_anywhere() {
-    // **the regression this is written against** [2026-11-02]: the act
-    // proof was applied to every route, including the three that verify
-    // the operator's own signature — so a client enrolling a launched
-    // instance from a phone met 401 on the very exchange that would have
-    // given it something to prove with.
-    let Some(ip) = outbound_address() else {
-        eprintln!("no outbound address on this machine; this test needs one");
-        return;
-    };
-    let token = [0x77u8; 32];
-    let l = layout_on("unproved-records", &token, "0.0.0.0:0");
-    let mut d = spawn(&l);
-    let port = d.surface_at().port();
-    let away: SocketAddr = (ip, port).into();
-
-    // the bootstrap, from off the loopback: it is the one read that
-    // discloses only what is public, and proves the instance to the client
-    let got = ask(
-        away,
-        &format!("GET /node?nonce={} HTTP/1.1", hex(&[2u8; 16])),
-        b"",
-    );
-    assert_eq!(200, status(&got), "{got}");
-    let key: [u8; 32] = unhex(&field(&got, "transport").expect("a key"))
-        .try_into()
-        .expect("32 bytes");
-
-    // and the three that carry a signature, with no nonce and no proof
-    let bob = test_identity("bob");
-    let point = NetworkPoint::new([127, 0, 0, 1], Some(l.quic.into()));
-    let record = endpoint_record(&bob, std::slice::from_ref(&point), seqno(1));
-    let entry = anchor_entry(&bob, std::slice::from_ref(&point), 3, seqno(1));
-    assert_eq!(
-        200,
-        status(&ask(away, "PUT /node/endpoint-record HTTP/1.1", &record)),
-        "a record the operator signed authorises itself"
-    );
-    assert_eq!(
-        200,
-        status(&ask(away, "PUT /node/anchor-entry HTTP/1.1", &entry))
-    );
-    for c in issue_run(&bob, &key, now(), 1) {
-        assert_eq!(200, status(&ask(away, "PUT /node/run HTTP/1.1", &c)));
-    }
-    assert!(
-        d.serving().is_some(),
-        "it serves, enrolled from off the loopback"
-    );
-
-    // **and what carries no signature still proves itself there**: the
-    // exemption is the three, not the surface
-    let open = ask(away, "POST /node/acknowledge HTTP/1.1", b"acknowledge=on");
-    assert_eq!(401, status(&open), "{open}");
-    // as does a run that is not this operator's
-    let eve = test_identity("eve");
-    for c in issue_run(&eve, &key, now(), 1) {
-        let refused = ask(away, "PUT /node/run HTTP/1.1", &c);
-        assert_eq!(
-            400,
-            status(&refused),
-            "a stranger's run is refused: {refused}"
-        );
-    }
-
     d.stop();
     let _ = std::fs::remove_dir_all(&l.dir);
 }
@@ -2354,37 +2112,6 @@ fn an_instance_declares_what_it_can_be_asked_for_and_one_route_invokes_it() {
 
     d.stop();
     let _ = std::fs::remove_dir_all(&l.dir);
-}
-
-// acceptance: DMN-40
-#[test]
-fn a_declared_act_is_proved_as_any_act_is_and_not_otherwise() {
-    let Some(ip) = outbound_address() else {
-        eprintln!("no outbound address on this machine; this test needs one");
-        return;
-    };
-    let token = [0x3cu8; 32];
-    let (_l, d, at) = enrolled_on("declared-proof", &token);
-    let away: SocketAddr = (ip, at.port()).into();
-
-    // the declaration is a read of this instance's own state, so it is an
-    // act like any other: refused off the loopback without a proof
-    assert_eq!(401, status(&ask(away, "GET /node/acts HTTP/1.1", b"")));
-    let target = proved(&token, "GET", "/node/acts", b"", &[21u8; 16]);
-    let said = ask(away, &format!("GET {target} HTTP/1.1"), b"");
-    assert_eq!(200, status(&said), "{said}");
-
-    // and so is an invocation
-    let body_ = b"acknowledge=on";
-    assert_eq!(
-        401,
-        status(&ask(away, "POST /node/act/acknowledge HTTP/1.1", body_))
-    );
-    let target = proved(&token, "POST", "/node/act/acknowledge", body_, &[22u8; 16]);
-    let done = ask(away, &format!("POST {target} HTTP/1.1"), body_);
-    assert_eq!(200, status(&done), "{done}");
-
-    d.stop();
 }
 
 // functional: OPS-028

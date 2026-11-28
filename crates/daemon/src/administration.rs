@@ -5,9 +5,17 @@
 //! **Out of band, and not protocol.** §8.2 settles that administration is
 //! reached "the way any other server is reached", and that no request type
 //! carries a command and none is owed one. So this is a surface of its own
-//! on a port of its own, speaking HTTP/1.1 through the strict parser the
+//! on a socket of its own, speaking HTTP/1.1 through the strict parser the
 //! gateway already uses ([`rhtn_node::http`]), and nothing here appears on
 //! the wire the protocol defines.
+//!
+//! **A Unix socket in the node's own state, and no port** [author,
+//! 2026-11-27]. The operator's client reaches it through the ssh session
+//! it opens to the machine with the key it derives from its seed
+//! (`light-client-requirements.md` §10), so the channel is the host's own
+//! and encrypted, and arriving on the socket is the authorisation. A
+//! hosted package shares the machine's network and not this directory, so
+//! it has no way to the surface at all.
 //!
 //! **It does not read or speak for the node** (§8.1). What crosses inward
 //! is an object the *operator* signed, which the node then publishes on its
@@ -23,7 +31,7 @@
 //! out and takes the run, and the two records §4.4 says it cannot sign for
 //! itself.
 //!
-//! **Serving**, afterwards, over the same port and the same routes. **This
+//! **Serving**, afterwards, over the same socket and the same routes. **This
 //! surface outlives enrolment** [ruled, author, 2026-10-08], and an earlier
 //! draft of this module closed it on the argument that a surface outliving
 //! what it was for is a standing way in for nothing. That argument was
@@ -95,79 +103,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{UnixListener, UnixStream};
 
-/// **The port this surface conventionally takes: 7449/TCP.**
-///
-/// A convention and not a default: the configuration names the address,
-/// because `Config` takes no policy by omission. What this is for is that a
-/// provisioning page, a firewall rule and this crate's documentation agree
-/// on one number. It sits beside 7447/UDP, the port a local or bench node
-/// serves QUIC on, so an operator opening one thinks of the other, it is
-/// TCP where that is UDP, and nothing else in this project claims it
-/// [author, 2026-10-08]. A launched instance serves QUIC on the protocol's
-/// default, 7431/UDP (`wire-format.md` §4.4).
-pub const DEFAULT_PORT: u16 = 7449;
-
-/// **The token acts are proved under at this start**: the replacement the
-/// operator's client set, where a file holds one, and the configuration's
-/// otherwise.
-///
-/// **Why a replacement at all** [author, 2026-11-02]: the configuration's
-/// token arrived in the machine's provisioning data, which anything on the
-/// machine can read back from the provider's metadata service — a hosted
-/// package among them. So the client rotates it once the surface has
-/// proved itself, and the standing secret is one that was never written
-/// anywhere but here.
-pub fn token_in_force(configured: [u8; 32], file: Option<&std::path::Path>) -> [u8; 32] {
-    let Some(path) = file else {
-        return configured;
-    };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return configured;
-    };
-    match bytes_of(text.trim()).and_then(|b| <[u8; 32]>::try_from(b).ok()) {
-        Some(token) => {
-            crate::say!(
-                "rhtnd: the administration token in force is the one in {}",
-                path.display()
-            );
-            token
-        }
-        // a file that is not a token is not a reason to refuse to serve,
-        // and saying so is what an operator can act on
-        None => {
-            crate::say!(
-                "rhtnd: {} does not hold 64 hex digits; the configuration's token stands",
-                path.display()
-            );
-            configured
-        }
-    }
-}
-
-/// Bytes out of lower-case hex, or nothing where it is not hex of whole
-/// bytes: what a nonce and a proof arrive as.
-fn bytes_of(s: &str) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) {
-        return None;
-    }
-    (0..s.len() / 2)
-        .map(|i| u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok())
-        .collect()
-}
-
-/// **How many nonces an instance remembers refusing a second time**: a
-/// proof is worth one act, and a captured one is worth nothing once its
-/// nonce is spent.  Bounded because an instance must not grow a set an
-/// unauthenticated caller fills; the oldest goes, and a caller whose
-/// nonce has fallen out of the set simply chooses another.
-pub const NONCES_REMEMBERED: usize = 1024;
-
-/// The domain separation over the proof, and the nonce's width: the
-/// instance's end of a MAC whose other end is the operator's client, so
-/// both read one definition (`rhtn_crypto::enrolment`).
-pub use rhtn_crypto::enrolment::{ACT_INFO, NONCE_BYTES, PROOF_INFO, act_checks, proof};
+/// The domain separation over the fetch's proof, and the nonce's width:
+/// the instance's end of a MAC whose other end is the operator's client,
+/// so both read one definition (`rhtn_crypto::enrolment`).
+pub use rhtn_crypto::enrolment::{NONCE_BYTES, PROOF_INFO, proof};
 
 /// The most one request may carry. A run's delegations are a few
 /// hundred bytes each; this is room for a generous batch and no more, so a
@@ -189,38 +130,25 @@ pub const CALLER_TIMEOUT: Duration = Duration::from_secs(10);
 pub const PACKAGE_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// **How many callers are read at once**: enough that a stalled one or a
-/// few leave the operator a way in, and few enough that a stranger cannot
-/// make the surface hold an unbounded number of sockets.
+/// few leave the operator a way in, and a bound all the same.
 pub const READERS: usize = 8;
 
 /// The surface an operator reaches their instance over: what it needs to
 /// answer a fetch, to take a run, and to hand the node a record.
 pub struct Surface {
-    /// Where it listens, from the configuration's `[administration]`.
-    pub listen: SocketAddr,
+    /// The socket it listens on, from the configuration's
+    /// `[administration]`.
+    pub listen: PathBuf,
     /// **The UDP port this node itself serves its sessions on**, which no
     /// package's media port may be (`infra-client-requirements.md` §9.3)
     /// [author, 2026-11-24].
     pub transport: u16,
     /// **The token, used as a MAC key and never sent**: the instance
-    /// proves it holds it when a client fetches, and a client proves it
-    /// holds it on every act that does not arrive on the loopback.
-    ///
-    /// **It is replaced once the surface is trusted** [author,
-    /// 2026-11-02]: the one in the configuration travelled in the
-    /// machine's own provisioning data, which anything on the machine can
-    /// read back, so the operator's client sets a fresh one over the
-    /// surface at enrolment and that is the one acts are proved under.
-    pub token: Arc<Mutex<[u8; 32]>>,
-    /// **Where a replacement token is kept**, so a rotation survives a
-    /// restart.  Absent, a rotation has nowhere to persist and refuses
-    /// rather than holding a token the next start would forget — the same
-    /// answer a grant act gives without a grants directory.
-    pub token_file: Option<PathBuf>,
-    /// The nonces this instance has taken an act under, newest last: a
-    /// proof is worth one act, and this is what makes a second use of one
-    /// worth nothing ([`NONCES_REMEMBERED`]).
-    pub nonces: Arc<Mutex<std::collections::VecDeque<Vec<u8>>>>,
+    /// proves it holds it when a client fetches, which is what tells a
+    /// client at first contact that the machine its ssh session reached is
+    /// the one it launched. Nothing else is proved under it: an act is
+    /// authorised by arriving on the socket.
+    pub token: [u8; 32],
     /// The transport credential, for its public half and to verify a run
     /// into.
     pub credential: Arc<Credential>,
@@ -270,11 +198,6 @@ pub struct Surface {
     /// package ([`crate::runner`]).  Absent, this node installs nothing
     /// and says so.
     pub host_shell: Option<SocketAddr>,
-    /// **Where this surface actually bound**, which is not always what
-    /// [`Surface::listen`] says: an operator naming port 0 has the system
-    /// pick one, and the node's own line reports the one it got.  Kept so
-    /// an act can refuse a package the port this surface is answering on.
-    pub bound: Arc<Mutex<Option<SocketAddr>>>,
     /// Told when an act asks this node to stop; the service's own loop is
     /// waiting on it, so the act triggers the shutdown that exists rather
     /// than inventing one.
@@ -343,27 +266,36 @@ impl Surface {
     /// one after another, since an operator is one person and two acts on
     /// one host need no interleaving.
     pub async fn serve(self) {
-        let listener = match TcpListener::bind(self.listen).await {
+        // **a socket left by a start that did not end cleanly is in the
+        // way of this one**, and nothing else is ever at this path
+        let _ = std::fs::remove_file(&self.listen);
+        let listener = match UnixListener::bind(&self.listen) {
             Ok(l) => l,
             Err(e) => {
-                crate::say!("rhtnd: the operator's surface: {}: {e}", self.listen);
+                crate::say!(
+                    "rhtnd: the operator's surface: {}: {e}",
+                    self.listen.display()
+                );
                 return;
             }
         };
-        // **the address it actually bound**, which an operator needs when
-        // the configuration named port 0, as the node's own line does
-        let bound = listener.local_addr().unwrap_or(self.listen);
-        *self.bound.lock().unwrap() = Some(bound);
+        // **the owner's alone**: the directory already is, and the socket
+        // says so itself rather than leaning on where it was put
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&self.listen, std::fs::Permissions::from_mode(0o600));
+        }
         tracing::info!(
             target: "daemon",
             step = "surface_open",
-            listen = %bound,
+            listen = %self.listen.display(),
             "daemon.lifecycle"
         );
         crate::say!(
-            "rhtnd: the operator's surface on {bound}: fetch /node?nonce=<32 hex> for the \
+            "rhtnd: the operator's surface on {}: fetch /node?nonce=<32 hex> for the \
              transport key, PUT the signed run to /node/run, and the operator-signed records \
-             to /node/endpoint-record and /node/anchor-entry"
+             to /node/endpoint-record and /node/anchor-entry",
+            self.listen.display()
         );
         let me = Arc::new(self);
         let readers = Arc::new(tokio::sync::Semaphore::new(READERS));
@@ -379,7 +311,7 @@ impl Surface {
                     continue;
                 }
             };
-            let Ok((stream, from)) = accepted else {
+            let Ok((stream, _)) = accepted else {
                 continue;
             };
             let Ok(reading) = readers.clone().try_acquire_owned() else {
@@ -394,8 +326,7 @@ impl Surface {
             // caller meets.
             tokio::spawn(async move {
                 let _held = reading;
-                let _ =
-                    tokio::time::timeout(PACKAGE_TIMEOUT, me.exchange(stream, from, &turn)).await;
+                let _ = tokio::time::timeout(PACKAGE_TIMEOUT, me.exchange(stream, &turn)).await;
             });
         }
         // the listener runs until it is dropped, which the service's own end
@@ -403,12 +334,7 @@ impl Surface {
     }
 
     /// One connection: read a request, answer it in its turn, close.
-    async fn exchange(
-        &self,
-        mut stream: TcpStream,
-        from: SocketAddr,
-        turn: &tokio::sync::Mutex<()>,
-    ) {
+    async fn exchange(&self, mut stream: UnixStream, turn: &tokio::sync::Mutex<()>) {
         let mut buf = Vec::new();
         let began = std::time::Instant::now();
         let req = loop {
@@ -453,7 +379,6 @@ impl Surface {
                     tracing::warn!(
                         target: "daemon",
                         step = "surface_refused",
-                        from = %from,
                         why = ?e,
                         "daemon.lifecycle"
                     );
@@ -464,12 +389,11 @@ impl Surface {
         };
         let (code, body) = {
             let _turn = turn.lock().await;
-            self.answer_to(&req, Some(from))
+            self.answer_to(&req)
         };
         tracing::info!(
             target: "daemon",
             step = "surface_request",
-            from = %from,
             method = %req.method,
             target = %req.target,
             code,
@@ -481,25 +405,27 @@ impl Surface {
     /// What a request comes to: the status and the body, both decided
     /// without touching the socket so a test can hold this alone.
     ///
-    /// `from` is where the request arrived from, which is half of what
-    /// authorises it ([`Surface::authorised`]); `None` is a caller in this
-    /// process, which is a test or the service itself.
-    pub fn answer_to(&self, req: &http::Request, from: Option<SocketAddr>) -> (u16, String) {
+    /// **What authorises an act is having arrived** [author, 2026-10-08;
+    /// the socket, 2026-11-27]. §8.2 puts administration "out of band,
+    /// with everything else about the host", and where the surface binds
+    /// is the whole access decision: a socket in a directory that is this
+    /// node's alone, which its operator reaches as the machine's own root
+    /// over ssh and a hosted package cannot reach at all. So no act
+    /// carries a proof, and no secret stands on the machine to prove one
+    /// under.
+    pub fn answer_to(&self, req: &http::Request) -> (u16, String) {
         let (path, query) = match req.target.split_once('?') {
             Some((p, q)) => (p, Some(q)),
             None => (req.target.as_str(), None),
         };
-        if let Err(refusal) = self.authorised(req, path, query, from) {
-            return refusal;
-        }
         match (req.method.as_str(), path) {
             ("GET", "/") | ("GET", "/index.html") => self.page(query),
             ("GET", "/node") => self.fetch(query),
             ("POST", "/node/acknowledge") => self.acknowledge(&req.body),
             // **two routes, kept apart from any peer's** [author,
             // 2026-11-04: "separate routes"]: what arrives here is the
-            // operator's own, authorised by the act proof this surface
-            // demands, and needs no downline test. A row asserted by
+            // operator's own, authorised by arriving on this socket,
+            // and needs no downline test. A row asserted by
             // another node is a different authority and will have its own
             // route, gated by `Table::may_assert`.
             ("POST", "/node/horizon") => self.horizon_assert(&req.body),
@@ -508,7 +434,6 @@ impl Surface {
             ("POST", "/node/grant/narrow") => self.grant_narrow(&req.body),
             ("POST", "/node/grant/drop") => self.grant_drop(&req.body),
             ("POST", "/node/grant/template") => self.grant_template(&req.body),
-            ("POST", "/node/token") => self.rotate(&req.body),
             ("GET", "/node/acts") => self.declared(),
             ("POST", p) if p.starts_with("/node/act/") => {
                 self.invoke(p.trim_start_matches("/node/act/"), &req.body)
@@ -535,7 +460,7 @@ impl Surface {
                 "this surface answers GET /, GET /node, GET /node/acts, \
                  POST /node/act/<declared act>, GET /node/packages, \
                  PUT /node/{run,endpoint-record,anchor-entry}, \
-                 POST /node/{acknowledge,reload,stop,token}, \
+                 POST /node/{acknowledge,reload,stop}, \
                  POST /node/grant[/narrow|/drop|/template], \
                  POST /node/package/{install,remove,running,logs}, and for a hosted instance \
                  GET /node/resource/<hex>/federation, GET /node/resource/<hex>/log, \
@@ -594,128 +519,6 @@ impl Surface {
         )
     }
 
-    /// **What authorises an act** [author, 2026-10-08, narrowed
-    /// 2026-11-02]: arriving on the loopback, or a proof under this
-    /// instance's token.
-    ///
-    /// §8.2 puts administration "out of band, with everything else about
-    /// the host", and where the surface binds was the whole access
-    /// decision. **That holds on the loopback and nowhere else**: a
-    /// rented instance binds this surface on every interface it has, so
-    /// reaching the port there is no evidence of anything — anyone could
-    /// stop the node or grant themselves a role on a hosted resource.
-    ///
-    /// So an act that did not arrive on the loopback carries `nonce` and
-    /// `proof` in its query, and the proof is
-    /// `HMAC-SHA256` under the token over the method, the target without
-    /// the proof itself, and the body
-    /// (`rhtn_crypto::enrolment::act_proof`). **The token is still never
-    /// sent**, an act still carries no signature, and a desktop holding
-    /// no seed can still administer — which is what the original rule was
-    /// for.
-    ///
-    /// **The fetch is the one exception**: it is the bootstrap, where the
-    /// client has not yet been told anything by this instance and the
-    /// instance proves itself to the client. It discloses the transport
-    /// key it minted, which is public, and the proof over it.
-    fn authorised(
-        &self,
-        req: &http::Request,
-        path: &str,
-        query: Option<&str>,
-        from: Option<SocketAddr>,
-    ) -> Result<(), (u16, String)> {
-        // the bootstrap, and a caller inside this process
-        if path == "/node" && req.method == "GET" {
-            return Ok(());
-        }
-        // **the three routes that carry a signature authorise
-        // themselves**, which this module's own heading has settled since
-        // 2026-10-08 and the narrowing above briefly forgot [2026-11-02].
-        //
-        // A run is verified to be the operator's over *this* transport
-        // key; each record is verified to be the operator's over this
-        // node's own keyhash. Bytes from any caller are therefore either
-        // the operator's or refused, so **a proof would add nothing** —
-        // and requiring one broke the enrolment it was meant to protect:
-        // these three routes *are* the exchange that first puts a
-        // credential on a launched instance, and a client that cannot
-        // complete it has no instance to administer at all.
-        if matches!(req.method.as_str(), "PUT" | "POST")
-            && matches!(
-                path,
-                "/node/run" | "/node/endpoint-record" | "/node/anchor-entry"
-            )
-        {
-            return Ok(());
-        }
-        match from {
-            None => return Ok(()),
-            Some(a) if a.ip().is_loopback() => return Ok(()),
-            Some(_) => {}
-        }
-        let refused = |why: &str| {
-            Err((
-                401,
-                format!(
-                    "this act is not authorised: {why}. An act that does not arrive on the \
-                     loopback carries nonce and proof in its query, the proof being \
-                     HMAC-SHA256 under this instance's token over the method, the target \
-                     without the proof, and the body\n"
-                ),
-            ))
-        };
-        let q = query.unwrap_or("");
-        let field = |name: &str| -> Option<String> {
-            q.split('&')
-                .find_map(|p| p.strip_prefix(&format!("{name}=")))
-                .map(str::to_string)
-        };
-        let (Some(nonce_hex), Some(proof_hex)) = (field("nonce"), field("proof")) else {
-            return refused("it carries no nonce and proof");
-        };
-        let Some(nonce) = bytes_of(&nonce_hex) else {
-            return refused("the nonce is not hex");
-        };
-        if nonce.len() != NONCE_BYTES {
-            return refused("the nonce is not 16 bytes");
-        }
-        let Some(shown) = bytes_of(&proof_hex) else {
-            return refused("the proof is not hex");
-        };
-        // **the target as it was, less the proof**: everything else a
-        // caller could change is inside what the proof covers
-        let signed: String = {
-            let kept: Vec<&str> = q.split('&').filter(|p| !p.starts_with("proof=")).collect();
-            if kept.is_empty() {
-                path.to_string()
-            } else {
-                format!("{path}?{}", kept.join("&"))
-            }
-        };
-        if !act_checks(
-            &self.token.lock().unwrap(),
-            &nonce,
-            &req.method,
-            &signed,
-            &req.body,
-            &shown,
-        ) {
-            return refused("the proof is not this token's over this act");
-        }
-        // **a nonce is spent by the act it authorised**, so a captured
-        // proof is worth nothing afterwards
-        let mut seen = self.nonces.lock().unwrap();
-        if seen.contains(&nonce) {
-            return refused("that nonce has been used");
-        }
-        if seen.len() >= NONCES_REMEMBERED {
-            seen.pop_front();
-        }
-        seen.push_back(nonce);
-        Ok(())
-    }
-
     /// **A management act carries no key**, which is what lets an operator
     /// administer from a desktop holding no seed (design §23.3).
     ///
@@ -726,61 +529,6 @@ impl Surface {
         self.running()
             .map(|(n, _)| n)
             .ok_or((409, "this node is not serving yet\n".into()))
-    }
-
-    /// **Replace the token acts are proved under** [author, 2026-11-02],
-    /// which the operator's client does once at enrolment: the one the
-    /// configuration carried travelled in the machine's provisioning
-    /// data, and anything on the machine can read that back from the
-    /// provider's metadata service — a hosted package among them. The
-    /// replacement was never written anywhere but the file below.
-    ///
-    /// **Authorised as every act is**: on the loopback by arriving there,
-    /// and otherwise by a proof under the token in force, which is the
-    /// one being replaced. So a caller who cannot prove the old token
-    /// cannot set a new one.
-    ///
-    /// **Refused where there is nowhere to keep it**, as a grant act is
-    /// without a grants directory: a token held only in memory would be
-    /// forgotten at the next start, and an operator would be locked out
-    /// of their own instance with no way to tell why.
-    fn rotate(&self, body: &[u8]) -> (u16, String) {
-        let Some(path) = self.token_file.clone() else {
-            return (
-                409,
-                "this instance names no `[administration] token-file`, so a replacement token \
-                 has nowhere to survive a restart\n"
-                    .into(),
-            );
-        };
-        let f = form(body);
-        let given = field(&f, "token");
-        let Some(fresh) = bytes_of(given).and_then(|b| <[u8; 32]>::try_from(b).ok()) else {
-            return (400, "a token is 64 hex digits\n".into());
-        };
-        if fresh == *self.token.lock().unwrap() {
-            return (400, "that is the token already in force\n".into());
-        }
-        // **the file first, then the memory**: a token in force that the
-        // next start would not find is the one state worth refusing to
-        // hold
-        if let Err(e) =
-            rhtn_node::durable::write_private(&path, format!("{}\n", hex(&fresh)).as_bytes())
-        {
-            return (500, format!("{}: {e}\n", path.display()));
-        }
-        *self.token.lock().unwrap() = fresh;
-        // every proof made under the old token is worth nothing now, and
-        // the nonces it spent are of no further interest
-        self.nonces.lock().unwrap().clear();
-        tracing::info!(target: "daemon", step = "token_rotated", "daemon.lifecycle");
-        (
-            200,
-            format!(
-                "the token in force is the one you set, kept in {}\n",
-                path.display()
-            ),
-        )
     }
 
     /// **What this instance declares it can be asked for**
@@ -996,18 +744,6 @@ impl Surface {
                 ),
             );
         }
-        let mine = self
-            .bound
-            .lock()
-            .unwrap()
-            .map_or(self.listen.port(), |a| a.port());
-        if want.port == mine {
-            return (
-                400,
-                format!("{mine} is where this instance's own administration surface answers\n"),
-            );
-        }
-
         // **the image first**: a reference the machine cannot fetch
         // changes nothing on it
         let pulled = match shell.ask(&key, &["pull", &want.image]) {
@@ -1815,8 +1551,7 @@ impl Surface {
     /// **It carries no reason and none is asked for** [author,
     /// 2026-11-04]: this node runs under its operator's authority and is
     /// not being persuaded of anything. What authorises the act is the
-    /// channel — the act proof every route here demands, or arrival on the
-    /// loopback — and nothing in the body.
+    /// channel, arrival on this surface's socket, and nothing in the body.
     ///
     /// **The material is not optional.** A keyhash is taken over the
     /// classical and post-quantum keys together and the transport presents
@@ -2412,7 +2147,7 @@ impl Surface {
         let mut said = format!(
             "transport {}\nproof {}\nphase {}\ncredentials {}\nrun-ends {}\nendpoint-record {}\nanchor-entry {}\nsubtree {subtree}\n",
             hex(&key),
-            hex(&proof(&self.token.lock().unwrap(), &nonce, &key)),
+            hex(&proof(&self.token, &nonce, &key)),
             if running.is_some() {
                 "serving"
             } else {
@@ -2625,7 +2360,7 @@ impl Surface {
 
 /// One response and no keep-alive: one exchange a connection, which is
 /// also what the parser admits (`Reject::MoreThanOne`).
-async fn answer(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
+async fn answer(stream: &mut UnixStream, code: u16, body: &str) -> std::io::Result<()> {
     let reason = match code {
         200 => "OK",
         400 => "Bad Request",

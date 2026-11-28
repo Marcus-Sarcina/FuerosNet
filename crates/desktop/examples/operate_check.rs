@@ -24,9 +24,9 @@ fn main() -> Result<(), String> {
     let tunnel = operate::Tunnel::open(&machine, &key, &private)?;
     drop(key);
     println!(
-        "tunnel  127.0.0.1:{} -> {machine}:127.0.0.1:{}",
+        "tunnel  127.0.0.1:{} -> {machine}:{}",
         tunnel.port,
-        operate::SURFACE_PORT
+        operate::SURFACE_SOCKET
     );
     let (code, body) = tunnel.exchange("GET", "/node/acts", None, b"", Duration::from_secs(15))?;
     println!("acts    {code}, {} bytes", body.len());

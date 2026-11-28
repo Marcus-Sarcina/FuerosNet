@@ -192,7 +192,6 @@ pub fn launch_user_data(
         &token_hex,
         &image,
         rhtn_launch::QUIC_PORT,
-        rhtn_launch::ADMIN_PORT,
         ssh_public_line.as_deref(),
         runner_restricted_line.as_deref(),
     );

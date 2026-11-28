@@ -220,6 +220,20 @@ object OperatorStore {
         return placed
     }
 
+    /**
+     * **The ssh host key held for the machine at `at`** [author,
+     * 2026-11-27]: `ssh-ed25519 <base64>`, the one a launch minted for it
+     * or the one it showed when first reached. Null where none is held,
+     * which is a machine not yet reached from this device.
+     */
+    fun hostKey(context: Context, by: String, at: String): String? =
+        prefs(context, by).getString("hostkey:$at", null)
+
+    /** Keep the host key the machine at `at` is known by. */
+    fun pinHostKey(context: Context, by: String, at: String, line: String) {
+        prefs(context, by).edit().putString("hostkey:$at", line).apply()
+    }
+
     /** This identity's records, with any old ones that are its adopted. */
     fun prefs(context: Context, by: String): SharedPreferences {
         val mine = context.getSharedPreferences("operator-$by", Context.MODE_PRIVATE)

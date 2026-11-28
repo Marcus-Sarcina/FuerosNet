@@ -4,11 +4,10 @@
 //! seed the machine's keys derive from; a paired one leaves it to the
 //! phone.
 //!
-//! **The way in is the machine's own loopback**, as `bench-package.py`
-//! reaches it: an ssh tunnel opened with the host control key this
-//! identity derives, to the surface on the instance's `127.0.0.1`, where
-//! an act needs no act token because arriving there is the authorisation.
-//! So the desktop holds no token of the phone's and needs none.
+//! **The way in is the machine's own ssh** [author, 2026-11-27], as every
+//! operator's client reaches it: a tunnel opened with the host control
+//! key this identity derives, to the socket the instance's surface
+//! listens on, where arriving is the authorisation.
 //!
 //! **What may be asked is the instance's declaration** (`rhtn_daemon::acts`),
 //! drawn here as the phone's `Acts.kt` draws it: the same reading, the
@@ -31,8 +30,9 @@ pub const SURFACE: &str = "rhtn/administration@1";
 /// (`rhtn_daemon::operator::ACT_SCHEME`).
 pub const ACT_SCHEME: &str = "rhtn-act";
 
-/// Where a launched instance's surface listens on its own machine.
-pub const SURFACE_PORT: u16 = 7449;
+/// Where a launched instance's surface listens on its own machine: a
+/// socket in the node's state, and no port.
+pub use rhtn_launch::SURFACE_SOCKET;
 
 /// The scheme the instance's own page is framed under here.
 pub const PAGE_SCHEME: &str = "rhtnn";
@@ -483,7 +483,7 @@ fn act_form(a: &Act, resource: Option<&str>) -> String {
 pub fn page(label: &str, d: &Declared) -> String {
     let mut body = format!(
         "<h1>{}</h1>\n<p class=\"sub\">What this instance declares it can be asked, drawn by this \
-         desktop and sent over its own machine's loopback. <button id=\"own\" type=\"button\">Its \
+         desktop and sent to its machine over ssh. <button id=\"own\" type=\"button\">Its \
          own page</button></p>\n",
         escape_html(label)
     );
@@ -687,7 +687,7 @@ pub fn asked(message: &str) -> Result<Asked, String> {
 
 /// **The machine a node of this identity's answers on**: the first
 /// address among its points, its port dropped, since the tunnel goes to
-/// the machine's ssh and the surface is on its loopback.
+/// the machine's ssh and the surface is a socket on it.
 pub fn machine(addresses: &[String]) -> Option<String> {
     addresses.iter().find_map(|a| {
         let s: SocketAddr = a.parse().ok()?;
@@ -696,7 +696,7 @@ pub fn machine(addresses: &[String]) -> Option<String> {
 }
 
 /// **The tunnel to one instance's surface**: an ssh `-L` from a free
-/// port of this machine to the instance's own loopback, opened with the
+/// port of this machine to the socket of the instance's surface, opened with the
 /// host control key and closed when this is dropped. The key is written
 /// for ssh to read in a directory of this desktop's alone and removed as
 /// soon as the session is up.
@@ -743,7 +743,7 @@ impl Tunnel {
                 "BatchMode=yes",
                 "-N",
                 "-L",
-                &format!("{port}:127.0.0.1:{SURFACE_PORT}"),
+                &format!("{port}:{SURFACE_SOCKET}"),
                 &format!("root@{machine}"),
             ])
             .stdin(std::process::Stdio::null())
@@ -822,7 +822,7 @@ pub fn exchange(
     s.set_read_timeout(Some(budget)).ok();
     s.set_write_timeout(Some(Duration::from_secs(15))).ok();
     let mut head = format!(
-        "{method} {path} HTTP/1.1\r\nhost: 127.0.0.1:{SURFACE_PORT}\r\ncontent-length: {}\r\nconnection: close\r\n",
+        "{method} {path} HTTP/1.1\r\nhost: surface\r\ncontent-length: {}\r\nconnection: close\r\n",
         body.len()
     );
     if let Some(m) = media {

@@ -207,7 +207,6 @@ pub fn launch(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
         &token_hex,
         &ask.plan.image,
         rhtn_launch::QUIC_PORT,
-        rhtn_launch::ADMIN_PORT,
         Some(&control.public_line),
         Some(&me.host_runner_key().restricted_line()),
     );
@@ -236,9 +235,10 @@ pub fn launch(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
                 provider.name()
             )
         })?;
-    let surface = format!("{ip}:{}", rhtn_launch::ADMIN_PORT);
+    // the surface is a socket on the machine, reached over its ssh
+    let surface = ip.clone();
     said.push(format!(
-        "address {ip}; waiting for the instance to install, pull the image and open its surface at {surface}"
+        "address {ip}; waiting for the instance to install, pull the image and open its surface"
     ));
     let enrol_ask = enrol::Ask {
         at: surface.clone(),
@@ -263,14 +263,16 @@ pub fn launch(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
                 said.push("its surface answers; enrolled:".into());
                 said.push(lines);
                 said.push(format!(
-                    "token {token_hex}\nkeep it: `node renew {surface} --token <it>` renews the run"
+                    "token {token_hex}\nkeep it: `node renew <identity> {surface} --token <it>` renews the run"
                 ));
                 return Ok(said.join("\n"));
             }
             Err(e) => {
-                // a surface not yet open is a connect failure; anything
-                // else is the enrolment's own refusal and ends this
-                if !e.contains("connect") {
+                // a machine still installing is not reached, or refuses a
+                // key it has not been given yet, or has no node at its
+                // socket; anything else is the enrolment's own refusal
+                // and ends this
+                if !crate::surface::not_yet(&e) {
                     return Err(format!("{}\n{e}", said.join("\n")));
                 }
                 last = e;

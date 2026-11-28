@@ -139,8 +139,8 @@ key runs (it published the endpoint record on the line it holds) with
 options carry the same door.
 Pressed, the desktop derives the host control key from the seed it holds,
 opens an ssh tunnel to the machine its endpoint record names, and reaches
-the instance's surface on that machine's own loopback, where an act needs
-no act token (`operate.rs`). A paired desktop holds no seed and derives no
+the socket the instance's surface listens on, where arriving is the
+authorisation (`operate.rs`). A paired desktop holds no seed and derives no
 key, and says so.
 
 The window it opens draws **every act the instance declares**

@@ -106,8 +106,8 @@ WORKDIR /var/lib/rhtn
 # default port (`wire-format.md` §4.4), which a launched instance serves on;
 # a local or bench node serves on 7447 and names it in its configuration
 EXPOSE 7431/udp
-# the operator's surface: the one channel their client reaches this
-# instance over (`rhtn_daemon::administration`)
-EXPOSE 7449/tcp
+# the operator's surface is a socket in the state volume and no port
+# (`rhtn_daemon::administration`): their client reaches it over the
+# machine's own ssh
 
 ENTRYPOINT ["/usr/local/bin/rhtnd-entrypoint"]

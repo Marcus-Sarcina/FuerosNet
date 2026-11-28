@@ -58,7 +58,6 @@ OUT_DEFAULT = os.path.join(REPO, "..", "FuerosNet-output", "wan")
 API = "https://api.digitalocean.com"
 TAG = "rhtn-wan"
 QUIC = 7447
-ADMIN = 7449
 IMAGE_DEFAULT = "docker.io/sarcina/rhtnd:latest"
 
 # the infra nodes of `rhtn_sim::subnets::wan_plans()`, each in the first
@@ -272,7 +271,7 @@ def cmd_provision(a, p):
     # address its record names; otherwise it binds the wildcard inside its
     # container and the ports are mapped, as a deployment would
     bind = ["--listen-own"] if a.host_network else []
-    net = ["--network=host"] if a.host_network else [f"-p {QUIC}:{QUIC}/udp -p {ADMIN}:{ADMIN}/tcp"]
+    net = ["--network=host"] if a.host_network else [f"-p {QUIC}:{QUIC}/udp"]
     subprocess.run(
         [
             "cargo", "run", "-q", "-p", "rhtn-sim", "--example", "provision", "--",

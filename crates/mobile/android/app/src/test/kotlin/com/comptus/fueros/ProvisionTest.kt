@@ -1,7 +1,6 @@
 package com.comptus.fueros
 
-import java.net.ServerSocket
-import kotlin.concurrent.thread
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,58 +8,45 @@ import org.junit.Test
 
 /**
  * **The operator's side of the enrolment exchange** ([Provision]), against
- * an ordinary socket standing in for an instance's surface.
+ * a carrier standing in for the kernel's ssh session to an instance's
+ * surface.
  *
  * What is checked here is the half that is this shell's: the request it
  * makes, the answer it parses, and that a refusal arrives as the surface's
- * own words rather than a code. The proof itself is the kernel's and is
- * pinned there (`rhtn_crypto::enrolment`), with its vector computed by an
+ * own words rather than a code. The session itself is the kernel's
+ * (`rhtn-reach`), and the proof is pinned there too
+ * (`rhtn_crypto::enrolment`), with its vector computed by an
  * implementation that is not ours.
  */
 class ProvisionTest {
 
-    /** A surface that answers one request and says what it was asked. */
-    private class Surface(val answer: String, val status: String = "200 OK") {
-        val socket = ServerSocket(0)
-        var asked: String = ""
-        var body = ByteArray(0)
-        val at get() = "127.0.0.1:${socket.localPort}"
+    private val kernels = Provision.carrier
 
-        fun serve() = thread {
-            socket.accept().use { c ->
-                // **the head is text and the body is not**: a signed
-                // object carries every byte value, and a reader that
-                // decoded it would replace the ones that are not
-                // characters
-                val input = c.getInputStream()
-                asked = line(input)
-                var length = 0
-                while (true) {
-                    val header = line(input)
-                    if (header.isEmpty()) break
-                    if (header.lowercase().startsWith("content-length:")) {
-                        length = header.substringAfter(':').trim().toInt()
-                    }
-                }
-                if (length > 0) {
-                    body = ByteArray(length)
-                    var got = 0
-                    while (got < length) {
-                        val n = input.read(body, got, length - got)
-                        if (n <= 0) break
-                        got += n
-                    }
-                }
-                c.getOutputStream().write(
-                    (
-                        "HTTP/1.1 $status\r\ncontent-type: text/plain\r\n" +
-                            "content-length: ${answer.toByteArray().size}\r\n" +
-                            "connection: close\r\n\r\n$answer"
-                        ).toByteArray(),
-                )
+    @After
+    fun restore() {
+        Provision.carrier = kernels
+    }
+
+    /** A surface that answers every request alike and says what it was asked. */
+    private class Surface(val answer: String, val status: Int = 200) {
+        var asked: String = ""
+        var asBy: String = ""
+        var media: String? = null
+        var body = ByteArray(0)
+        val at = "203.0.113.9"
+
+        fun serve() {
+            Provision.carrier = Provision.Carrier { by, _, method, path, media, body, _ ->
+                asked = "$method $path "
+                asBy = by
+                this.media = media
+                this.body = body
+                status to answer.toByteArray()
             }
         }
     }
+
+    private val by = "ab".repeat(32)
 
     @Test
     fun `a fetch carries this device's nonce and reads what the instance answered`() {
@@ -70,7 +56,7 @@ class ProvisionTest {
         )
         s.serve()
         val nonce = ByteArray(16) { it.toByte() }
-        val got = Provision.fetch(s.at, nonce).getOrThrow()
+        val got = Provision.fetch(by, s.at, nonce).getOrThrow()
 
         // **the nonce is this caller's and goes on the wire**, which is
         // what makes the answer unreplayable
@@ -90,9 +76,9 @@ class ProvisionTest {
 
     @Test
     fun `a refusal arrives as the surface's own words`() {
-        val s = Surface("the run is not this operator's\n", status = "400 Bad Request")
+        val s = Surface("the run is not this operator's\n", status = 400)
         s.serve()
-        val failed = Provision.fetch(s.at).exceptionOrNull()
+        val failed = Provision.fetch(by, s.at).exceptionOrNull()
         assertTrue("a refusal is not an answer", failed != null)
         assertTrue(
             "and it carries what the surface said: ${failed!!.message}",
@@ -105,7 +91,7 @@ class ProvisionTest {
         val s = Surface("taken: credential 1 of 7\nmore detail\n")
         s.serve()
         val signed = ByteArray(64) { (it * 3).toByte() }
-        val said = Provision.put(s.at, "/node/run", signed).getOrThrow()
+        val said = Provision.put(by, s.at, "/node/run", signed).getOrThrow()
         assertEquals("taken: credential 1 of 7", said)
         assertTrue("asked: ${s.asked}", s.asked.startsWith("PUT /node/run "))
         assertEquals(
@@ -116,13 +102,26 @@ class ProvisionTest {
     }
 
     @Test
+    fun `an act is its declared fields on the one route, as the identity that asked, and carries no proof`() {
+        val s = Surface("done\n")
+        s.serve()
+        val said = Provision.act(by, s.at, "acknowledge", listOf("acknowledge" to "on")).getOrThrow()
+        assertEquals("done\n", said)
+        assertEquals("POST /node/act/acknowledge ", s.asked)
+        assertEquals(by, s.asBy)
+        assertEquals("application/x-www-form-urlencoded", s.media)
+        assertEquals("acknowledge=on", s.body.toString(Charsets.UTF_8))
+        assertFalse("no nonce and no proof ride in the target", s.asked.contains("proof") || s.asked.contains("nonce"))
+    }
+
+    @Test
     fun `an answer missing the key or the proof is not an answer`() {
         for (answer in listOf("proof ${"cd".repeat(32)}\n", "transport ${"ab".repeat(32)}\n", "")) {
             val s = Surface(answer)
             s.serve()
             assertTrue(
                 "a fetch needs both the key and the proof: $answer",
-                Provision.fetch(s.at).isFailure,
+                Provision.fetch(by, s.at).isFailure,
             )
         }
     }
@@ -146,15 +145,4 @@ class ProvisionTest {
         assertEquals(16, a.size)
         assertFalse("two fetches do not share a nonce", a.contentEquals(b))
     }
-}
-
-/** One CRLF-terminated line, read a byte at a time. */
-private fun line(input: java.io.InputStream): String {
-    val out = StringBuilder()
-    while (true) {
-        val b = input.read()
-        if (b < 0 || b == '\n'.code) break
-        if (b != '\r'.code) out.append(b.toChar())
-    }
-    return out.toString()
 }

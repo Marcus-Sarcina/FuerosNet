@@ -716,6 +716,12 @@ impl Net {
             .expect("the runtime outlives every call on this side")
     }
 
+    /// Run `f` to its end on this side's runtime: what an exchange with a
+    /// machine over ssh (`rhtn_reach`) is driven by.
+    pub(crate) fn drive<F: std::future::Future>(&self, f: F) -> F::Output {
+        self.rt().block_on(f)
+    }
+
     /// Close the session and drop everything hung off it.
     pub(crate) fn detach(&self) {
         let all = std::mem::take(&mut *self.attachments.lock().unwrap());

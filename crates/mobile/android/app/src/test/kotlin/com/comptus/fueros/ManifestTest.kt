@@ -274,11 +274,16 @@ class ManifestTest {
             emptyList<String>(),
             pages,
         )
-        // and the one screen that loads a page loads it from the instance,
-        // never from this device: no `file://` and no asset URL
+        // and the one screen that shows a page shows what the instance
+        // served, read from its surface over the machine's ssh, never one
+        // from this device: no `file://` and no asset URL
         val page = File(root, "app/src/main/kotlin/com/comptus/fueros/NodePageActivity.kt")
             .readText()
-        assertTrue("NodePageActivity is where a served page is shown", page.contains("loadUrl"))
+        assertTrue(
+            "NodePageActivity is where a served page is shown, read from the instance's surface",
+            page.contains("Provision.exchange(by, at, \"GET\", path, null)") &&
+                page.contains("loadDataWithBaseURL(\"\$origin\$path\", html"),
+        )
         // **the code and not the prose**: the first draft of this matched
         // `file://` inside a comment that says the frame cannot name one,
         // and called the documentation a violation

@@ -1,0 +1,19 @@
+[package]
+name = "rhtn-reach"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "An operator's way to the machine their instance runs on (infra-client §8.2, light-client §10): an ssh session opened with the host control key, the administration surface's socket through it, and a command's output"
+
+[dependencies]
+rhtn-crypto = { path = "../crypto" }
+rhtn-launch = { path = "../launch" }
+# Apache-2.0. The ssh client a phone has no other source of [author,
+# 2026-11-27]: no compression and no RSA, on the aws-lc-rs backend the
+# rest of this workspace already links.
+russh = { version = "0.65", default-features = false, features = ["aws-lc-rs"] }
+tokio = { version = "1", features = ["rt", "net", "time", "io-util"] }
+zeroize = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "io-util"] }

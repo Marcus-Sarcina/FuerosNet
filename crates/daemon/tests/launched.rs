@@ -20,16 +20,15 @@
 
 use rhtn_daemon::config::Config;
 
-/// The ports the client's own page uses, which is what the configuration
+/// The port the client's own page uses, which is what the configuration
 /// it writes carries.
 const QUIC: u16 = 7431;
-const ADMIN: u16 = 7449;
 
 // acceptance: DMN-41
 #[test]
 fn the_configuration_a_client_writes_for_an_instance_is_one_this_daemon_reads() {
     let token = "ab".repeat(32);
-    let text = rhtn_launch::node_config(&token, QUIC, ADMIN);
+    let text = rhtn_launch::node_config(&token, QUIC);
     let cfg = Config::parse(&text).unwrap_or_else(|e| {
         panic!(
             "the daemon refuses the configuration its own client writes: {e}\n\n{text}\n\n\
@@ -59,10 +58,13 @@ fn the_configuration_a_client_writes_for_an_instance_is_one_this_daemon_reads() 
         .administration
         .as_ref()
         .expect("the surface its operator reaches it over");
-    assert_eq!(a.listen.port(), ADMIN);
-    assert!(
-        a.token_file.is_some(),
-        "the token that travelled in the provisioning data must be replaceable"
+    // **a socket in the node's own state and no port** [author,
+    // 2026-11-27], which a hosted package sharing the machine's network
+    // has no way to
+    assert_eq!(
+        a.listen,
+        std::path::Path::new(rhtn_launch::SURFACE_SOCKET),
+        "the surface its operator reaches over the machine's ssh"
     );
     assert!(
         a.host_shell.is_some(),
@@ -88,7 +90,6 @@ fn the_script_that_carries_that_configuration_carries_it_whole() {
         &token,
         &rhtn_launch::Image::default(),
         QUIC,
-        ADMIN,
         None,
         None,
     );

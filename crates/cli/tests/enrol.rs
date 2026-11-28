@@ -6,7 +6,9 @@
 
 use rhtn_crypto::identity::testkit::test_identity;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener};
+use std::net::SocketAddr;
+use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 fn hex(b: &[u8]) -> String {
@@ -19,6 +21,21 @@ fn unhex(s: &str) -> Vec<u8> {
         .collect()
 }
 
+/// Where a scripted surface listens, removed when the test is done.
+struct Socket(PathBuf);
+
+impl std::fmt::Display for Socket {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0.display())
+    }
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// What the scripted surface was asked, each request's line and body.
 type Asked = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
@@ -26,9 +43,18 @@ type Asked = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 /// and every PUT with `200` and one word. The transport key is the
 /// instance's, and the proof is computed over the nonce the caller chose,
 /// so `enrol`'s own check passes exactly as it would against a daemon.
-fn surface(token: [u8; 32], key: [u8; 32], fields: String, n: usize) -> (SocketAddr, Asked) {
-    let l = TcpListener::bind("127.0.0.1:0").expect("a port");
-    let addr = l.local_addr().unwrap();
+///
+/// **A socket, as a node's surface is**: at a path of this call's own,
+/// which is what `enrol` is told to reach.
+fn surface(token: [u8; 32], key: [u8; 32], fields: String, n: usize) -> (Socket, Asked) {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let addr = Socket(std::env::temp_dir().join(format!(
+        "rhtn-cli-enrol-{}-{}.sock",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )));
+    let _ = std::fs::remove_file(&addr.0);
+    let l = UnixListener::bind(&addr.0).expect("a socket");
     let asked: Asked = Arc::new(Mutex::new(Vec::new()));
     let keep = asked.clone();
     std::thread::spawn(move || {

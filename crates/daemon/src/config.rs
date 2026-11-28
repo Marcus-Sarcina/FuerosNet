@@ -207,17 +207,14 @@ pub struct Config {
 /// operator's own signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Administration {
-    /// Where the surface listens. TCP, and not the QUIC address: §8.2 puts
-    /// administration beside the protocol rather than inside it.
-    pub listen: SocketAddr,
+    /// **The socket the surface listens on** [author, 2026-11-27]: a path,
+    /// in a directory that is the node's alone. §8.2 puts administration
+    /// beside the protocol rather than inside it, and a port would put it
+    /// on the network every hosted package shares.
+    pub listen: PathBuf,
     /// The token the configuration carries, 32 bytes: what answers a
-    /// fetch, and what an act is proved under until a replacement is set.
+    /// fetch, and nothing else.
     pub token: [u8; 32],
-    /// **Where a replacement token is kept** [author, 2026-11-02], so the
-    /// rotation an enrolment performs survives a restart. Absent, a
-    /// rotation refuses rather than holding a token the next start would
-    /// forget.
-    pub token_file: Option<PathBuf>,
     /// **Where this instance's own host answers a shell** [author,
     /// 2026-11-02], so the node can ask it to pull and start a package
     /// its operator installed ([`crate::runner`]).
@@ -418,8 +415,6 @@ struct FederationTable {
 struct AdministrationTable {
     listen: String,
     token: String,
-    #[serde(rename = "token-file")]
-    token_file: Option<PathBuf>,
     #[serde(rename = "host-shell")]
     host_shell: Option<String>,
 }
@@ -622,11 +617,17 @@ impl Config {
             None => None,
             Some(e) => {
                 let n = line_at(text, e);
-                let listen: SocketAddr = e
-                    .get_ref()
-                    .listen
-                    .parse()
-                    .map_err(|_| at(n, "`administration.listen` is not an address and port"))?;
+                // **a path, and never an address**: a surface on a port is
+                // on the network every hosted package shares, where
+                // arriving proves nothing
+                let named = e.get_ref().listen.as_str();
+                if named.parse::<SocketAddr>().is_ok() || !named.starts_with('/') {
+                    return Err(at(
+                        n,
+                        "`administration.listen` is the absolute path of a socket, not an address and port: the surface is reached over the machine's own ssh",
+                    ));
+                }
+                let listen = PathBuf::from(named);
                 let token = token32(&e.get_ref().token).ok_or_else(|| {
                     at(
                         n,
@@ -661,7 +662,6 @@ impl Config {
                 Some(Administration {
                     listen,
                     token,
-                    token_file: e.get_ref().token_file.clone(),
                     host_shell,
                 })
             }

@@ -36,6 +36,8 @@ rhtn-client = { path = "../client", default-features = false }
 # definition of its proof with the node's end (`enrol`)
 rhtn-daemon = { path = "../daemon", default-features = false }
 rhtn-launch = { path = "../launch" }
+# a machine's surface is reached over its ssh (`surface`)
+rhtn-reach = { path = "../reach" }
 # the desktop's HTTPS to a hosting provider, over the operating system's
 # own trust roots: the kernel ships none by design, and a desktop has them
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }

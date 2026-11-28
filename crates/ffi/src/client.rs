@@ -661,6 +661,52 @@ pub struct ResourcePage {
     pub body: Vec<u8>,
 }
 
+impl Participant {
+    /// The host control key, derived for one call and handed to no shell.
+    fn host_control(&self) -> Result<rhtn_crypto::ssh::HostControlKey, Refused> {
+        self.handle.with_blocking(|c| {
+            c.signer().map(|id| id.host_control_key()).map_err(|_| {
+                Refused::new("this device holds no seed, so it derives no key for the machine")
+            })
+        })
+    }
+}
+
+/// What an instance's surface answered ([`Participant::surface_exchange`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SurfaceAnswer {
+    /// The HTTP status.
+    pub status: u16,
+    /// The body.
+    pub body: Vec<u8>,
+    /// The host key the machine showed, `ssh-ed25519 <base64>`.
+    pub host_key: String,
+}
+
+/// What a command on a machine printed ([`Participant::machine_run`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MachineSaid {
+    /// Its exit status, where it gave one.
+    pub status: Option<u32>,
+    /// Its output and its errors together.
+    pub said: String,
+    /// The host key the machine showed.
+    pub host_key: String,
+}
+
+/// **The address of a machine, from how a shell names an instance**: an
+/// address alone, or one with a port, which is dropped.
+fn machine_of(named: &str) -> Result<String, Refused> {
+    let named = named.trim();
+    if let Ok(ip) = named.parse::<std::net::IpAddr>() {
+        return Ok(ip.to_string());
+    }
+    named
+        .parse::<SocketAddr>()
+        .map(|s| s.ip().to_string())
+        .map_err(|_| Refused::new(format!("`{named}` is not the address of a machine")))
+}
+
 /// **A runner, signed for a machine**: the script this client carries, the
 /// operator's signature over it, and the version it names.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -3478,6 +3524,85 @@ impl Participant {
         })
     }
 
+    /// **One exchange with the administration surface of an instance this
+    /// identity runs** [author, 2026-11-27] (`infra-client-requirements.md`
+    /// §8.2): over an ssh session to `machine`, opened with the host
+    /// control key derived here from the seed, to the socket the node
+    /// listens on. The key is derived for the call and crosses to no
+    /// shell.
+    ///
+    /// `pinned` is the machine's host key where this device holds one
+    /// (`ssh-ed25519 <base64>`): a machine showing another is refused. The
+    /// answer carries the key it showed, for a shell holding none to keep.
+    ///
+    /// `machine` is an address, and one with a port has it dropped: an
+    /// instance recorded before the surface was a socket was named by the
+    /// port its surface then had.
+    #[allow(clippy::too_many_arguments)]
+    pub fn surface_exchange(
+        &self,
+        machine: String,
+        pinned: Option<String>,
+        method: String,
+        path: String,
+        media: Option<String>,
+        body: Vec<u8>,
+        seconds: u32,
+    ) -> Result<SurfaceAnswer, Refused> {
+        self.call("surface_exchange", || {
+            let key = self.host_control()?;
+            let m = rhtn_reach::Machine::at(&machine_of(&machine)?, pinned);
+            let ((status, body), host_key) = self
+                .net
+                .drive(rhtn_reach::exchange(
+                    &m,
+                    &key,
+                    &method,
+                    &path,
+                    media.as_deref(),
+                    &body,
+                    std::time::Duration::from_secs(u64::from(seconds.clamp(5, 600))),
+                ))
+                .map_err(|e| Refused::new(e.to_string()))?;
+            Ok(SurfaceAnswer {
+                status,
+                body,
+                host_key,
+            })
+        })
+    }
+
+    /// **Run one command on a machine this identity launched, for what it
+    /// prints**: how a client reads why a machine is up and its node is
+    /// not, so the person is told in a sentence rather than handed a
+    /// command (`light-client-requirements.md` §10).
+    pub fn machine_run(
+        &self,
+        machine: String,
+        pinned: Option<String>,
+        command: String,
+        seconds: u32,
+    ) -> Result<MachineSaid, Refused> {
+        self.call("machine_run", || {
+            let key = self.host_control()?;
+            let m = rhtn_reach::Machine::at(&machine_of(&machine)?, pinned);
+            let budget = std::time::Duration::from_secs(u64::from(seconds.clamp(5, 600)));
+            self.net
+                .drive(async {
+                    let session = rhtn_reach::Session::open(&m, &key).await?;
+                    let ran = session.run(&command, budget).await;
+                    let host_key = session.host_key.clone();
+                    session.close().await;
+                    ran.map(|(status, out)| MachineSaid {
+                        status,
+                        said: String::from_utf8_lossy(&out).into_owned(),
+                        host_key,
+                    })
+                })
+                .map_err(|e: rhtn_reach::Failure| Refused::new(e.to_string()))
+        })
+    }
+
     /// **Ask a resource for something, through the node hosting it**
     /// (`wire-format.md` §11.1): the message is the application's own
     /// HTTP/1.1 request and nothing here reads it. What comes back is the
@@ -4864,41 +4989,6 @@ pub fn enrolment_proof_checks(
         )));
     }
     Ok(rhtn_crypto::enrolment::checks(&token, &nonce, &key, &shown))
-}
-
-/// **The proof a management act carries** (`rhtn_crypto::enrolment::act_proof`;
-/// `infra-client-requirements.md` §8.2, §8.3).
-///
-/// An act that does not arrive on the instance's own loopback proves
-/// itself with `HMAC-SHA256` under the token, over the method, the target
-/// without the proof, and the body. **HTML in a frame cannot compute
-/// that**, which is why the acts are declared and the client makes them
-/// (`rhtn_daemon::acts`): this is the client's half of that MAC.
-///
-/// `path` is the target as it will be sent **less the proof itself** —
-/// including the nonce, which is already in the query — because that is
-/// what the instance re-derives over. Everything comes back as hex, since
-/// a shell is where this ends up.
-#[uniffi::export]
-pub fn administration_act_proof(
-    token: Vec<u8>,
-    nonce: Vec<u8>,
-    method: String,
-    path: String,
-    body: Vec<u8>,
-) -> Result<String, Refused> {
-    let token: [u8; 32] = token
-        .as_slice()
-        .try_into()
-        .map_err(|_| Refused::new("an administration token is 32 bytes"))?;
-    if nonce.len() != rhtn_crypto::enrolment::NONCE_BYTES {
-        return Err(Refused::new(format!(
-            "a nonce is {} bytes",
-            rhtn_crypto::enrolment::NONCE_BYTES
-        )));
-    }
-    let p = rhtn_crypto::enrolment::act_proof(&token, &nonce, &method, &path, &body);
-    Ok(p.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// What a dataset hand-over came to on the device that took it

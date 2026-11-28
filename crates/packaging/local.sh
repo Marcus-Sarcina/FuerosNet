@@ -3,14 +3,15 @@
 #  local.sh -- a node on this machine, enrolled, with its administration page
 #  open to a browser.
 #
-#    packaging/local.sh up [--port <quic>] [--admin <port>] [--host-shell <port>]
+#    packaging/local.sh up [--port <quic>] [--host-shell <port>]
 #    packaging/local.sh down
 #
 #  What it does, which is what a provisioning page will do:
 #    1. builds the image if it is not built;
 #    2. mints an operator identity, the one that stays off the instance;
 #    3. writes a configuration naming that operator, a transport key the
-#       instance will mint, and an [administration] surface with a token;
+#       instance will mint, and an [administration] surface, a socket in
+#       the instance's own state, with a token;
 #    4. runs the container, which mints its key and waits;
 #    5. `rhtn node enrol` fetches the key, checks the proof, signs a run and
 #       the two records, and hands them back;
@@ -47,8 +48,9 @@ IMAGE="${RHTN_IMAGE:-rhtnd}:latest"
 SHELL_NAME=rhtn-local-hostshell
 SHELL_IMAGE=rhtn-hostshell:latest
 QUIC=7447
-ADMIN=7449
 HOSTSHELL=7450
+# the surface's socket, in the state this machine mounts into the node
+SURFACE="$STATE/admin.sock"
 
 ENGINE="${ENGINE:-}"
 if [ -z "$ENGINE" ]; then
@@ -62,7 +64,6 @@ cmd="${1:-up}"; shift || true
 while [ $# -gt 0 ]; do
   case "$1" in
     --port) QUIC="${2:-}"; shift 2 ;;
-    --admin) ADMIN="${2:-}"; shift 2 ;;
     --host-shell) HOSTSHELL="${2:-}"; shift 2 ;;
     *) echo "local.sh: unknown argument $1" >&2; exit 2 ;;
   esac
@@ -152,7 +153,7 @@ requests = 120
 seconds = 60
 
 [administration]
-listen = "127.0.0.1:$ADMIN"
+listen = "/var/lib/rhtn/admin.sock"
 token = "$TOKEN"
 host-shell = "127.0.0.1:$HOSTSHELL"
 CONF
@@ -174,7 +175,16 @@ if ! "$ENGINE" logs "$NAME" 2>&1 | grep -q "surface on"; then
 fi
 
 say "enrolling it: fetch the key, check the proof, sign the run and the records"
-"$TARGET" node enrol "$OPERATOR" "127.0.0.1:$ADMIN" \
+# **the socket is its owner's alone**, the image's uid: root reaches it as
+# it is, and a rootless engine's user through the engine's own namespace
+surface() {
+  if [ "$(id -u)" -ne 0 ] && [ "$(basename "$ENGINE")" = podman ]; then
+    "$ENGINE" unshare "$@"
+  else
+    "$@"
+  fi
+}
+surface "$TARGET" node enrol "$OPERATOR" "$SURFACE" \
   --token "$TOKEN" --endpoint "127.0.0.1:$QUIC"
 
 for _ in $(seq 1 60); do
@@ -182,7 +192,7 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 if "$ENGINE" logs "$NAME" 2>&1 | grep -q "serving on"; then
-  say "serving. Its administration page: http://127.0.0.1:$ADMIN/"
+  say "serving. Its administration surface is the socket $SURFACE: \`rhtn node acts --at $SURFACE\`"
 else
   say "it took the run but is not serving:"; "$ENGINE" logs "$NAME" 2>&1 | tail -8; exit 1
 fi

@@ -12,12 +12,11 @@ package com.comptus.fueros
  * arrive as a declaration and are drawn from it**, the way a node already
  * draws a package's declared operations.
  *
- * **What this client contributes is the asking.** An act that does not
- * arrive on the instance's own loopback proves itself with a MAC over its
- * own body, and HTML in a frame cannot compute one ([Provision.proved]);
- * an act that reaches the machine needs a key derived from the signing
- * seed, and the frame is deliberately isolated from that seed. Both live
- * here.
+ * **What this client contributes is the asking.** The surface is a
+ * socket on the machine, reached over the machine's ssh with a key
+ * derived from the signing seed ([Gateway.surface]); an act that reaches
+ * the machine itself needs a second key derived from that seed; and the
+ * frame is deliberately isolated from the seed. Both live here.
  *
  * **Nothing in a declaration is trusted beyond its shape.** It comes from
  * a node, and a seized node is a case the design plans for (design §18.1,

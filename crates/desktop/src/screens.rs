@@ -1260,8 +1260,8 @@ fn administer(snap: &Snapshot, s: &SubnetRow) -> String {
     match snap.device {
         Device::Restored => format!(
             "<p class=\"sub\">You run this subnet's node. What it declares it can be asked — \
-             installs, grants, upgrades — is drawn here and sent over its machine's own \
-             loopback.</p>\n<p><button data-administer=\"{}\">Administer the node</button></p>\n",
+             installs, grants, upgrades — is drawn here and sent to its machine over \
+             ssh.</p>\n<p><button data-administer=\"{}\">Administer the node</button></p>\n",
             escape(&s.by)
         ),
         Device::Paired { .. } => "<p class=\"sub\">You run this subnet's node. Administering it \

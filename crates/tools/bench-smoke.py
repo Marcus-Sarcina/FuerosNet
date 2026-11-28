@@ -9,8 +9,8 @@ master): the image pulled there, booted in each shape a node takes, its
 surface's proof checked, and every container it made removed. **Where it
 runs** [author, 2026-11-26]: "We'll run it on the hosted test node. For
 now, that can be GXV's node." The node serving there is not touched: the
-test's containers keep namespaces of their own, and the one surface it
-publishes is moved off 7449 to 7459.
+test's containers keep namespaces of their own, and the surface it opens
+is a socket in the test's own directory, which publishes nothing.
 
 The way in is the bench entry's host control key (`--as`, default GXV's
 `RFCRC1JDGXV`), derived as `bench-package.py` derives it into a private
@@ -29,7 +29,6 @@ key_script = __import__("bench-host-key")
 bench = __import__("bench-package")
 
 SMOKE = os.path.join(CRATES, "packaging", "smoke.sh")
-PORT = 7459
 
 
 def main(argv):
@@ -73,7 +72,7 @@ def main(argv):
         # nothing of either is interpolated into the remote line
         remote = (
             'd="$(mktemp -d)"; cat > "$d/smoke.sh"; '
-            f'ENGINE=podman RHTN_SMOKE_PORT={PORT} bash "$d/smoke.sh" "$1"; '
+            'ENGINE=podman bash "$d/smoke.sh" "$1"; '
             'rc=$?; rm -rf "$d"; exit $rc'
         )
         with open(SMOKE, "rb") as script:

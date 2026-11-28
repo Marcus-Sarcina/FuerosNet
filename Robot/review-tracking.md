@@ -23047,3 +23047,21 @@ iOS. Nothing is filed as owed on these until he takes one up.
   (`client/tests/horizon.rs`, TOP-25, `Woke::Replayed`), against
   `light-client-requirements.md` §4's "repair, not a replay"; to be read
   before anything is said of it.
+
+## UX reassessment of 2026-11-28 (filed as `reviews/ux-reassessment-2026-11-28.md`)
+
+Verified at `57afd016`, with every claim checked against the code or note it cites. U-numbers belong to this pass and are never reused.
+
+| U | Finding | Verdict | Evidence, and what follows |
+|---|---|---|---|
+| U01 | Run renewal is a button, against light-client-screens' "no screen involved" [author, 2026-10-27] | **Holds** | `OperatorActivity.kt:251-254` "Renew its run"; `Gateway.renew` has one caller (`:265`); no background path in Kotlin, ffi or client. **Needs no decision**: the ruling exists, and the transport depends on F01/F02 |
+| U02 | Horizon assertion, readdressing and invitations run only when the Operator list is drawn | **Holds** | `OperatorActivity.kt:177-203` `drawInstances`. Moved there on 2026-11-04 from a button, which was the right direction but stopped short. Should run on attach or in the service; transport depends on F01/F02 |
+| U03 | A restore from the phrase loses Android admin tokens | **Holds**, same as F10 | `OperatorStore.kt:224-248`. **Closed by the 2026-11-27 ssh ruling**, since the host control key derives from the seed |
+| U04 | The acts surface asks for raw keyhashes, epoch seconds, a port and a list index | **Holds; 16 acts, not 18** | `acts.rs` kinds: 12 Keyhash, 14 Text, 5 Number, 6 Choice, 2 Several, 1 Flag; `:377` epoch seconds; `:256` port; `:396`, `:413` index `at`. Semantic kinds and an Advanced tier change the declared-act vocabulary: **decision owed** |
+| U05 | A first boot that fails ends on an ssh command | **Holds** | `silence.rs:135-137`. cloud-init has no retry (`lib.rs:433-443`). After F01/F02 the phone holds ssh and can read the status itself |
+| U06 | No single scan entry | **Holds** | Already queued: future-features §1 [author, 2026-11-02] |
+| U07 | QUIC admin transport recommended | **Conflicts with a ruling** | The 2026-11-27 ruling is ssh to a Unix socket (memory admin-surface-over-ssh), which closes the same P0s and U03. The build still waits on his go |
+| U08 | A provider 401 surfaces raw | **Partly** | `launch/src/lib.rs:1625-1714` carries the provider's own text ("Hetzner answered 401: unable to authenticate"), so it is not raw JSON, but no verdict routes to the walkthrough. Keyring storage is F11 (decision owed) |
+| U09 | Rail logic duplicated in Kotlin and desktop Rust | **Holds as a strategy point** | Timing and scope are his |
+| U10 | No post-install grant step | **Already required** | L §10 at line 2005 says "offer the grant as the next step"; whether both shells do it is still to check |
+| U11 | Node offers a transfer adoption by notification | Not the review's own point; found while verifying | light-client-screens: "an in-horizon transfer ... arrives as a notification with accept and deny [author, 2026-09-27]". This bears on deferring the node's prompt with the control (2026-11-28) |

@@ -51,9 +51,9 @@ class OperatorStoreTest {
         }
         val store = File("src/main/kotlin/com/comptus/fueros/OperatorStore.kt").readText()
         assertFalse(store.contains("newer runner is available"))
-        assertTrue(screen.contains("Runner.bring(this, by, i.at, oldToken)"))
+        assertTrue(screen.contains("Runner.bring(this, by, i.at)"))
         val act = File("src/main/kotlin/com/comptus/fueros/ActActivity.kt").readText()
-        assertTrue(act.contains("Runner.bring(this, by, at, token)"))
+        assertTrue(act.contains("Runner.bring(this, by, at)"))
         assertEquals(3, OperatorStore.runnerSaid("runner 3 ${"a".repeat(64)}\n"))
         assertEquals(null, OperatorStore.runnerSaid("rhtn-package-runner: no such verb: runner-refresh"))
     }

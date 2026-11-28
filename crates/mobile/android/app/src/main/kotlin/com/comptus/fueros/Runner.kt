@@ -35,7 +35,7 @@ object Runner {
      * the act it was for fails as well — [EARLIER] for a machine that
      * cannot take one. Blocking: off the main thread.
      */
-    fun bring(context: Context, by: String, at: String, token: String): String? {
+    fun bring(context: Context, by: String, at: String): String? {
         val machine = OperatorStore.runnerOf(context, by, at)
         if (machine == 1) return EARLIER
         if (!behind(machine, Launch.RUNNER_VERSION)) return null
@@ -44,8 +44,8 @@ object Runner {
         val signed = Gateway.hostRunnerRefresh(by)
             ?: return "this device could not sign its copy for that machine"
         val said = Provision.act(
+            by,
             at,
-            token,
             "runner-refresh",
             listOf("key" to key, "runner" to signed.runner, "signature" to signed.signature),
         )

@@ -90,7 +90,8 @@ object Gateway {
      * proof and the run, and the two records wait for the subnet its
      * operator chooses ([assign]).
      *
-     * @param at `host:port` of the instance's surface
+     * @param at the address of the machine the instance runs on, whose
+     *   ssh is the way to its surface ([surface])
      * @param tokenHex the enrolment token its configuration carries
      * @param credentials how many 48-hour delegations the run carries
      * @param endpoint the address to name in an endpoint record, or null
@@ -123,7 +124,7 @@ object Gateway {
         }
         if (token.size != 32) return listOf("the token is 64 lower-case hex digits")
 
-        val got = Provision.fetch(at).getOrElse { return listOf("${it.message}") }
+        val got = Provision.fetch(by, at).getOrElse { return listOf("${it.message}") }
         val checks = call("enrolmentProofChecks", { false }) {
             uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
         }
@@ -158,9 +159,8 @@ object Gateway {
         } ?: return said + "the run was not signed"
         run.forEachIndexed { i, credential ->
             said += "credential ${i + 1} of ${run.size}: " +
-                Provision.put(at, "/node/run", credential).fold({ it }, { "${it.message}" })
+                Provision.put(by, at, "/node/run", credential).fold({ it }, { "${it.message}" })
         }
-        said += "its administration page is at http://$at/"
         return said
     }
 
@@ -219,20 +219,22 @@ object Gateway {
             val line = subnet?.takeIf { it.length == 64 }?.let { unhex(it) }
             val record = call("endpointRecord", { null }) { p.endpointRecord(line, listOf(point), 1u) }
                 ?: return Placed(said + "the endpoint record was not signed", false, false)
-            val put = Provision.put(at, "/node/endpoint-record", record)
+            val put = Provision.put(by, at, "/node/endpoint-record", record)
             taken = put.isSuccess
             said += "endpoint record naming $endpoint: " + put.fold({ it }, { "${it.message}" })
         }
         // **the anchor entry is always signed at enrolment** [author,
         // 2026-10-25]: its size is the kernel's to state (nothing beneath a
         // fresh instance), not the operator's to type
-        val point = point(endpoint ?: at, asn, zone)
-            ?: return Placed(said + "`$at` is not host:port", false, false)
+        // where no address was named, the node's own port on the machine
+        // its surface was reached at
+        val point = point(endpoint ?: "${at.substringBefore(':')}:${Launch.QUIC_PORT}", asn, zone)
+            ?: return Placed(said + "`$at` is not an address a record can name", false, false)
         val line2 = subnet?.takeIf { it.length == 64 }?.let { unhex(it) }
         val entry = call("anchorEntryFresh", { null }) {
             p.anchorEntryFresh(line2, listOf(point), 1u)
         } ?: return Placed(said + "the anchor entry was not signed", false, false)
-        val put = Provision.put(at, "/node/anchor-entry", entry)
+        val put = Provision.put(by, at, "/node/anchor-entry", entry)
         said += "anchor entry, nothing beneath it yet: " + put.fold({ it }, { "${it.message}" })
         return Placed(said, true, taken && put.isSuccess)
     }
@@ -257,7 +259,7 @@ object Gateway {
     ): Placed {
         val token = runCatching { Provision.unhex(tokenHex.trim()) }.getOrNull()
             ?.takeIf { it.size == 32 } ?: return Placed(listOf("the token is 64 lower-case hex digits"), false, false)
-        val got = Provision.fetch(at).getOrElse { return Placed(listOf("${it.message}"), false, false) }
+        val got = Provision.fetch(by, at).getOrElse { return Placed(listOf("${it.message}"), false, false) }
         val checks = call("enrolmentProofChecks", { false }) {
             uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
         }
@@ -289,7 +291,7 @@ object Gateway {
         val p = loaded[by] ?: return listOf("the kernel is not running")
         val token = runCatching { Provision.unhex(tokenHex.trim()) }.getOrNull()
             ?.takeIf { it.size == 32 } ?: return listOf("the token is 64 lower-case hex digits")
-        val got = Provision.fetch(at).getOrElse { return listOf("${it.message}") }
+        val got = Provision.fetch(by, at).getOrElse { return listOf("${it.message}") }
         val checks = call("enrolmentProofChecks", { false }) {
             uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
         }
@@ -302,11 +304,11 @@ object Gateway {
         val record = call("endpointRecord", { null }) { p.endpointRecord(line, points, next) }
             ?: return said + "the endpoint record was not signed"
         said += "endpoint record at seqno $next: " +
-            Provision.put(at, "/node/endpoint-record", record).fold({ it }, { "${it.message}" })
+            Provision.put(by, at, "/node/endpoint-record", record).fold({ it }, { "${it.message}" })
         val entry = call("anchorEntry", { null }) { p.anchorEntry(line, points, got.subtree.toULong(), next) }
             ?: return said + "the anchor entry was not signed"
         said += "anchor entry at seqno $next: " +
-            Provision.put(at, "/node/anchor-entry", entry).fold({ it }, { "${it.message}" })
+            Provision.put(by, at, "/node/anchor-entry", entry).fold({ it }, { "${it.message}" })
         return said
     }
 
@@ -341,7 +343,7 @@ object Gateway {
             return listOf("the token is 64 lower-case hex digits")
         }
         if (token.size != 32) return listOf("the token is 64 lower-case hex digits")
-        val got = Provision.fetch(at).getOrElse { return listOf("${it.message}") }
+        val got = Provision.fetch(by, at).getOrElse { return listOf("${it.message}") }
         val checks = call("enrolmentProofChecks", { false }) {
             uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
         }
@@ -365,7 +367,7 @@ object Gateway {
         } ?: return said + "the renewal was not signed"
         run.forEachIndexed { i, credential ->
             said += "credential ${i + 1} of ${run.size}: " +
-                Provision.put(at, "/node/run", credential).fold({ it }, { "${it.message}" })
+                Provision.put(by, at, "/node/run", credential).fold({ it }, { "${it.message}" })
         }
         // **the anchor entry, re-signed where the subtree moved under it**
         // (`infra-client-requirements.md` §4.4; [author, 2026-10-26]): the
@@ -391,7 +393,7 @@ object Gateway {
                 "the re-signed anchor entry was not signed"
             } else {
                 "anchor entry re-signed at seqno ${seqno + 1}, a subtree of ${got.subtree} where it claimed $claims: " +
-                    Provision.put(at, "/node/anchor-entry", entry).fold({ it }, { "${it.message}" })
+                    Provision.put(by, at, "/node/anchor-entry", entry).fold({ it }, { "${it.message}" })
             }
         }
         return said
@@ -672,6 +674,57 @@ object Gateway {
     fun hostRunnerAuthorizedLine(by: String): String? {
         val p = loaded[by] ?: return null
         return call("hostRunnerAuthorizedLine", { null }) { p.hostRunnerAuthorizedLine() }
+    }
+
+    /**
+     * **One exchange with the surface of an instance `by` runs** [author,
+     * 2026-11-27] (`infra-client-requirements.md` §8.2): the kernel opens
+     * an ssh session to the machine with the key this identity's seed
+     * derives and reaches the socket the node listens on. The key never
+     * crosses to this shell.
+     *
+     * **The machine's host key is pinned**: the one a launch minted for
+     * it, or the one it showed the first time it was reached, kept beside
+     * the instance's record ([OperatorStore.hostKey]). A machine showing
+     * another is refused by the kernel, and the refusal is what comes
+     * back.
+     */
+    fun surface(
+        by: String,
+        at: String,
+        method: String,
+        path: String,
+        media: String?,
+        body: ByteArray,
+        seconds: Int,
+    ): Pair<Int, ByteArray> {
+        val p = loaded[by] ?: error("the kernel is not running")
+        val app = appContext
+        val pinned = app?.let { OperatorStore.hostKey(it, by, at) }
+        // **the kernel's refusal is the sentence a person reads**: the
+        // machine not reached, showing another host key, refusing this
+        // key, or up with no node at its socket
+        val answered = call("surfaceExchange", { error(it.reason) }) {
+            p.surfaceExchange(at, pinned, method, path, media, body, seconds.toUInt())
+        }
+        if (pinned == null && app != null && answered.hostKey.isNotEmpty()) {
+            OperatorStore.pinHostKey(app, by, at, answered.hostKey)
+        }
+        return answered.status.toInt() to answered.body
+    }
+
+    /**
+     * **What a command on a machine `by` launched printed**, read over
+     * the same session: its output, or null where the machine was not
+     * reached. How this client reads why a machine is up and its node is
+     * not ([Stall]).
+     */
+    fun machineSaid(by: String, at: String, command: String, seconds: Int = 30): String? {
+        val p = loaded[by] ?: return null
+        val pinned = appContext?.let { OperatorStore.hostKey(it, by, at) }
+        return call<String?>("machineRun", { null }) {
+            p.machineRun(at, pinned, command, seconds.toUInt()).said
+        }
     }
 
     /**

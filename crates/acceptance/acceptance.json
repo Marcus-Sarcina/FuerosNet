@@ -17060,25 +17060,35 @@
   "id": "DMN-36",
   "area": "daemon",
   "gap": "daemon",
-  "title": "An act on the administration surface is authorised by arriving on the loopback or by a proof under the token, which is replaced at enrolment",
+  "title": "The administration surface is a socket of the node's own, reached over the machine's ssh, and arriving on it is the authorisation",
   "milestone": "after-5",
   "kind": "positive",
   "spec": [
-   "infra-client-requirements.md §8.2"
+   "infra-client-requirements.md §8.2",
+   "infra-client-requirements.md §9.3"
   ],
   "rule": [
    {
     "where": "infra-client-requirements.md §8.2",
     "text": "out of band, with everything else about the host"
+   },
+   {
+    "where": "infra-client-requirements.md §9.3",
+    "text": "So bind a socket in a directory that is yours\nalone, and no port"
+   },
+   {
+    "where": "infra-client-requirements.md §9.3",
+    "text": "Refuse a configuration that names an address and port for the\nsurface."
    }
   ],
-  "given": "An enrolled instance whose administration surface is bound on every interface, as a rented one binds it, with somewhere to keep a replacement token.",
-  "when": "Acts arrive on the loopback and from another address of the same machine, with no proof, with a proof over the act, with that proof a second time, with a proof over another body and under another token; and the client replaces the token and the instance is restarted.",
-  "then": "An act on the loopback is taken as before; one from elsewhere without a proof is refused, with a proof is taken, and with the same nonce again is refused; a proof over another body or under another token is refused; the enrolment fetch stays open, being the bootstrap and disclosing a public half; the replacement is set only under the token in force, is written where the next start reads it at 0600, spends the old token, and is still in force after a restart.",
+  "given": "An enrolled instance whose configuration names a socket in its own directory for its administration surface, and a configuration naming an address and port instead.",
+  "when": "An act arrives on the socket carrying nothing but what it asks; a token replacement is asked for; a fetch is made with a nonce; and a daemon is started on the configuration naming a port.",
+  "then": "The socket is a socket, its owner's alone, in the instance's own directory; the act is taken with no nonce and no proof; no route sets a token; the fetch answers the transport key with the proof under the configuration's token; and the daemon naming a port refuses to start, saying the surface is a socket's path.",
   "oracle": "behaviour",
   "interpretation": "",
   "families": [
-   "OPS-020"
+   "OPS-020",
+   "OPS-035"
   ]
  },
  {

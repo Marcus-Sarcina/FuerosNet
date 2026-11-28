@@ -15,9 +15,9 @@ option after it is handed to `rhtn node <verb>` as it is
     `RFCRC1JDGXV`), turned from its phrase in `phones-recovery.conf` exactly
     as `bench-host-key.py` turns it, into a private temporary directory that
     is removed when the act is done;
-  - **the way in** is an ssh tunnel to the node's administration surface on
-    its own loopback, opened with that identity's host control key: the node
-    runs on the host's network, so an act arriving there needs no act token;
+  - **the way in** is the machine's own ssh, opened by `rhtn` with that
+    identity's host control key, to the socket the node's administration
+    surface listens on, where arriving is the authorisation;
   - **`--owner`** for an install is that identity's keyhash where none is
     given, since a bench package is owned by the node's operator.
 
@@ -43,11 +43,9 @@ the test runs."]. Nothing of the phrase, the seeds or a key is printed.
 
 import os
 import re
-import socket
 import subprocess
 import sys
 import tempfile
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CRATES = os.path.dirname(HERE)
@@ -57,7 +55,6 @@ key_script = __import__("bench-host-key")
 VERBS = {"install", "remove", "grant", "grant-template", "grants", "grant-narrow", "grant-drop",
          "relate", "unrelate",
          "packages", "running", "logs", "log", "acts"}
-SURFACE = 7449
 
 
 def die(why):
@@ -81,34 +78,6 @@ def recorded_node():
                 if m:
                     found = m.group(1)
     return found
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def tunnel(host_key, node, port):
-    """An ssh -L to the node's surface, returned once it answers."""
-    p = subprocess.Popen(
-        [
-            "ssh", "-i", host_key, "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=15",
-            "-o", "ExitOnForwardFailure=yes", "-o", "StrictHostKeyChecking=accept-new",
-            "-N", "-L", f"{port}:127.0.0.1:{SURFACE}", f"root@{node}",
-        ],
-        stdin=subprocess.DEVNULL,
-    )
-    for _ in range(60):
-        if p.poll() is not None:
-            die(f"the tunnel to {node} closed: ssh said {p.returncode}")
-        try:
-            socket.create_connection(("127.0.0.1", port), timeout=1).close()
-            return p
-        except OSError:
-            time.sleep(0.25)
-    p.kill()
-    die(f"the tunnel to {node} did not open")
 
 
 def main(argv):
@@ -136,7 +105,7 @@ def main(argv):
                 entry = rest[i + 1]
             i += 2
             continue
-        if rest[i] in ("--at", "--identity", "--token"):
+        if rest[i] in ("--at", "--identity"):
             die(f"{rest[i]} is this script's to give")
         passed.append(rest[i])
         i += 1
@@ -151,22 +120,11 @@ def main(argv):
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as f:
             f.write(identity)
-        host_key = os.path.join(d, "host.key")
-        made = rhtn(["keys", "ssh", path, "--private", host_key], capture_output=True, text=True)
-        if made.returncode != 0:
-            die(f"rhtn keys ssh refused: {made.stderr.strip() or made.stdout.strip()}")
         if verb == "install" and "--owner" not in passed:
             shown = rhtn(["keys", "show", path], capture_output=True, text=True)
             line = next((l for l in shown.stdout.splitlines() if "keyhash" in l), "")
             passed += ["--owner", line.split()[-1]]
-        port = free_port()
-        t = tunnel(host_key, node, port)
-        try:
-            done = rhtn(["node", verb, "--at", f"127.0.0.1:{port}", "--identity", path] + passed)
-        finally:
-            # **by its own PID**: a pattern would match this script's shell
-            t.terminate()
-            t.wait(timeout=10)
+        done = rhtn(["node", verb, "--at", node, "--identity", path] + passed)
     return done.returncode
 
 

@@ -74,22 +74,24 @@ the operator's client signs a run over.
 **Step 3 needs a channel, and §8.2 declines to specify one** — "administration
 is out of band, with everything else about the host". So the reference node
 offers one and the protocol knows nothing about it: an `[administration]` table
-in the configuration opens a surface of its own, on a port of its own, speaking
-HTTP/1.1 through the strict parser the gateway already uses.
+in the configuration opens a surface of its own, on a socket of its own,
+speaking HTTP/1.1 through the strict parser the gateway already uses.
 
 ```toml
 [administration]
-listen = "0.0.0.0:7449"
+listen = "/var/lib/rhtn/admin.sock"
 token  = "<64 hex digits>"
 ```
 
-**7449/TCP is the convention**, beside 7447/UDP, the port a local or bench
-node serves QUIC on, so an operator opening one thinks of the other, and TCP
-where that is UDP. A launched instance serves QUIC on the protocol's default,
-7431/UDP (`wire-format.md` §4.4). It is a convention
-and not a default: the configuration names the address, because `Config` takes
-no policy by omission. Open it in the provider's firewall alongside the QUIC
-port.
+**A socket in the node's own state, and no port** [author, 2026-11-27]. A
+hosted package runs on the machine's network, so a port there is one any
+package could reach; the socket is in a directory no package mounts. An
+operator's client reaches it over the machine's own ssh, with the key it
+derives from its seed and the machine took at launch, and arriving on the
+socket is the authorisation. A configuration naming an address and port is
+refused. Nothing but the QUIC port is opened in the provider's firewall; a
+launched instance serves QUIC on the protocol's default, 7431/UDP
+(`wire-format.md` §4.4), and a local or bench node on 7447.
 
 ```
 GET /node?nonce=<16 bytes hex>   -> transport <hex>
@@ -385,8 +387,10 @@ podman.socket`).
    registry on this machine will do: one on `localhost:5000` is pulled from
    over plain HTTP, which both engines allow for localhost.
 3. **Install, grant and read it as the procedure below says**, with
-   `--at 127.0.0.1:7449 --identity runs/local-node/operator/operator.key` and
-   no token, since the act arrives on the node's own loopback.
+   `--at ./runs/local-node/instance/admin.sock --identity
+   runs/local-node/operator/operator.key`, the socket being the node's own
+   surface (under a rootless engine, through `podman unshare`, since the
+   socket is its owner's alone).
 4. **Open it as its owner**: `rhtn resource
    runs/local-node/operator/operator.key <operator keyhash> 127.0.0.1:7447
    <resource keyhash> /`, the operator's keyhash naming the node it serves as.
@@ -440,14 +444,15 @@ the same routes and the same proof a client's screens do.
 3. **Install it** on the operator's instance:
 
    ```
-   rhtn node install --at <machine>:7449 --token <token> \
+   rhtn node install --at <machine> \
      --identity operator.key --resource <resource keyhash> \
      --owner <operator keyhash> --manifest package.toml \
      --image registry/name@sha256:… --authority shop.internal --port 7460
    ```
 
-   The token is the one `node launch` printed; an act arriving on the
-   instance's own loopback needs none. The node writes the hosting entry,
+   `--at` names the machine, whose ssh `rhtn` opens with the key
+   `--identity` derives; on the machine itself it names the surface's
+   socket. The node writes the hosting entry,
    relays the manifest, reads the icon out of the image, and asks its host
    to pull and start it. A refusal changes nothing and says which part was
    missing or refused. `--offering <link>` in place of the manifest, image,
@@ -480,7 +485,7 @@ secret. `rhtn node remove` stops it and leaves the block, which only its
 operator destroys.
 
 **On a node on this machine** the procedure is the same, from `local.sh`'s
-operator key and with no token ([A package on a node on this
+operator key and at the node's own socket ([A package on a node on this
 machine](#a-package-on-a-node-on-this-machine)).
 
 ### The container contract

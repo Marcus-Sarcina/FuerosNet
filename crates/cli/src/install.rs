@@ -17,8 +17,6 @@
 //! `rhtn-package-runner` and nothing else (`rhtn_crypto::ssh`).
 
 use rhtn_crypto::SigningIdentity;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -34,13 +32,11 @@ const QUICK: Duration = Duration::from_secs(15);
 /// What an install was asked for.
 #[derive(Default)]
 pub struct Ask {
-    /// Where the surface answers, as `host:port`.
+    /// Where the surface is: its socket's path on this machine, or the
+    /// machine it is on, reached over its ssh ([`crate::surface::at`]).
     pub at: String,
-    /// The token acts are proved under, where the act does not arrive on
-    /// the loopback. Absent is a caller on the machine itself.
-    pub token: Option<[u8; 32]>,
     /// The operator's identity file, which the restricted key is derived
-    /// from.
+    /// from, and the key a machine is reached with.
     pub identity: Option<PathBuf>,
     /// The resource the package is hosted as. `rhtn keys mint` makes one.
     pub resource: Option<String>,
@@ -178,14 +174,7 @@ pub fn install(ask: &Ask) -> Result<String, String> {
 /// (`rhtn_daemon::acts`), which is what a client draws its own screens
 /// from — printed here so the two can be compared.
 pub fn acts(ask: &Ask) -> Result<String, String> {
-    let addr = resolve(&ask.at)?;
-    let target = proved(ask, "GET", "/node/acts", b"")?;
-    said(&exchange(
-        addr,
-        &format!("GET {target} HTTP/1.1"),
-        b"",
-        QUICK,
-    )?)
+    reach(ask, "GET", "/node/acts", b"", QUICK)
 }
 
 /// **Compose a package offering**, which is what a distributor publishes
@@ -279,14 +268,7 @@ pub fn grants(ask: &Ask) -> Result<String, String> {
         .as_ref()
         .ok_or("`node grants` names --resource")?;
     let path = format!("/node/resource/{resource}/grants");
-    let addr = resolve(&ask.at)?;
-    let target = proved(ask, "GET", &path, b"")?;
-    said(&exchange(
-        addr,
-        &format!("GET {target} HTTP/1.1"),
-        b"",
-        QUICK,
-    )?)
+    reach(ask, "GET", &path, b"", QUICK)
 }
 
 /// **Narrow a grant by one clause**, the conjunction
@@ -366,22 +348,12 @@ pub fn drop_grant(ask: &Ask) -> Result<String, String> {
 pub fn log(ask: &Ask) -> Result<String, String> {
     let resource = ask.resource.as_ref().ok_or("`node log` names --resource")?;
     let path = format!("/node/resource/{resource}/log");
-    let addr = resolve(&ask.at)?;
-    let target = proved(ask, "GET", &path, b"")?;
-    said(&exchange(
-        addr,
-        &format!("GET {target} HTTP/1.1"),
-        b"",
-        QUICK,
-    )?)
+    reach(ask, "GET", &path, b"", QUICK)
 }
 
 /// What the node's record says it installed, which needs no key.
 pub fn packages(ask: &Ask) -> Result<String, String> {
-    let addr = resolve(&ask.at)?;
-    let target = proved(ask, "GET", "/node/packages", b"")?;
-    let answer = exchange(addr, &format!("GET {target} HTTP/1.1"), b"", QUICK)?;
-    said(&answer)
+    reach(ask, "GET", "/node/packages", b"", QUICK)
 }
 
 /// What the host says is running, or what one package wrote: the runner's
@@ -401,14 +373,35 @@ pub fn running(ask: &Ask, logs: bool) -> Result<String, String> {
     act(ask, path, &body, QUICK)
 }
 
-/// One act on the surface: proved where it does not arrive on the
-/// loopback, and reported whole, since what the host said is the half an
-/// operator came to read.
+/// One act on the surface, reported whole, since what the host said is
+/// the half an operator came to read.
 fn act(ask: &Ask, path: &str, body: &[u8], budget: Duration) -> Result<String, String> {
-    let addr = resolve(&ask.at)?;
-    let target = proved(ask, "POST", path, body)?;
-    let answer = exchange(addr, &format!("POST {target} HTTP/1.1"), body, budget)?;
-    said(&answer)
+    reach(ask, "POST", path, body, budget)
+}
+
+/// **One exchange with the surface `ask` names**: its socket on this
+/// machine, or through the ssh of the machine it is on, opened with the
+/// key the operator's identity derives. The body, or the status and the
+/// body where it was a refusal: an act that did not happen is read for
+/// why, so the whole of what the node said is carried.
+fn reach(
+    ask: &Ask,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    budget: Duration,
+) -> Result<String, String> {
+    let at = crate::surface::at(&ask.at)?;
+    let key = match (&at, &ask.identity) {
+        (crate::surface::At::Machine(_), Some(_)) => Some(identity(ask)?.host_control_key()),
+        _ => None,
+    };
+    let (code, text) = crate::surface::exchange(&at, key.as_ref(), method, path, body, budget)?;
+    if code == 200 {
+        Ok(text)
+    } else {
+        Err(format!("{code}\n{text}"))
+    }
 }
 
 /// **The restricted key, derived rather than stored**
@@ -419,6 +412,11 @@ fn act(ask: &Ask, path: &str, body: &[u8], budget: Duration) -> Result<String, S
 /// It is read out of the operator's identity file for this act and is in
 /// no file of its own.
 fn runner_key(ask: &Ask) -> Result<zeroize::Zeroizing<String>, String> {
+    Ok(identity(ask)?.host_runner_key().private_key)
+}
+
+/// The operator's identity, read from the file the act names.
+fn identity(ask: &Ask) -> Result<SigningIdentity, String> {
     let path = ask
         .identity
         .as_ref()
@@ -436,21 +434,7 @@ fn runner_key(ask: &Ask) -> Result<zeroize::Zeroizing<String>, String> {
         bytes[..32].try_into().unwrap(),
         bytes[32..].try_into().unwrap(),
     );
-    let id = SigningIdentity::from_seeds(&ed, &pq);
-    Ok(id.host_runner_key().private_key)
-}
-
-/// The target an act carries: the path, and a nonce and proof where this
-/// caller is not on the instance's own loopback
-/// (`rhtn_crypto::enrolment::act_proof`).
-fn proved(ask: &Ask, method: &str, path: &str, body: &[u8]) -> Result<String, String> {
-    let Some(token) = ask.token else {
-        return Ok(path.to_string());
-    };
-    let nonce = rhtn_transport::tls::random_bytes::<{ rhtn_crypto::enrolment::NONCE_BYTES }>();
-    let signed = format!("{path}?nonce={}", hex(&nonce));
-    let p = rhtn_crypto::enrolment::act_proof(&token, &nonce, method, &signed, body);
-    Ok(format!("{signed}&proof={}", hex(&p)))
+    Ok(SigningIdentity::from_seeds(&ed, &pq))
 }
 
 /// `application/x-www-form-urlencoded`, as the surface reads it.
@@ -472,70 +456,4 @@ fn escape(s: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
-}
-
-/// The body, or the status and the body where it was a refusal: an
-/// install that did not happen is read for why, so the whole of what the
-/// node said is carried rather than its first line.
-fn said(answer: &str) -> Result<String, String> {
-    let code = status(answer);
-    let text = body(answer).to_string();
-    if code == 200 {
-        Ok(text)
-    } else {
-        Err(format!("{code}\n{text}"))
-    }
-}
-
-fn exchange(
-    addr: SocketAddr,
-    line: &str,
-    body_bytes: &[u8],
-    budget: Duration,
-) -> Result<String, String> {
-    let mut s =
-        TcpStream::connect_timeout(&addr, QUICK).map_err(|e| format!("connect {addr}: {e}"))?;
-    s.set_read_timeout(Some(budget)).ok();
-    s.set_write_timeout(Some(QUICK)).ok();
-    let head = format!(
-        "{line}\r\nhost: {addr}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-        body_bytes.len()
-    );
-    s.write_all(head.as_bytes())
-        .and_then(|()| s.write_all(body_bytes))
-        .and_then(|()| s.flush())
-        .map_err(|e| format!("write {addr}: {e}"))?;
-    let mut out = String::new();
-    s.read_to_string(&mut out)
-        .map_err(|e| format!("read {addr}: {e}"))?;
-    Ok(out)
-}
-
-fn resolve(at: &str) -> Result<SocketAddr, String> {
-    if at.is_empty() {
-        return Err("this act names --at <host:port>".into());
-    }
-    at.to_socket_addrs()
-        .map_err(|e| format!("{at}: {e}"))?
-        .next()
-        .ok_or_else(|| format!("{at}: no address"))
-}
-
-fn status(response: &str) -> u16 {
-    response
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0)
-}
-
-fn body(response: &str) -> &str {
-    match response.find("\r\n\r\n") {
-        Some(i) => &response[i + 4..],
-        None => response,
-    }
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }

@@ -53,7 +53,6 @@ class NodePageActivity : Activity() {
     private lateinit var by: String
 
     private var at: String = ""
-    private var token: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,11 +73,6 @@ class NodePageActivity : Activity() {
         }
         val origin = "http://$at"
         this.at = at
-        // **the token, for the proof every read carries**: the page is
-        // this instance's own state, so reading it is an act like any
-        // other and proves itself the same way (§8.2)
-        this.token = OperatorStore.prefs(this, by)
-            .getString("token:$at", null) ?: ""
 
         val bar = TextView(this).apply {
             textSize = 12f
@@ -125,8 +119,8 @@ class NodePageActivity : Activity() {
                 val going = request.url.toString()
                 // **an act bounces out of the frame to this client**
                 // [author, 2026-11-02]: the page carries no form, because
-                // a form cannot compute the MAC an act proves itself
-                // with and cannot reach the key an act on the machine
+                // a form cannot reach the surface, a socket behind the
+                // machine's ssh, nor the key an act on the machine
                 // needs (`infra-client-requirements.md` §8.3). So each
                 // act is a link in this scheme, and **what rides in it is
                 // a hint**: `ActActivity` fills a field the person
@@ -145,20 +139,15 @@ class NodePageActivity : Activity() {
                     )
                     return true
                 }
-                // **a read of this instance's own page is proved too**, so
-                // the frame re-signs each navigation inside the origin
-                // rather than following it bare.
+                // **a page of this instance's own is fetched by this
+                // client and handed to the frame**, since the surface is
+                // a socket behind the machine's ssh and the frame's
+                // engine reaches nothing ([go]).
                 // **The decision is [Frames.nodeGoing]'s**, so the
                 // instrumentation run can ask the same question this
                 // answers rather than standing in for this client
                 // [2026-11-08]
                 if (Frames.nodeGoing(origin, going, bounced = false) == Frames.Going.INSIDE) {
-                    // **a URL this frame already proved is let through**,
-                    // which is what stops `go` re-entering itself: a
-                    // target carrying a proof is one we minted, and a
-                    // page that put one there of its own reaches an
-                    // instance that refuses it
-                    if (going.contains("&proof=") || going.contains("?proof=")) return false
                     go(view, origin, going)
                     return true
                 }
@@ -172,37 +161,38 @@ class NodePageActivity : Activity() {
                 return true
             }
         }
-        // **this origin is the one this engine loads from**, so the wall
-        // behind it is opened for it and nothing else ([Frames.wall])
+        // **this engine fetches nothing at all**: the page is handed to
+        // it, so the wall behind it is shut whole ([Frames.wall])
         val framed = this
-        Frames.wall(origin) { if (!destroyed) go(framed, origin, "$origin/") }
+        Frames.wall { if (!destroyed) go(framed, origin, "$origin/") }
     }
 
     private var destroyed = false
 
 
     /**
-     * **Load one page of the instance's own, proved.**
+     * **Show one page of the instance's own** [author, 2026-11-27]: read
+     * over the machine's ssh by the kernel, as every exchange with the
+     * surface is ([Gateway.surface]), and handed to the frame under the
+     * instance's origin, so a link inside it comes back through
+     * [Frames.nodeGoing] and is read the same way. The engine itself
+     * fetches nothing.
      *
-     * A read of the administration surface is an act like any other off
-     * the loopback (§8.2), and a `GET` carries no body — so the proof is
-     * over the method and the target alone and **this client can mint it
-     * for a URL the frame is about to load**. That is the whole of what
-     * reading the page from a phone needed; no session and no cookie.
-     *
-     * Where there is no token the bare URL is loaded anyway: on a
-     * loopback instance arriving is the authorisation, and an operator
-     * running one there should see their page rather than a refusal this
-     * client invented.
+     * Where the node does not answer, what the kernel said of it is shown
+     * as text: the machine not reached, or up with no node at its socket.
      */
     private fun go(view: WebView, origin: String, url: String) {
-        if (token.isEmpty()) {
-            view.loadUrl(url)
-            return
-        }
         val path = url.removePrefix(origin).ifEmpty { "/" }
-        val target = Provision.proved(token, "GET", path, ByteArray(0))
-        view.loadUrl(target.fold({ "$origin$it" }, { url }))
+        Thread {
+            val page = Provision.exchange(by, at, "GET", path, null)
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                val html = page.getOrElse {
+                    "<p>" + android.text.TextUtils.htmlEncode(it.message ?: "the node did not answer") + "</p>"
+                }
+                view.loadDataWithBaseURL("$origin$path", html, "text/html", "utf-8", null)
+            }
+        }.start()
     }
 
     override fun onDestroy() {
