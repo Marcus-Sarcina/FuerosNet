@@ -5,7 +5,7 @@
   "light-client-requirements.md": "9c2c67059d1d1c540c4df1791f283842b9aa485b3283f8b04c29e35009969f52",
   "infra-client-requirements.md": "f8bb3c86a9a63d2187df8b0b218ed65a23bc8c2c23be428ac055f1da4eb44488",
   "resource-requirements.md": "85672edfcd740ce5d5808d8f9cc32feb4a3817277408333409eb4a8dd02e417b",
-  "functional_tests.md": "26249d9a683457795b0414b5438eee80252077cbfc7747d93f60987ff2987cdd"
+  "functional_tests.md": "4b49ff50f6c79b82c107e740bae0435c7b09bc8efc220534088873c0aa243e23"
  },
  "accepted": "2026-11-29",
  "note": "the documents crates/check.sh last passed against; rewritten only by tools/pincheck.py --accept"

@@ -101,6 +101,12 @@ tasks.withType<Test>().configureEach {
     inputs.files(fileTree("src") { include("**/AndroidManifest.xml") })
         .withPropertyName("androidManifests")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    // **The unit tests reach the kernel's library on this machine** [author,
+    // 2026-11-29]: what a shell computes before it draws is `rhtn-shell`'s,
+    // called through the binding, so a test of this shell's own logic that
+    // passes through one of those functions loads the library the workspace
+    // built for the host (`tools/android-unit-tests.sh` builds it first).
+    systemProperty("jna.library.path", rootProject.file("../../target/debug").absolutePath)
 }
 
 // **Every configuration resolves against a lockfile** [author,
@@ -160,6 +166,11 @@ dependencies {
     // Unit tests hold the shell's own logic on the JVM; what needs a
     // device stays on the device.
     testImplementation("junit:junit:4.13.2")
+    // JNA for the host, beside the @aar's for the device: the same jar and
+    // the same place the gate's Kotlin round trip takes it from
+    // (`tools/kotlin-roundtrip.sh`), since the @aar carries no dispatch
+    // library for the machine the unit tests run on.
+    testRuntimeOnly(files(System.getenv("RHTN_JNA_JAR") ?: "${System.getProperty("user.home")}/opt/downloads/jna-5.19.1.jar"))
     // The instrumentation run, which needs a device: the frame isolation
     // PRD-12 and RSC-58 rest on is a real `WebView`'s behaviour and not
     // the shell's logic. Apache-2.0, like everything else here.

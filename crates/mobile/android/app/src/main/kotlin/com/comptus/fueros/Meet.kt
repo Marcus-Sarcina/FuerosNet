@@ -1,5 +1,7 @@
 package com.comptus.fueros
 
+import uniffi.rhtn_shell.hostOf
+
 /**
  * The Meet flow: the ceremony's steps and the gating the screens sheet
  * ruled (section D, author 2026-09-27). Pure state — no Android, no
@@ -294,7 +296,7 @@ class Meet(
 
             /** **Where members dial the node at `at`**, which is what the
              *  patron is shown: its host, on the port the node serves on. */
-            fun dialled(at: String): String = "${Relocate.host(at)}:${Launch.QUIC_PORT}"
+            fun dialled(at: String): String = "${hostOf(at)}:${Launch.QUIC_PORT}"
         }
     }
 

@@ -38,7 +38,7 @@ Boundary tests use minimum, minimum−1 when representable, maximum, maximum+1, 
 
 ## 2. Implementation structure and major components
 
-The Cargo workspace has **22 crates** (`crates/Cargo.toml`). Components below follow responsibilities rather than assuming one crate per protocol role. Infrastructure operators also participate through the ordinary participant kernel; they are not a separate identity species.
+The Cargo workspace has **23 crates** (`crates/Cargo.toml`). Components below follow responsibilities rather than assuming one crate per protocol role. Infrastructure operators also participate through the ordinary participant kernel; they are not a separate identity species.
 
 | Component | Implementation locations under `crates/` | Present structure and planned work | Test families |
 |---|---|---|---|
@@ -52,7 +52,7 @@ The Cargo workspace has **22 crates** (`crates/Cargo.toml`). Components below fo
 | Observer-relative policy | `policy/src/{evidence,flow,landscape,archive,series,conformance,policy}.rs` | Typed evidence, flow metric, landscape, archive and policy evaluation present. | POL |
 | Resource gateway and package runtime | `node/src/{catalog,resources,http,federation}.rs`, `resources/src/lib.rs` | Gateway/catalog/roles present. A hosted package runs in a container on a socket of its own, started by the host's runner; the node relays to it and runs none itself. Full distribution, provenance/update conventions and external adapters remain implementation work. | CAT, GAT, PKG |
 | Continuous operator process | `daemon/src/{config,service,hosting,operator,main}.rs` | Daemon startup/configuration, persistence and hosting integration present. | OPS |
-| Application boundary | `ffi/src/{client,device,net,types}.rs` | Plain Rust facade with typed events and device bridges present. `uniffi` is adopted as the binding generator; the Kotlin binding the Android shell speaks is generated from the built library. | APP |
+| Application boundary | `ffi/src/{client,device,net,types}.rs`, `shell/src/` | Plain Rust facade with typed events and device bridges present. What every shell computes before it draws, its rules and its words, is `rhtn-shell`, carried in the same library and generated into the same binding, so a shell is its platform and holds no copy [author, 2026-11-29]; pieces move there one at a time. `uniffi` is adopted as the binding generator; the Kotlin binding the Android shell speaks is generated from the built library. | APP |
 | Android and iOS applications | `mobile/android/`, `mobile/ios/` | The Android shell is a Gradle project that builds: self-minted identity, public provisioning, a payload screen, and kernel bytes sealed under an Android Keystore key. iOS is a README. Neither is a shipping application. Camera/radio/OS wake, backup and consent/warning UX need platform implementation and device validation. | APP, UX, CAP |
 | Inspection and key tools | `cli/src/{inspect,keys,probe,main}.rs` | CLI inspection, identity tooling and network probes present. | TOOL |
 | Runnable participant instrument | `participant/src/{carry,terminal,main,lib}.rs` | `rhtnp` drives the FFI participant across real sockets. Explicitly an experiment instrument with ephemeral state beyond its supplied identity, not a persistent user product. | TOOL, INT |

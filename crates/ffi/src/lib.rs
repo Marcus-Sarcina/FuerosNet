@@ -27,6 +27,13 @@
 
 uniffi::setup_scaffolding!();
 
+// **What every shell computes before it draws** rides in this library:
+// the binding generator finds `rhtn-shell`'s functions here and writes them
+// as a package of their own, and a shell written in Rust names them as
+// `rhtn_ffi::shell`, taking nothing from below the boundary to do it.
+pub use rhtn_shell as shell;
+rhtn_shell::uniffi_reexport_scaffolding!();
+
 // Two flavours of one build, never both (see `rhtn-client`'s manifest).
 #[cfg(all(feature = "releasable", feature = "fieldtest"))]
 compile_error!(

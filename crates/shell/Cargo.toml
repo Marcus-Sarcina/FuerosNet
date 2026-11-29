@@ -1,0 +1,17 @@
+[package]
+name = "rhtn-shell"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+authors.workspace = true
+description = "What every shell computes before it draws, once: the rules and the words a screen needs from the model's nouns, shared by the Android shell, the desktop and whatever is written next, so a shell is its platform and nothing else"
+
+[features]
+default = []
+# the same functions cross the FFI boundary as they are: the Kotlin binding
+# is generated from these definitions, so a shell holds no copy
+ffi = ["dep:uniffi", "rhtn-model/ffi"]
+
+[dependencies]
+rhtn-model = { path = "../model" }
+uniffi = { version = "0.32", optional = true }

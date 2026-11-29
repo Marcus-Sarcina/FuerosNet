@@ -17,6 +17,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import uniffi.rhtn_shell.relocationAnswers
+import uniffi.rhtn_shell.relocationBlocks
+import uniffi.rhtn_shell.relocationOwner
+import uniffi.rhtn_shell.relocationQuestion
 
 /**
  * **The shell: one screen, a rail down the left and a bar along the
@@ -339,7 +343,7 @@ class ShellActivity : Activity() {
                     // [author, 2026-11-16], and what its resources ask
                     // that waits rolls up into it [author, 2026-11-23]
                     // and what is unread on its board, the client's own count
-                    unseen = Chrome.unseen(Relocate.blocks(o.row.relocation), launchersOf(o), unreadOn(o)),
+                    unseen = Chrome.unseen(relocationBlocks(o.row.relocation), launchersOf(o), unreadOn(o)),
                     by = o.by,
                     crown = Chrome.crown(
                         root = o.row.rank.root,
@@ -675,17 +679,17 @@ class ShellActivity : Activity() {
         // carried, else the key — never "your patron", which says nothing
         // to someone under several. Two levels down it is the node's
         // owner, not the patron this line is under
-        val patron = Relocate.owner(Gateway.aliasOfHeld(by, nodeHex), r.label, nodeHex)
+        val patron = relocationOwner(Gateway.aliasOfHeld(by, nodeHex), r.label, nodeHex)
         val name = subnet.alias ?: "subnet"
         val home = { go(Chrome.Place.Home) }
         val dialog = AlertDialog.Builder(this).setCancelable(false)
-        val (accept, refuse) = Relocate.ANSWERS
+        val answers = relocationAnswers()
         // **asked again only once the answer is in the model** [bench,
         // 2026-11-17]: cleared when the dialog closed, the page drawn from
         // the copy from before the answer put the same question again, and
         // every answer took two taps
-        dialog.setMessage(Relocate.question(patron, name, r.from.firstOrNull() ?: "", r.to))
-            .setPositiveButton(accept) { _, _ ->
+        dialog.setMessage(relocationQuestion(patron, name, r.from.firstOrNull() ?: "", r.to))
+            .setPositiveButton(answers.accept) { _, _ ->
                 Thread({
                     val p = Gateway.loaded[by]
                     val to = p?.let { Gateway.call("acceptRelocation", { e -> Gateway.front.note("· not accepted: ${e.reason}"); null }) { it.acceptRelocation(r.node) } }
@@ -694,7 +698,7 @@ class ShellActivity : Activity() {
                     runOnUiThread { asking = false; drawFromModel(); go(place) }
                 }, "fueros-relocate").start()
             }
-            .setNegativeButton(refuse) { _, _ ->
+            .setNegativeButton(answers.refuse) { _, _ ->
                 Thread({
                     Gateway.loaded[by]?.let { p ->
                         if (r.standing == uniffi.rhtn_model.Standing.PROVED) {
@@ -963,7 +967,7 @@ class ShellActivity : Activity() {
                 // **the page waits behind the question** [author,
                 // 2026-11-16]: a subnet whose node moved, or was answered
                 // for by something else, is not reached until it is settled
-                scope?.relocation?.takeIf { Relocate.blocks(it) }?.let { r ->
+                scope?.relocation?.takeIf { relocationBlocks(it) }?.let { r ->
                     content.post { relocation(owned.by, scope, r) }
                 }
                 column.addView(

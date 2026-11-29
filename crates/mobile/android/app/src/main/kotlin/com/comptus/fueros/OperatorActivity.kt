@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.comptus.fueros.OperatorStore.Instance
+import uniffi.rhtn_shell.hostOf
 
 /**
  * **H3: the provisioning pages** (`Robot/light-client-screens.md`,
@@ -147,7 +148,7 @@ class OperatorActivity : Activity() {
             // administers** [2026-11-16], and **keyed to the subnet the
             // instance serves** [author, 2026-11-16], so a member's
             // question lands on that subnet's orb
-            val at = "${Relocate.host(inst.at)}:${Launch.QUIC_PORT}"
+            val at = "${hostOf(inst.at)}:${Launch.QUIC_PORT}"
             // **the operator's own name rides in the invitation** [author,
             // 2026-11-16]: a member who has fetched nothing of this operator
             // still knows whose server it is, which "the patron" does not
@@ -1305,9 +1306,9 @@ class OperatorActivity : Activity() {
             fun show() = runOnUiThread { narration.text = said.joinToString("\n") }
             fun stop(lines: List<String>) { said += lines; show(); runOnUiThread { button.isEnabled = true; drawInstances() } }
             if (!Launch.bootAgain(by, i.at)) {
-                return@Thread stop(listOf("the machine at ${Relocate.host(i.at)} did not answer, so nothing was tried"))
+                return@Thread stop(listOf("the machine at ${hostOf(i.at)} did not answer, so nothing was tried"))
             }
-            said += "waiting for ${Relocate.host(i.at)}: trying again"; show()
+            said += "waiting for ${hostOf(i.at)}: trying again"; show()
             val up = System.currentTimeMillis() + 10 * 60_000
             var answered = false
             var boot: Launch.Boot? = null
@@ -1318,14 +1319,14 @@ class OperatorActivity : Activity() {
                 boot = Launch.boot(by, i.at, i.provider, i.remoteId)
                 if (boot?.failed == true) break
                 if (said.isNotEmpty() && said.last().startsWith("waiting ")) said.removeAt(said.size - 1)
-                said += boot?.lines ?: listOf("waiting for ${Relocate.host(i.at)}")
+                said += boot?.lines ?: listOf("waiting for ${hostOf(i.at)}")
                 show()
             }
             if (said.isNotEmpty() && said.last().startsWith("waiting ")) said.removeAt(said.size - 1)
             if (!answered) {
                 return@Thread stop(
                     boot?.takeIf { it.failed }?.lines
-                        ?: listOf("the node on ${Relocate.host(i.at)} has not answered yet; try again, or destroy the machine"),
+                        ?: listOf("the node on ${hostOf(i.at)} has not answered yet; try again, or destroy the machine"),
                 )
             }
             said += "its node answers; enrolling"; show()

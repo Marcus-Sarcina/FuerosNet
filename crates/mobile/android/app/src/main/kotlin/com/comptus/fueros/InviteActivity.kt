@@ -19,7 +19,7 @@ import android.os.Bundle
  * goes at once. The link is read behind it and, where it places a node,
  * held for that node — a first invitation as a move from no address — and
  * proved; the subnet it names carries the mark once it has, and the
- * question ([Relocate]) is the person's one tap.
+ * question (`rhtn_shell::relocate`) is the person's one tap.
  *
  * **What secures the agreement is not text.** The link carries no key: an
  * address and an index — which patron, which subnet, which identity — and

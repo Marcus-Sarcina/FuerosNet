@@ -1,6 +1,7 @@
 package com.comptus.fueros
 
 import android.content.Context
+import uniffi.rhtn_shell.hostOf
 
 /**
  * **What an operator's instances are owed, done without the operator**
@@ -147,7 +148,7 @@ object Upkeep {
         // answers at** [bench, 2026-11-17]: each point keeps what it was
         // signed with but the address
         if (!i.unassigned) {
-            val here = Relocate.host(i.at)
+            val here = hostOf(i.at)
             val named = got.anchorPoints.mapNotNull { Provision.pointIp(it) }
             if (named.isNotEmpty() && here !in named) {
                 val points = got.anchorPoints.mapNotNull { Provision.pointAt(it, here) }

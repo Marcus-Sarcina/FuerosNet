@@ -63,6 +63,10 @@ rhtn-launch = { path = "../launch" }
 rhtn-reach = { path = "../reach" }
 rhtn-client = { path = "../client", default-features = false }
 rhtn-model = { path = "../model", features = ["ffi"] }
+# what a shell computes before it draws, exported as it is: the binding
+# carries these functions beside the kernel's, and a shell written in Rust
+# reaches them through this crate
+rhtn-shell = { path = "../shell", features = ["ffi"] }
 rhtn-crypto = { path = "../crypto" }
 rhtn-transport = { path = "../transport" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }

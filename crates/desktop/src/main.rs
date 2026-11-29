@@ -1382,12 +1382,7 @@ fn snapshot(idents: &[Ident], focus: &Participant, device: Device, dir: &Path) -
             // **the orb's count** [author, 2026-11-23]: a move of its node
             // to answer, as the phone marks one, and what waits at its
             // resources, rolled up
-            let moved = s.relocation.as_ref().is_some_and(|r| {
-                matches!(
-                    r.standing,
-                    rhtn_model::Standing::Proved | rhtn_model::Standing::Declined
-                )
-            });
+            let moved = rhtn_ffi::shell::relocate::blocks(s.relocation.as_ref());
             let asked: u32 = resources
                 .iter()
                 .filter(|r| r.node[..] == node[..])

@@ -1,0 +1,164 @@
+# Shell logic below the seam
+
+**Why this file.** [author, 2026-11-29]: asked when the shell logic that exists
+twice should move below the kernel seam, "Now"; and "I plan to implement the
+iOS client from a fully tested and release ready Android client with all design
+decisions frozen so that effort can focus only on the impedance between
+platforms and not spawn design decisions for the project as a whole except
+where strictly necessary."
+
+**Where it goes.** `crates/shell` (`rhtn-shell`): no state, no clock, no
+storage, no network; reads `rhtn-model` nouns and returns what a screen shows or
+asks. English lives there. Carried in the ffi library
+(`rhtn_shell::uniffi_reexport_scaffolding!`), generated for Kotlin as
+`uniffi.rhtn_shell`, reached from the desktop as `rhtn_ffi::shell` (the
+desktop's manifest still names `rhtn-ffi` and `rhtn-model` alone).
+
+**What I told him wrongly** (2026-11-29, before the inventories): "six pieces
+... written once in Kotlin and once in desktop Rust". Read against the code by
+four read-only inventories:
+
+| Piece | Kotlin | Desktop | Truly twice? |
+|---|---|---|---|
+| Relocation | `Relocate.kt`, 65 lines: rule, owner, host, question, answers | one inline rule (`main.rs`, the orb's mark); the question is never asked on the desktop | the rule only |
+| Sizing | `Sizing.kt`, 237 lines, all pure | **none**: my grep matched CSS `box-sizing` | no |
+| Offering | no pure object and no JVM test; the parser is already one (`client/src/offering.rs`, reached by both) | `offered()` in `main.rs` | the shell around the parser, and it differs |
+| Threads | `Threads.kt` + `Front.kt` | `threads.rs` | yes, 15 differences |
+| Acts | `Acts.kt`, all pure | `operate.rs` | yes, about 20 differences |
+| Frame | `Frames.kt`, `ResourcePage.kt`, `Carrier.kt`, `Engine.kt` | `frame.rs`, `window.rs` | partly: the two engines differ by design |
+
+## Order and state
+
+| # | Piece | State |
+|---|---|---|
+| 0 | The crate, the binding, the JVM tests' access to the host library | in the working tree, 2026-11-29 |
+| 1 | Relocation | in the working tree: `shell/src/relocate.rs`, 4 tests; `Relocate.kt` removed; desktop calls `blocks` |
+| 2 | Sizing (move as it is; the desktop has no picker to change) | not started |
+| 3 | Acts | not started; differences below |
+| 4 | Threads | not started; differences below, three are his |
+| 5 | Offering | not started; differences below |
+| 6 | Frame | not started; what is pure and agrees first |
+| 7 | The desktop's own pairing exchange and seed derivation | not started, not inventoried |
+
+## Differences found, by piece
+
+File and line for each are in the inventories as they were returned (not kept;
+re-derive by reading before acting on any).
+
+### Threads (`Threads.kt`/`Front.kt` against `desktop/src/threads.rs`)
+
+Agree: labels, `[len][sealed][len]` framing, `PAGE = 50`, the `dm/...` names,
+delivery names, the page walk, index defaults.
+
+1. JSON key order differs (Kotlin writes in a fixed order, the desktop
+   alphabetical); each parses the other. "To the character" in `threads.rs` is
+   not true of the plaintext.
+2. Control-character escapes differ; both parse both.
+3. **Settlement fold**: Kotlin keeps the message's own reason where the
+   settlement has none; the desktop replaces both.
+4. `settle` decoding: Kotlin accepts negative and fractional; the desktop does not.
+5. Non-UTF-8 plaintext: Kotlin never fails; the desktop marks the page broken.
+6. `before` past the end of file: the desktop clamps; Kotlin returns a broken page.
+7. `unread` parsing differs at the edges.
+8. **`unverified`**: the desktop persists it in the people file; Kotlin holds it
+   in memory and a Kotlin rewrite of the file drops it.
+9. People write policy: the desktop skips an unchanged write and prunes
+   defaults on write; Kotlin always writes and prunes on read.
+10. `direct`: the desktop always writes true and never reads it; Kotlin tracks it.
+11. **Append failure**: Kotlin shows and sends the message anyway; the desktop
+    refuses ("not kept, so not sent").
+12. Error types (Boolean/null against `Result<_, String>`).
+13. Earlier pages: Kotlin holds pages in memory; the desktop re-reads each draw.
+14. A thread with no messages: Kotlin lists one; the desktop lists on arrival or send.
+15. Locking: Kotlin appends under one lock; the desktop's append has none.
+- **Likely desktop defect, read and not run**: every identity's `Threads` is
+  built over one directory, so identities share `dm/index` and `dm/people`
+  and the last writer's replaces another's. Android scopes per identity.
+- Kotlin only: the legacy single-file format (`decodeLegacy`, `migrateThreads`);
+  no migration before release (memory), so it goes.
+- Strings differ: "unsent: …" against "not sent: …"; "Press and hold their orb"
+  against "Double-click their orb" (a platform difference that is right).
+
+### Acts (`Acts.kt` against `desktop/src/operate.rs`)
+
+Agree: the vocabulary string, the kinds, `brings`, tiers, most refusals and
+their wording, `body`'s order and the `several` split, `form`/`escape`.
+
+1. `Declared.act`: Kotlin has no resource scoping, so with two resources it
+   validates against the first's; the desktop looks under the named resource.
+2. Number parsing of bounds differs at the edges (floats, negative `max`).
+3. `about` is read by Kotlin only and used by neither.
+4. `refused` for text: Kotlin counts UTF-16 units, the desktop scalars.
+5. `refused` for expiry: Kotlin refuses empty, the desktop accepts it (both
+   callers skip empties first).
+6. `body`: the desktop validates inside it; Kotlin validates in the activity.
+7. `bounced`: no query is null in Kotlin and "" on the desktop.
+8. `hints`: Kotlin tests the still-escaped key; the desktop decodes first.
+   Duplicates: Kotlin keeps the last, the desktop all.
+9. `unescape`: Kotlin accepts a sign in `%XX` and mangles astral characters.
+10. `people`: the desktop has no hinted entry, so a suggested member nobody
+    holds is dropped; de-duplication differs.
+11. Expiry: Kotlin offers "as suggested: …" for a hinted value; the desktop
+    loses a hinted `until`. Kotlin computes seconds at selection, the desktop
+    at submit.
+12. Choice: Kotlin starts unselected (field omitted); the desktop's select has
+    no blank option, so the first literal is always sent.
+13. `resource` prefill: the desktop fills it from the section; Kotlin from hints only.
+14. **Tier**: Kotlin parses `advanced` and uses it nowhere; the desktop folds
+    node acts under "Maintenance". (I had reported the Maintenance fold as
+    not exercised on a phone; it does not exist on the phone.)
+15. Status: Kotlin treats non-2xx as refusal; the desktop only 200 as ok.
+16. Wording: "this client" against "this desktop".
+- Side finding, unverified: `client/src/offering.rs` and
+  `daemon/src/administration.rs` each hold another `unescape`, slicing a `str`
+  at `i+1..i+3`, which may panic on a multibyte character after `%a`.
+
+### Offering (`OfferingActivity.kt` against `offered()` in `desktop/src/main.rs`)
+
+1. Refusal text: Android shows the binding's `reason=` in front of the
+   kernel's sentence; the desktop shows the sentence bare.
+2. Port: Android always sends one, defaulting to 7460; the desktop sends none
+   where the offering names none.
+3. What is shown before the act: Android narrates the name as a claim, the
+   image, authority, port and the whole manifest; the desktop says one line
+   and leaves the manifest in the form field.
+4. Android lets authority and port be edited on its own screen first.
+5. Android asks which instance; the desktop window is one instance already.
+6. Empty paste: Android reopens the paste screen silently; the desktop says
+   "paste the offering first".
+
+### Sizing
+
+No twin. The kernel already orders regions by concentration; Android discards
+that order and re-sorts with capability first. `described` uses the default
+locale. "Crowded" is `nodes > 0`, set in the ffi.
+
+### Frame
+
+Agree: the origin's digest input and label length, the five methods, the header
+names, both refusal messages, the escape set, the three reasons, the styling
+wrapper and the sheet's 18 rules, the delivery words.
+
+Differ, most of it by engine: the origin's scheme and suffix
+(`http://….localhost` against `rhtnr://….rhtn.invalid`); the desktop has a
+client content-security policy and the phone none (the engine switches script
+off instead); 3xx becomes 200 on the phone and is kept on the desktop; the
+phone adds a default charset; the phone styles only the first page; outside-
+origin requests are 403 on the phone and an empty 200 on the desktop; the
+consent question's words differ and the desktop's comment calls them "the
+phone's words"; the live session is declined on the desktop; the phone bounds
+a body at 16 MiB and the desktop has no bound; the injected script's request
+function is the same and its publication differs.
+
+Stale: `Frames.resource` is cited in `window.rs` and `Frames.kt` and no longer exists.
+
+## For the author, one at a time
+
+| | Question | State |
+|---|---|---|
+| S1 | Where the two copies disagree, which is the reference: Android (which iOS is built from), or each difference on its own? | **decided 2026-11-29: "Android wins"**, with three examples in front of him (a message not kept is sent anyway; a grant validated against the first app's roles; the tier read and ignored). So the shared function does what the phone does. **What that does not settle**: a phone behaviour that is a defect by the documents or by an earlier ruling of his is reported as a defect and not carried silently (Acts 1, the grant validated against the wrong app's roles; Acts 14, the tier he asked for on 2026-11-28 and the phone never drew) |
+| S2 | Threads 11: a message that could not be kept is sent anyway (phone) or not sent (desktop) | settled by S1: the phone's |
+| S3 | Threads 8: whether "unverified" survives a restart | settled by S1: the phone's |
+| S4 | Acts 14: the Maintenance fold on the phone | not a disagreement but an unfinished piece of his 2026-11-28 vocabulary ruling: the shared form says which acts are advanced and the phone draws the fold; to tell him |
+| S6 | Acts 1: with two apps on a node the phone validates a grant against the first app's roles | a defect, to put to him when Acts is reached |
+| S5 | Offering 2 and 3: the default port, and what is shown before the act | settled by S1: the phone's |

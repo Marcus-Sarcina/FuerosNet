@@ -4183,6 +4183,7 @@ dependencies = [
  "rhtn-model",
  "rhtn-node",
  "rhtn-reach",
+ "rhtn-shell",
  "rhtn-transport",
  "tokio",
  "tracing",
@@ -4262,6 +4263,14 @@ dependencies = [
 [[package]]
 name = "rhtn-resources"
 version = "0.1.0"
+
+[[package]]
+name = "rhtn-shell"
+version = "0.1.0"
+dependencies = [
+ "rhtn-model",
+ "uniffi",
+]
 
 [[package]]
 name = "rhtn-sim"

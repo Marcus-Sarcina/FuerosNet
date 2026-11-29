@@ -13,6 +13,15 @@ export JAVA_HOME="${JAVA_HOME:-$HOME/opt/android-studio/jbr}"
   || { echo "  Android SDK absent: Android unit tests skipped"; exit 3; }
 LOG="$ANDROID/app/build/gate-unit-tests.log"
 mkdir -p "$ANDROID/app/build"
+# the shell's tests call what `rhtn-shell` computes, through the binding, so
+# the host's library and the binding generated from it come first: the same
+# two steps `mobile/android/tools/build-native.sh` ends on, without the
+# cross-compile the tests have no use for
+(cd "$HERE" && cargo build -q -p rhtn-ffi \
+  && cargo run -q -p rhtn-ffi --features cli --bin uniffi-bindgen -- \
+       generate --library target/debug/librhtn_ffi.so --language kotlin \
+       --out-dir "$ANDROID/app/src/generated/kotlin" --no-format) > "$LOG" 2>&1 \
+  || { tail -20 "$LOG"; exit 1; }
 # the releasable flavour's variant: the test sources are one set for both
 # flavours, and the gate builds the releasable
 # **and the instrumentation source set is compiled, not run** [2026-11-08]:
@@ -21,7 +30,7 @@ mkdir -p "$ANDROID/app/build"
 # rotted one is discovered at the moment somebody needs it. So the gate
 # assembles it and the bench runs it
 # (`./gradlew connectedFieldtestDebugAndroidTest`).
-if (cd "$ANDROID" && ./gradlew --no-daemon -q testReleasableDebugUnitTest assembleFieldtestDebugAndroidTest > "$LOG" 2>&1); then
+if (cd "$ANDROID" && ./gradlew --no-daemon -q testReleasableDebugUnitTest assembleFieldtestDebugAndroidTest >> "$LOG" 2>&1); then
   # the count, not a state: read what actually ran
   python3 - "$ANDROID" <<'PY'
 import glob, sys

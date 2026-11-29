@@ -5,61 +5,40 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import uniffi.rhtn_model.Relocation
-import uniffi.rhtn_model.Standing
+import uniffi.rhtn_shell.hostOf
+import uniffi.rhtn_shell.relocationAnswers
+import uniffi.rhtn_shell.relocationBlocks
 
 /**
  * **A patron's server said to have moved, as the person is asked**
- * ([Relocate]; `light-client-requirements.md` §4) [author, 2026-11-16].
+ * (`rhtn_shell::relocate`; `light-client-requirements.md` §4) [author,
+ * 2026-11-16].
  *
- * The words and the blocking rule are [Relocate]'s and asserted directly;
- * that the subnet's page and orb consult them is read out of the source,
- * as [ResourcePageTest] reads its frame's.
+ * The words and the blocking rule are the shared crate's and asserted
+ * there, where every shell's are; that this shell's subnet page and orb
+ * consult them is read out of the source, as [ResourcePageTest] reads its
+ * frame's.
  */
 class RelocateTest {
 
-    private fun moved(standing: Standing) = Relocation(
-        node = ByteArray(32),
-        from = listOf("64.227.31.70:7431"),
-        to = "167.172.146.119:7431",
-        standing = standing,
-        why = null,
-        label = null,
-    )
-
     // functional: UX-033
     @Test
-    fun the_question_is_the_authors_words_with_the_addresses_as_ips() {
-        assertEquals(
-            "Mirror has relocated their server for Mirror's Manse from 64.227.31.70 to 167.172.146.119.\n" +
-                "Do you accept the server at 167.172.146.119 as your new home for Mirror's Manse?",
-            Relocate.question("Mirror", "Manse", "64.227.31.70:7431", "167.172.146.119:7431"),
-        )
-        assertEquals("Accept" to "Do not connect", Relocate.ANSWERS)
-        assertEquals("10.0.0.1", Relocate.host("10.0.0.1"))
+    fun the_words_reach_this_shell_through_the_binding() {
+        // one call each way is enough: what the functions say is asserted
+        // in the crate, and this is that the binding carries them here
+        assertEquals("167.172.146.119", hostOf("167.172.146.119:7431"))
+        assertEquals("Accept", relocationAnswers().accept)
+        assertFalse(relocationBlocks(null))
     }
 
     // functional: UX-033
     @Test
-    fun only_a_move_the_person_must_answer_marks_the_orb_and_blocks_the_page() {
-        assertFalse("no move", Relocate.blocks(null))
-        assertFalse("nothing has answered there yet", Relocate.blocks(moved(Standing.UNPROVED)))
-        assertFalse("a failed check is the operator's, not the person's", Relocate.blocks(moved(Standing.FAILED)))
-        // declined still asks: the notice does not clear
-        for (s in listOf(Standing.PROVED, Standing.DECLINED)) {
-            assertTrue("$s blocks", Relocate.blocks(moved(s)))
-        }
-    }
-
-    // functional: UX-033
-    @Test
-    fun the_question_names_the_owner_and_never_a_role() {
-        assertEquals("Mirror", Relocate.owner("Mirror", "GXV", "703a82c2ffff"))
-        assertEquals("GXV", Relocate.owner(null, "GXV", "703a82c2ffff"))
-        assertEquals("GXV", Relocate.owner(" ", "GXV", "703a82c2ffff"))
-        assertEquals("703a82c2…", Relocate.owner(null, null, "703a82c2ffff"))
+    fun the_shell_names_no_role_of_its_own() {
         val shell = File("src/main/kotlin/com/comptus/fueros/ShellActivity.kt").readText()
         assertFalse("a role stands in for a name", shell.contains("\"Your patron\""))
+        assertTrue("the owner is not the shared crate's", shell.contains("relocationOwner(Gateway.aliasOfHeld(by, nodeHex), r.label, nodeHex)"))
+        assertTrue("the question is not the shared crate's", shell.contains("dialog.setMessage(relocationQuestion(patron, name,"))
+        assertTrue("the answers are not the shared crate's", shell.contains("val answers = relocationAnswers()"))
     }
 
     // functional: UX-033
@@ -68,11 +47,11 @@ class RelocateTest {
         val shell = File("src/main/kotlin/com/comptus/fueros/ShellActivity.kt").readText()
         assertTrue(
             "the subnet's orb is not marked by its move",
-            shell.contains("unseen = Chrome.unseen(Relocate.blocks(o.row.relocation), launchersOf(o), unreadOn(o))"),
+            shell.contains("unseen = Chrome.unseen(relocationBlocks(o.row.relocation), launchersOf(o), unreadOn(o))"),
         )
         assertTrue(
             "the subnet's page is not put behind the question",
-            shell.contains("scope?.relocation?.takeIf { Relocate.blocks(it) }"),
+            shell.contains("scope?.relocation?.takeIf { relocationBlocks(it) }"),
         )
         assertTrue(
             "the question can be dismissed",
@@ -93,16 +72,6 @@ class RelocateTest {
         assertTrue(
             "a question posted after the person left its page is put anyway",
             shell.contains("if (here !is Chrome.Place.Subnet || here.id != subnet.id.hex()) return"),
-        )
-    }
-
-    // functional: UX-033
-    @Test
-    fun a_first_invitation_is_asked_as_a_move_from_nowhere() {
-        assertEquals(
-            "Mirror has invited you to their server for Mirror's Manse at 167.172.146.119.\n" +
-                "Do you accept the server at 167.172.146.119 as your home for Mirror's Manse?",
-            Relocate.question("Mirror", "Manse", "", "167.172.146.119:7431"),
         )
     }
 
