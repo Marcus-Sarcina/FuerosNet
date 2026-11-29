@@ -62,6 +62,55 @@ fn party(tag: u8) -> Party {
     }
 }
 
+/// **The u-coordinates of low order on Curve25519**, as X25519 reads
+/// them: 0, 1, the two of order 8, and p - 1, p and p + 1. An exchange
+/// with any of them comes out all zero whatever the other secret is.
+const LOW_ORDER: [&str; 7] = [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+    "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+];
+
+/// One of [`LOW_ORDER`], as the 32 bytes a key carries.
+fn low(hex: &str) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap();
+    }
+    out
+}
+
+// functional: PAY-026
+/// **An exchange that comes out all zero gives no tag key** [author,
+/// 2026-11-28] (`wire-format.md` §7.8.1): each key of low order, against
+/// two identities whose secrets differ, so that what would have been
+/// derived was one key for everybody.
+#[test]
+fn a_key_of_low_order_gives_no_tag_key() {
+    let (a, b) = (party(1), party(2));
+    for hex in LOW_ORDER {
+        let key = low(hex);
+        assert!(
+            a.secret.tag_key(&key, &a.keyhash, &b.keyhash).is_none(),
+            "{hex} as the recipient's key"
+        );
+        assert!(
+            b.secret.tag_key(&key, &a.keyhash, &b.keyhash).is_none(),
+            "{hex} as the sender's key"
+        );
+    }
+    // and a key of full order still gives one
+    assert!(
+        a.secret
+            .tag_key(&b.secret.auth_public(), &a.keyhash, &b.keyhash)
+            .is_some()
+    );
+}
+
 /// One message from `a` to `b` through node `n` holding `node`, sealed and
 /// opened end to end the way §7.8.1 states it.
 #[test]
@@ -77,7 +126,8 @@ fn a_sealed_body_opens_only_with_both_halves_and_its_tag_proves_the_sender() {
     let fields = b"fields one to five, as the client encodes them";
     let tk = a
         .secret
-        .tag_key(&b.secret.auth_public(), &a.keyhash, &b.keyhash);
+        .tag_key(&b.secret.auth_public(), &a.keyhash, &b.keyhash)
+        .expect("a key of full order");
     let t = seal::tag(&tk, &ct_r, &ct_n, fields);
     let sealed = seal::seal(&key, [8; seal::NONCE_BYTES], fields);
     // node opens its own half; the recipient the rest
@@ -91,14 +141,16 @@ fn a_sealed_body_opens_only_with_both_halves_and_its_tag_proves_the_sender() {
     // the recipient computes the same tag key, and the tag verifies
     let tk_b = b
         .secret
-        .tag_key(&a.secret.auth_public(), &a.keyhash, &b.keyhash);
+        .tag_key(&a.secret.auth_public(), &a.keyhash, &b.keyhash)
+        .expect("a key of full order");
     assert_eq!(*tk, *tk_b, "either party computes the tag key");
     assert!(seal::tag_verifies(&tk_b, &ct_r, &ct_n, fields, &t));
     // a third party's tag key differs, so its tag does not verify
     let c = party(9);
     let tk_c = c
         .secret
-        .tag_key(&b.secret.auth_public(), &a.keyhash, &b.keyhash);
+        .tag_key(&b.secret.auth_public(), &a.keyhash, &b.keyhash)
+        .expect("a key of full order");
     assert!(!seal::tag_verifies(&tk_c, &ct_r, &ct_n, fields, &t));
     // the node's half alone, or the recipient's alone, opens nothing
     let wrong = [0u8; 32];
@@ -275,10 +327,12 @@ fn the_canonical_seal_opens_with_both_halves_and_its_tag_verifies() {
     let fields = &body[parts[0].start..parts[5].start];
     let tag = &body[body.len() - 32..];
     let alices = EncryptionSecret::from_identity_root(alice.identity_root());
-    let tk = carols.tag_key(
-        &alices.auth_public(),
-        &alice.public.keyhash,
-        &carol.public.keyhash,
-    );
+    let tk = carols
+        .tag_key(
+            &alices.auth_public(),
+            &alice.public.keyhash,
+            &carol.public.keyhash,
+        )
+        .expect("a key of full order");
     assert!(seal::tag_verifies(&tk, &ct_r, &ct_n, fields, tag));
 }

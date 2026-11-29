@@ -110,18 +110,24 @@ impl EncryptionSecret {
     /// between the two authentication keys, info [`SEAL_AUTH_INFO`] ‖
     /// sender ‖ recipient.  Either party computes the same key, which is
     /// why the tag proves nothing to a third (design §14.2.4.2).
+    ///
+    /// **None where the exchange comes out all zero** [author, 2026-11-28]
+    /// (`wire-format.md` §7.8.1): a key of low order gives that whatever
+    /// this identity's secret is, so the tag key between its holder and
+    /// anyone is one anybody computes, and a tag under it says nothing of
+    /// who sealed.
+    #[must_use]
     pub fn tag_key(
         &self,
         their_auth: &[u8; 32],
         sender: &[u8; 32],
         recipient: &[u8; 32],
-    ) -> Zeroizing<[u8; 32]> {
-        let dh = Zeroizing::new(
-            *self
-                .auth
-                .diffie_hellman(&PublicKey::from(*their_auth))
-                .as_bytes(),
-        );
+    ) -> Option<Zeroizing<[u8; 32]>> {
+        let exchanged = self.auth.diffie_hellman(&PublicKey::from(*their_auth));
+        if !exchanged.was_contributory() {
+            return None;
+        }
+        let dh = Zeroizing::new(*exchanged.as_bytes());
         let mut info = Vec::with_capacity(SEAL_AUTH_INFO.len() + 64);
         info.extend_from_slice(SEAL_AUTH_INFO);
         info.extend_from_slice(sender);
@@ -130,7 +136,7 @@ impl EncryptionSecret {
         Hkdf::<Sha256>::new(None, &dh[..])
             .expand(&info, &mut out[..])
             .expect("32 bytes is within HKDF's bound");
-        out
+        Some(out)
     }
 }
 

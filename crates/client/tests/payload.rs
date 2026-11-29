@@ -406,6 +406,97 @@ fn the_seal_reproduces_the_canonical_vector_and_opens_only_with_both_halves() {
     ));
 }
 
+/// **The u-coordinates of low order on Curve25519**, as X25519 reads
+/// them: 0, 1, the two of order 8, and p - 1, p and p + 1. An exchange
+/// with any of them comes out all zero whatever the other secret is.
+const LOW_ORDER: [&str; 7] = [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+    "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+];
+
+/// One of [`LOW_ORDER`], as the 32 bytes a key carries.
+fn low(hex: &str) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap();
+    }
+    out
+}
+
+// functional: PAY-026
+/// **A key of low order is not sealed to, and a tag under one fails**
+/// [author, 2026-11-28] (`wire-format.md` §7.8.1): the exchange with such
+/// a key is the same for everybody, so a tag under it would say nothing
+/// of who sealed. A sender refuses the recipient; a recipient shown such
+/// a key for the sender a message names finds its tag failing, where the
+/// sender's real key verifies it.
+#[test]
+fn a_key_of_low_order_is_not_sealed_to_and_a_tag_under_one_fails() {
+    let node_key = NodeKey::parse(&fixture("P-node-key")).expect("the node key");
+    let held = NodeKeyHeld {
+        node: kh("bob"),
+        n: 3,
+        public: Box::new(node_key.fields.public),
+    };
+    let alice = secret_of("alice");
+    let from = Sender {
+        keyhash: &kh("alice"),
+        secret: &alice,
+        alias: "alice",
+        card: None,
+    };
+    let mut fresh = counter(1);
+    let sealed = seal_to(
+        &from,
+        &kh("carol"),
+        &key_of("carol"),
+        &held,
+        KIND_APPLICATION,
+        b"hello carol",
+        &mut fresh,
+    )
+    .expect("sealed to a key of full order");
+    for hex in LOW_ORDER {
+        let mut carol = key_of("carol");
+        carol.auth = low(hex);
+        assert_eq!(
+            seal_to(
+                &from,
+                &kh("carol"),
+                &carol,
+                &held,
+                KIND_APPLICATION,
+                b"hello carol",
+                &mut fresh,
+            )
+            .err(),
+            Some(PayloadError::KeyOfLowOrder),
+            "{hex}"
+        );
+    }
+    // carol opens what was sealed to her, and attributes it
+    let node_secret =
+        xwing::Secret::from_seed(sha256(b"rhtn-test-vectors:node-key-seed:bob:carol:3"));
+    let ss_n = node_secret.decapsulate(&Sealed::decode(&sealed).unwrap().ct_n);
+    let r = unrelayed(&relayed(7, &sealed, &ss_n)).unwrap();
+    let carol = secret_of("carol");
+    let (s, b) = open_relayed(&carol, &kh("carol"), &kh("bob"), &r).expect("opens");
+    assert!(tag_verifies(&carol, &kh("carol"), &key_of("alice"), &s, &b));
+    for hex in LOW_ORDER {
+        let mut claimed = key_of("alice");
+        claimed.auth = low(hex);
+        assert!(
+            !tag_verifies(&carol, &kh("carol"), &claimed, &s, &b),
+            "{hex}"
+        );
+    }
+}
+
 // acceptance: PAY-14
 /// **Protocol objects and application payload reach their handlers once
 /// opened**: a `KeyGrant` and an application message sealed to the same

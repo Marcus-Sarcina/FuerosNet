@@ -178,6 +178,10 @@ pub enum PayloadError {
     /// It opens and its tag does not verify for the sender it names, so it
     /// is discarded and shown as nothing (`wire-format.md` §7.8.1).
     TagFailed,
+    /// The recipient's authentication key gives the same exchange to
+    /// everyone (`wire-format.md` §7.8.1), so nothing sealed to it could
+    /// be told from anybody's: it is not sealed to.
+    KeyOfLowOrder,
     /// Opened before (`wire-format.md` §7.8.1): a replay opens once.
     Replayed,
     /// The bytes do not read as what they claim to be.
@@ -192,6 +196,10 @@ impl std::fmt::Display for PayloadError {
             PayloadError::NoSecret => write!(f, "this device holds no encryption secret"),
             PayloadError::Unopened => write!(f, "the seal does not open"),
             PayloadError::TagFailed => write!(f, "the tag does not verify for the sender named"),
+            PayloadError::KeyOfLowOrder => write!(
+                f,
+                "the recipient's key authenticates nothing, so nothing is sealed to it"
+            ),
             PayloadError::Replayed => write!(f, "a message already opened"),
             PayloadError::Malformed(s) => write!(f, "malformed: {s}"),
         }
@@ -252,7 +260,10 @@ pub fn seal_to(
         .map_err(|e| PayloadError::Malformed(e.into()))?;
     let key = seal::message_key(&ss_r, &ss_n, to, &node_key.node, node_key.n, &ct_r, &ct_n);
     let fields = SealedBody::tagged(from.keyhash, from.alias, from.card, kind, bytes);
-    let tag_key = from.secret.tag_key(&their.auth, from.keyhash, to);
+    let tag_key = from
+        .secret
+        .tag_key(&their.auth, from.keyhash, to)
+        .ok_or(PayloadError::KeyOfLowOrder)?;
     let tag = seal::tag(&tag_key, &ct_r, &ct_n, &fields);
     let body = SealedBody {
         sender: *from.keyhash,
@@ -309,7 +320,11 @@ pub fn tag_verifies(
     sealed: &Sealed,
     body: &SealedBody,
 ) -> bool {
-    let tag_key = secret.tag_key(&their.auth, &body.sender, me);
+    // a sender whose key gives the same exchange to everyone is one
+    // anybody could have sealed as: its tag fails
+    let Some(tag_key) = secret.tag_key(&their.auth, &body.sender, me) else {
+        return false;
+    };
     seal::tag_verifies(
         &tag_key,
         &sealed.ct_r,

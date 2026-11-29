@@ -6321,18 +6321,27 @@
    {
     "where": "light-client-requirements.md §3",
     "text": "a message that does not open or whose tag fails is discarded and shown as nothing"
+   },
+   {
+    "where": "wire-format.md §7.8.1",
+    "text": "A sender MUST NOT seal to a recipient whose key gives it"
+   },
+   {
+    "where": "wire-format.md §7.8.1",
+    "text": "a recipient MUST treat the tag of a sender whose key gives it as failing"
    }
   ],
-  "given": "Recipient B holds A's introduction. C seals a message to B whose body names A in field 1 and carries a tag under C's own key.",
-  "when": "The message is delivered to B; then one C seals naming itself, with its introduction in field 3; then a copy of that one with a byte of its body ciphertext flipped.",
-  "then": "The first is discarded: nothing is dispatched and nothing is shown. The second opens and is attributed to C. The third does not open and is discarded the same way.",
+  "given": "Recipient B holds A's introduction. C seals a message to B whose body names A in field 1 and carries a tag under C's own key. D's introduction carries a sealing-authentication key of low order, whose exchange with any key is all zero.",
+  "when": "The message is delivered to B; then one C seals naming itself, with its introduction in field 3; then a copy of that one with a byte of its body ciphertext flipped. Then A seals a message to D; and a message arrives at B naming D in field 1.",
+  "then": "The first is discarded: nothing is dispatched and nothing is shown. The second opens and is attributed to C. The third does not open and is discarded the same way. The seal to D is refused and nothing is produced. The message naming D does not verify and is discarded, whatever tag it carries.",
   "oracle": "behaviour",
   "interpretation": null,
   "families": [
    "PAY-001",
    "PAY-004",
    "UX-012",
-   "MAIL-009"
+   "MAIL-009",
+   "PAY-026"
   ]
  },
  {

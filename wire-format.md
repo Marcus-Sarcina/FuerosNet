@@ -3512,6 +3512,13 @@ field-3 key (§2.5) and the recipient's, info `rhtn/1:seal-auth` ‖ sender
 keyhash ‖ recipient keyhash. **Either party computes the same key**, so the
 tag convinces the recipient and proves nothing to anyone else.
 
+**An exchange that comes out all zero is refused** [author, 2026-11-28]. A
+field-3 key of low order gives that exchange whatever the other party's
+secret is, so the tag key between its holder and anyone is one a third party
+computes, and a tag under it says nothing of who sealed. A sender MUST NOT
+seal to a recipient whose key gives it, and a recipient MUST treat the tag of
+a sender whose key gives it as failing.
+
 **Opening.** The recipient decapsulates `ctR` under its own key and takes
 `ssN` from its node (§7.10), derives the message key and opens the body. **It
 then attributes it**: the sender's field-3 key comes from the introduction it
