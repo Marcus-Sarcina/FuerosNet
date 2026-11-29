@@ -178,11 +178,9 @@ adversary and a classical one, which the design rests the split of
 confidentiality from authentication on (design §14.2.4.2). Also unmodelled:
 archive mechanics (the chain,
 merge and prune), sibling replication consistency, competing-successor forks,
-the memo's ancillary rules, and decay; and, of topology, what a node keeps
-of a relationship and can still hand on (`infra-client-requirements.md`
-§4.3's record in force), a disavowal, and a removal without a transaction
-(`wire-format.md` §10.2.4), `tla/PartitionMerge` having adoptions and
-departures that every holder can replay. Social and economic claims are out of
+the memo's ancillary rules, and decay; and, of topology, a disavowal and a
+removal without a transaction (`wire-format.md` §10.2.4), `tla/PartitionMerge`
+having adoptions and departures alone. Social and economic claims are out of
 scope by design, not by omission.
 
 ## What each model checks, and against what
@@ -271,10 +269,27 @@ constants and lists the invariants and temporal properties.
   holds under that patron, and `SelfTruth` is violated: a member re-adopted
   after a departure reads its own store as holding no patron. The quiescence
   half of the convergence antecedent is now stated rather than supplied by the
-  event budget in silence. **What a node hands on is everything it stored**,
-  which is the rule of `wire-format.md` §10.1.3 as written before
-  `infra-client-requirements.md` §4.3's *"the record in force and nothing
-  behind it"* [author, 2026-11-25]; that rule is not modelled here.
+  event budget in silence. **What a node hands on is what it keeps**:
+  its own acts and, of anybody else's relationship, *"the record in force
+  and nothing behind it"* (`infra-client-requirements.md` §4.3 [author,
+  2026-11-25]), where until 2026-11-29 every node could replay everything it
+  had ever taken. On a mesh, where every node holds a session with every
+  subject, the results above are unchanged. **On a chain they are not, and
+  that is accepted.** `PartitionMerge_Chain.cfg` puts one node between two
+  others (b – a – c) and `Convergence` is violated in 10 steps with no
+  partition: c is adopted under a and b hears it; c departs; c is adopted
+  again, and a hears of the departure only when it is already behind the
+  record in force; c departs again. b is handed the second adoption and the
+  second departure and holds the first adoption standing for good, nobody it
+  talks to still having the departure that ended it.
+  `PartitionMerge_ChainKeepsAll.cfg` is the control, the same chain with
+  every record kept, and it converges, so the keeping rule is the cause and
+  not the chain. Asked whether a node should keep every ending or only the
+  latest: *"Only the latest"* [author, 2026-11-29]. What the stale adoption
+  costs is that node's own view of who is in its horizon; addressing is
+  untouched, a walk to the address going through the patron, whose own
+  record is right. The gate holds the chain instance to violating, as it
+  holds a mutation, so the model cannot stop showing what was accepted.
 
 - **`CurrencyEscalation`** — the patron→sibling→grandpatron ladder (design
   §12.6.5.1) under outage. The table's **fourth** rung (re-adopt at a new

@@ -2415,7 +2415,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/attach.spthy
 
-  processing time: 16.82s
+  processing time: 14.71s
   
   attach_completes_honestly (exists-trace): verified (15 steps)
   attach_is_executable (exists-trace): verified (13 steps)

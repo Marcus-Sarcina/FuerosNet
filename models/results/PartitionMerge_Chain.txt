@@ -1,0 +1,155 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 22 and seed -5029338612105385310 with 4 workers on 32 cores with 21461MB heap and 64MB offheap memory [pid: 1015177] (Linux 7.0.0-38-generic amd64, Eclipse Adoptium 21.0.12.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/aspiringsavage/Documents/FuerosNet/models/tla/PartitionMerge.tla
+Parsing file /tmp/Naturals.tla
+Parsing file /tmp/FiniteSets.tla
+Parsing file /tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module PartitionMerge
+Starting... (2026-11-29 12:32:01)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-29 12:32:02.
+Checking temporal properties for the current state space with 6693 total distinct states at (2026-11-29 12:32:05)
+Finished checking temporal properties in 00s at 2026-11-29 12:32:05
+Progress(9) at 2026-11-29 12:32:05: 64,077 states generated (64,077 s/min), 16,228 distinct states found (16,228 ds/min), 9,534 states left on queue.
+Progress(14) at 2026-11-29 12:32:16: 474,025 states generated, 63,720 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 63720 total distinct states at (2026-11-29 12:32:16)
+Error: Temporal properties were violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ store = (a :> {} @@ b :> {} @@ c :> {})
+/\ bindings = (a :> {} @@ b :> {} @@ c :> {})
+/\ events = 0
+/\ severed = {}
+
+State 2: <Adopt line 253, col 3 to line 263, col 28 of module PartitionMerge>
+/\ store = ( a :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
+  b :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
+  c :> {} )
+/\ bindings = (a :> {} @@ b :> {[pat |-> a, ser |-> 1]} @@ c :> {})
+/\ events = 1
+/\ severed = {}
+
+State 3: <Gossip line 304, col 3 to line 308, col 44 of module PartitionMerge>
+/\ store = ( a :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
+  b :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
+  c :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} )
+/\ bindings = (a :> {} @@ b :> {[pat |-> a, ser |-> 1]} @@ c :> {})
+/\ events = 1
+/\ severed = {}
+
+State 4: <Depart line 279, col 3 to line 286, col 22 of module PartitionMerge>
+/\ store = ( a :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
+  b :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1] } @@
+  c :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} )
+/\ bindings = (a :> {} @@ b :> {} @@ c :> {})
+/\ events = 2
+/\ severed = {}
+
+State 5: <Adopt line 253, col 3 to line 263, col 28 of module PartitionMerge>
+/\ store = ( a :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3] } @@
+  b :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1] } @@
+  c :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} )
+/\ bindings = (a :> {} @@ b :> {[pat |-> a, ser |-> 3]} @@ c :> {})
+/\ events = 3
+/\ severed = {}
+
+State 6: <Depart line 279, col 3 to line 286, col 22 of module PartitionMerge>
+/\ store = ( a :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3] } @@
+  b :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } @@
+  c :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} )
+/\ bindings = (a :> {} @@ b :> {} @@ c :> {})
+/\ events = 4
+/\ severed = {}
+
+State 7: <Gossip line 304, col 3 to line 308, col 44 of module PartitionMerge>
+/\ store = ( a :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1] } @@
+  b :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } @@
+  c :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} )
+/\ bindings = (a :> {} @@ b :> {} @@ c :> {})
+/\ events = 4
+/\ severed = {}
+
+State 8: <Gossip line 304, col 3 to line 308, col 44 of module PartitionMerge>
+/\ store = ( a :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1] } @@
+  b :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } @@
+  c :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3] } )
+/\ bindings = (a :> {} @@ b :> {} @@ c :> {})
+/\ events = 4
+/\ severed = {}
+
+State 9: <Gossip line 304, col 3 to line 308, col 44 of module PartitionMerge>
+/\ store = ( a :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } @@
+  b :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } @@
+  c :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3] } )
+/\ bindings = (a :> {} @@ b :> {} @@ c :> {})
+/\ events = 4
+/\ severed = {}
+
+State 10: <Gossip line 304, col 3 to line 308, col 44 of module PartitionMerge>
+/\ store = ( a :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } @@
+  b :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } @@
+  c :>
+      { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
+        [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3],
+        [kind |-> "depart", subj |-> b, pat |-> a, ser |-> 3] } )
+/\ bindings = (a :> {} @@ b :> {} @@ c :> {})
+/\ events = 4
+/\ severed = {}
+
+State 11: Stuttering
+Finished checking temporal properties in 00s at 2026-11-29 12:32:16
+474025 states generated, 63720 distinct states found, 0 states left on queue.
+Finished in 15s at (2026-11-29 12:32:16)

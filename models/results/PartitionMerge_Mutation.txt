@@ -1,5 +1,5 @@
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 47 and seed -4573110104536946870 with 4 workers on 32 cores with 21461MB heap and 64MB offheap memory [pid: 746496] (Linux 7.0.0-38-generic amd64, Eclipse Adoptium 21.0.12.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 119 and seed 6573181831761424892 with 4 workers on 32 cores with 21461MB heap and 64MB offheap memory [pid: 1015130] (Linux 7.0.0-38-generic amd64, Eclipse Adoptium 21.0.12.1 x86_64, MSBDiskFPSet, DiskStateQueue).
 Parsing file /home/aspiringsavage/Documents/FuerosNet/models/tla/PartitionMerge.tla
 Parsing file /tmp/Naturals.tla
 Parsing file /tmp/FiniteSets.tla
@@ -8,9 +8,9 @@ Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module PartitionMerge
-Starting... (2026-11-29 10:53:19)
+Starting... (2026-11-29 12:32:00)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-29 10:53:19.
+Finished computing initial states: 1 distinct state generated at 2026-11-29 12:32:00.
 Error: Invariant SelfTruth is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -19,7 +19,7 @@ State 1: <Initial predicate>
 /\ events = 0
 /\ severed = {}
 
-State 2: <Adopt line 202, col 3 to line 212, col 28 of module PartitionMerge>
+State 2: <Adopt line 253, col 3 to line 263, col 28 of module PartitionMerge>
 /\ store = ( a :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
   b :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
   c :> {} )
@@ -27,7 +27,7 @@ State 2: <Adopt line 202, col 3 to line 212, col 28 of module PartitionMerge>
 /\ events = 1
 /\ severed = {}
 
-State 3: <Depart line 228, col 3 to line 235, col 22 of module PartitionMerge>
+State 3: <Depart line 279, col 3 to line 286, col 22 of module PartitionMerge>
 /\ store = ( a :> {[kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1]} @@
   b :>
       { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
@@ -37,7 +37,7 @@ State 3: <Depart line 228, col 3 to line 235, col 22 of module PartitionMerge>
 /\ events = 2
 /\ severed = {}
 
-State 4: <Adopt line 202, col 3 to line 212, col 28 of module PartitionMerge>
+State 4: <Adopt line 253, col 3 to line 263, col 28 of module PartitionMerge>
 /\ store = ( a :>
       { [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 1],
         [kind |-> "adopt", subj |-> b, pat |-> a, ser |-> 3] } @@
@@ -50,7 +50,7 @@ State 4: <Adopt line 202, col 3 to line 212, col 28 of module PartitionMerge>
 /\ events = 3
 /\ severed = {}
 
-360 states generated, 211 distinct states found, 183 states left on queue.
+390 states generated, 236 distinct states found, 204 states left on queue.
 The depth of the complete state graph search is 5.
 The average outdegree of the complete state graph is 8 (minimum is 0, the maximum 11 and the 95th percentile is 11).
-Finished in 00s at (2026-11-29 10:53:19)
+Finished in 00s at (2026-11-29 12:32:00)

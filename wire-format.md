@@ -2904,8 +2904,9 @@ address that stopped working, **with no explanation offered**.
 cannot issue rather than inventing one, silence says the responder was not reached,
 and a caller receiving neither **concludes nothing** — silence is not attestation,
 which is design §9.0.2's requirement that the two be distinguishable. No operation
-waits on the answer (design §12.6.5): the staple decides which key a caller
-addresses, never what it may do.
+waits on the answer (design §12.6.5): the staple says whether the key a caller
+holds is confirmed current, never which key to address [author, 2026-11-29]
+and never what the caller may do.
 **What a caller can learn is a fork**: two patrons attesting competing claims is
 visible-but-unresolved, and that is the point (design §9.0.2).
 
@@ -4492,9 +4493,10 @@ Attach = {
   2: ? CurrencyAttestation,
                        ; an attestation that fails validation — bad signature,
                        ; wrong subject, expired — is treated as ABSENT, not as
-                       ; an authentication failure. Currency decides
-                       ; which key a caller addresses (§7.1), never
-                       ; connectivity; the transport authenticated the client
+                       ; an authentication failure. Currency says whether
+                       ; the key a caller holds is confirmed current
+                       ; (§7.1) and nothing of connectivity; the
+                       ; transport authenticated the client
                        ; already, and refusing the session would strand a
                        ; client whose patron is the party that can refresh it
   3: Capabilities,     ; §8.1

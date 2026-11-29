@@ -88,8 +88,12 @@ done
 #   PartitionMerge_FourEvents -- a member adopted, departed, adopted again
 #                               under the same patron and departed again,
 #                               which three events cannot hold.
+#   PartitionMerge_ChainKeepsAll -- the control for PartitionMerge_Chain
+#                               below: a node between two others, every
+#                               record kept.
 for pair in "CycleDetection:CycleDetection_FourNodes" \
-            "PartitionMerge:PartitionMerge_FourEvents"; do
+            "PartitionMerge:PartitionMerge_FourEvents" \
+            "PartitionMerge:PartitionMerge_ChainKeepsAll"; do
   m="${pair%%:*}"; cfg="${pair##*:}"
   out="$RESULTS/$cfg.txt"
   stamp "$out" "$HERE/tla/$m.tla" "$HERE/tla/$cfg.cfg"
@@ -145,6 +149,19 @@ echo "=== 2b. Mutations: each must FAIL ==="
 #                                           names which binding ends", so a
 #                                           departure ends a re-adoption
 #                                           made after it.
+#
+# AND ONE THAT IS NO MUTATION, run here because it too must violate:
+#   PartitionMerge_Chain                 -- the keeping rule AS WRITTEN
+#                                           (infra-client 4.3, the record in
+#                                           force and nothing behind it) with
+#                                           a node between two others.  A
+#                                           node that missed a departure is
+#                                           never told of it once the member
+#                                           is adopted again under the same
+#                                           patron.  Accepted [author,
+#                                           2026-11-29, "Only the latest"];
+#                                           a clean run would mean the model
+#                                           no longer shows what was accepted.
 # Each entry is module:configuration:what TLC must report -- an invariant
 # name, an action property name, or "Temporal" for a temporal property.
 for mut in "SupersessionDiscipline:SupersessionDiscipline_Mutation:NeverIssuedForASupersededKey" \
@@ -152,7 +169,8 @@ for mut in "SupersessionDiscipline:SupersessionDiscipline_Mutation:NeverIssuedFo
            "IssuerAuthorisation:IssuerAuthorisation_Mutation:NeverAcceptedOnALapsedAuthorisation" \
            "CurrencyEscalation:CurrencyEscalation_Mutation:FreshOnly" \
            "CycleDetection:CycleDetection_Mutation:Temporal" \
-           "PartitionMerge:PartitionMerge_Mutation:SelfTruth"; do
+           "PartitionMerge:PartitionMerge_Mutation:SelfTruth" \
+           "PartitionMerge:PartitionMerge_Chain:Temporal"; do
   IFS=: read -r mm cfg inv <<< "$mut"
   mout="$RESULTS/$cfg.txt"
   stamp "$mout" "$HERE/tla/$mm.tla" "$HERE/tla/$cfg.cfg"

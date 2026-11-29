@@ -4,8 +4,8 @@
 //!
 //! Two halves of one rule, in different hands.  Issuing: issue only for the
 //! key you currently record, fresh and never extended.  Relying: nothing
-//! waits on a staple, which says only which key to address, and never fail
-//! open on knowledge you hold.
+//! waits on a staple, which says only whether the key held is confirmed
+//! current, and never fail open on knowledge you hold.
 
 use crate::view::NodeView;
 use crate::{Adjacency, Keyhash};
@@ -193,9 +193,9 @@ pub enum Gate {
     Refuse(&'static str),
 }
 
-/// Nothing waits on a staple (design §12.6.5): stapling supports routing —
-/// which key to address — and no trust transaction or user operation is
-/// gated on it, current, expired or absent.  The one refusal is knowledge:
+/// Nothing waits on a staple (design §12.6.5): stapling supports routing,
+/// whether the key held is confirmed current, and no trust transaction or
+/// user operation is gated on it, current, expired or absent.  The one refusal is knowledge:
 /// a party holding authenticated supersession evidence serves nothing under
 /// the superseded key.  Fail-open is for ignorance, never for knowledge.
 pub fn gate(superseded: bool) -> Gate {
@@ -535,7 +535,8 @@ impl NodeView {
         state
     }
 
-    /// Learn which key is current for `subject` before addressing it
+    /// Learn whether the key held for `subject` is confirmed current before
+    /// addressing it
     /// (design §12.6.5): the held staple where it is current; otherwise the
     /// fallback query, sent to the introducer first where one is known, so
     /// the patron learns nothing it did not know.  Nothing waits on the

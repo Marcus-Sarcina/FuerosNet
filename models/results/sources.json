@@ -29,16 +29,24 @@
       "tla/IssuerAuthorisation_Mutation.cfg": "1397333cd3189a229a91cc63c39d145c99c7f4ce4a8027d668ab34bc921b44d2"
     },
     "PartitionMerge.txt": {
-      "tla/PartitionMerge.cfg": "64227e1091341a606d0c45f321366e10d3d65b4fefdad3aad3b69e0bdfe158ee",
-      "tla/PartitionMerge.tla": "8106d88ed2c0a068227d0ac3d5472065003c0a06f06420c3d4e94470173fe3b9"
+      "tla/PartitionMerge.cfg": "afa971c1bb7e610ed577399fdf4ac724cee0b768db2b89847f63affff067fcfe",
+      "tla/PartitionMerge.tla": "a8d398865630d83e4b2f49fbd69f80de13f1a2de44154a88ba42c73166ddc25d"
+    },
+    "PartitionMerge_Chain.txt": {
+      "tla/PartitionMerge.tla": "a8d398865630d83e4b2f49fbd69f80de13f1a2de44154a88ba42c73166ddc25d",
+      "tla/PartitionMerge_Chain.cfg": "76b4f8231f9e0814102b4b91812df58c49ac8ee85de1eb3b331b69c1874e071c"
+    },
+    "PartitionMerge_ChainKeepsAll.txt": {
+      "tla/PartitionMerge.tla": "a8d398865630d83e4b2f49fbd69f80de13f1a2de44154a88ba42c73166ddc25d",
+      "tla/PartitionMerge_ChainKeepsAll.cfg": "f31116b802179d0734e3ce122c91fcc713ac21d9b694fc8f41223a7fd29a1d00"
     },
     "PartitionMerge_FourEvents.txt": {
-      "tla/PartitionMerge.tla": "8106d88ed2c0a068227d0ac3d5472065003c0a06f06420c3d4e94470173fe3b9",
-      "tla/PartitionMerge_FourEvents.cfg": "1b3303e1fc52b8b2d2d07ad58caccc1460554bf68c8517aa5115a3d54b5451f8"
+      "tla/PartitionMerge.tla": "a8d398865630d83e4b2f49fbd69f80de13f1a2de44154a88ba42c73166ddc25d",
+      "tla/PartitionMerge_FourEvents.cfg": "9f5e24a4f24a83396a73360e03550554becd30effe2163281620849d0b90392f"
     },
     "PartitionMerge_Mutation.txt": {
-      "tla/PartitionMerge.tla": "8106d88ed2c0a068227d0ac3d5472065003c0a06f06420c3d4e94470173fe3b9",
-      "tla/PartitionMerge_Mutation.cfg": "04b940cb15cfed38d8b2ea31d22797ed2adf52072e876b015580aa8f52390e36"
+      "tla/PartitionMerge.tla": "a8d398865630d83e4b2f49fbd69f80de13f1a2de44154a88ba42c73166ddc25d",
+      "tla/PartitionMerge_Mutation.cfg": "78fd0cd426e0f21c024dfe44bc663ece4c342f18551c187e21b27e7636f9ad1a"
     },
     "SupersessionDiscipline.txt": {
       "tla/SupersessionDiscipline.cfg": "304c3f6bd6b63ae23c227f52451e65ee7122cf201fca0916aa51de03bb0676e0",

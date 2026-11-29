@@ -51,8 +51,21 @@ CONSTANTS
               \* member holds under that patron, under which a departure
               \* heard after a re-adoption ends the re-adoption too.
 
+CONSTANTS
+  Linked,     \* the unordered pairs that ever hold a session.  Every pair in
+              \* the default instances; a chain in the one that puts a node
+              \* between two others (see the .cfg files).
+  Keeps       \* what a node still has to hand on:
+              \*   "in force" -- its own acts, and of anybody else's
+              \*                relationship the record in force and nothing
+              \*                behind it (infra-client 4.3 [author,
+              \*                2026-11-25]).  The design.
+              \*   "all"      -- everything it ever took.  The control: what
+              \*                the model assumed until 2026-11-29.
+
 ASSUME None \notin Nodes
 ASSUME DepartureNamesSeries \in BOOLEAN
+ASSUME Keeps \in {"in force", "all"}
 
 (***************************************************************************)
 (* TRANSACTIONS.                                                           *)
@@ -70,10 +83,12 @@ ASSUME DepartureNamesSeries \in BOOLEAN
 (*          binding ends, so a departure carrying an old series leaves a   *)
 (*          later re-adoption under the same patron untouched".  So an     *)
 (*          adoption mints a series and a departure names the series it    *)
-(*          ends, and NOTHING HERE COMPARES TWO OF THEM: wire Section 2.3, *)
+(*          ends, and NO VIEW COMPARES TWO OF THEM: wire Section 2.3,      *)
 (*          "two records in different series cannot be ranked".  The value *)
-(*          is the count of events at the adoption, which makes it unique  *)
-(*          and is used for nothing else.                                  *)
+(*          is the count of events at the adoption, which makes it unique. *)
+(*          It is read once more, as a clock and not as a series: which of *)
+(*          two adoptions of one slot a node KEEPS is the patron's clock's *)
+(*          to say (see `InForce` below).                                  *)
 (*                                                                         *)
 (*          Until 2026-11-29 this field was an ordinal and a node's view   *)
 (*          of a relationship was its highest-numbered record.  That       *)
@@ -146,15 +161,51 @@ ViewPatrons(u, c) == {p \in Nodes : Standing(u, c, p) # {}}
 \* The patrons c itself acknowledges.
 OwnPatrons(c) == {b.pat : b \in bindings[c]}
 
-\* Communication is possible between u and v when their link is not
-\* severed.  In the real system adjacency is the sessions a node holds
-\* anyway (wire Section 10.1); at this model's scale (three nodes, see the
-\* .cfg) every pair that isn't partitioned can exchange frames, and the
-\* two-edge horizon contains everyone -- so the h_store storage test is always
-\* satisfied and is deliberately NOT modelled.  (Horizon SCOPING is
-\* exercised quantitatively by the flow simulator's E4; this model is
-\* about ordering, loss and partition.)
-CanTalk(u, v) == u # v /\ {u,v} \notin severed
+\* Communication is possible between u and v when they hold a session and
+\* their link is not severed.  In the real system adjacency is the sessions
+\* a node holds anyway (wire Section 10.1); `Linked` says which pairs those
+\* are.  At this model's scale (three nodes, see the .cfg) the two-edge
+\* horizon contains everyone on a chain as on a mesh -- so the h_store
+\* storage test is always satisfied and is deliberately NOT modelled.
+\* (Horizon SCOPING is exercised quantitatively by the flow simulator's E4;
+\* this model is about ordering, loss and partition.)
+CanTalk(u, v) == u # v /\ {u,v} \in Linked /\ {u,v} \notin severed
+
+(***************************************************************************)
+(* WHAT A NODE CAN STILL HAND ON.  `store[u]` is everything u has taken,   *)
+(* and u's view is read from it: the table is the reference, and the       *)
+(* identifiers folded are kept beside it (design 15.1.1), so a record u    *)
+(* has seen is never taken twice.  What u can REPLAY is less.  infra-      *)
+(* client 4.3 [author, 2026-11-25]: "Keep, for each relationship in your   *)
+(* horizon, the record in force and nothing behind it ... the adoption     *)
+(* that placed a member under a patron, the most recent alone; and once a  *)
+(* departure or a disavowal has ended it, that record in the adoption's    *)
+(* place."  A party to an act keeps it in its own archive, so u's own acts *)
+(* are always to hand.                                                     *)
+(*                                                                         *)
+(* "The most recent" is by the patron's clock, which design 6.2.2 says     *)
+(* orders the records of one slot ("written by the patron from one         *)
+(* clock"); `ser`, the event count at the adoption, stands for that        *)
+(* reading here and is compared for nothing else.                          *)
+(***************************************************************************)
+
+Own(u) == {t \in store[u] : t.subj = u \/ (t.kind = "adopt" /\ t.pat = u)}
+
+Adoptions(u, c, p) ==
+  {t \in store[u] : t.kind = "adopt" /\ t.subj = c /\ t.pat = p}
+
+InForce(u, c, p) ==
+  IF Adoptions(u, c, p) = {} THEN {}
+  ELSE LET newest == CHOOSE t \in Adoptions(u, c, p) :
+                       \A o \in Adoptions(u, c, p) : o.ser <= t.ser
+           ending == {d \in store[u] :
+                        /\ d.kind = "depart" /\ d.subj = c /\ d.pat = p
+                        /\ d.ser = newest.ser}
+       IN IF ending = {} THEN {newest} ELSE ending
+
+Kept(u) ==
+  IF Keeps = "all" THEN store[u]
+  ELSE Own(u) \cup UNION {InForce(u, c, p) : c \in Nodes, p \in Nodes}
 
 (***************************************************************************)
 (* INITIAL STATE: no relationships, empty stores, full connectivity.       *)
@@ -243,11 +294,15 @@ Depart(c, p) ==
 (* the same frames") is also this action: replaying a frame later is       *)
 (* indistinguishable from delivering it late, which is why the design      *)
 (* needs no distinct repair mechanism and this model none either.          *)
+(*                                                                         *)
+(* What crosses is a record the sender KEEPS (`Kept`, above), which is the *)
+(* whole of the difference between the two keeping rules: a frame lost     *)
+(* once is replayed only for as long as its sender still has it.           *)
 (***************************************************************************)
 
 Gossip(u, v) ==
   /\ CanTalk(u, v)
-  /\ \E t \in store[u] :
+  /\ \E t \in Kept(u) :
        /\ t \notin store[v]
        /\ store' = [store EXCEPT ![v] = @ \cup {t}]
   /\ UNCHANGED <<bindings, events, severed>>

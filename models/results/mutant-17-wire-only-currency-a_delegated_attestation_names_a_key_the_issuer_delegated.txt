@@ -570,7 +570,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-17-wire-only-currency-a_delegated_attestation_names_a_key_the_issuer_delegated.spthy
 
-  processing time: 8.89s
+  processing time: 8.14s
   
   currency_is_usable (exists-trace): analysis incomplete (1 steps)
   currency_is_usable_honestly (exists-trace): analysis incomplete (1 steps)

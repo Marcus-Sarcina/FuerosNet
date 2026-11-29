@@ -5238,7 +5238,8 @@ patron's reachability keeps the stolen key working indefinitely.
 
 **That argument motivates no gate here, and none exists** [author,
 2026-09-10]. Stapling supports routing operations only: a staple tells a party
-which key to address for an identity, and no trust transaction or user
+whether the key it holds for an identity is confirmed current, never which
+key to address [author, 2026-11-29], and no trust transaction or user
 operation waits on it (below). What answers the thief is supersession inside
 the horizon — a rotation adoption replaces the binding in every member's
 records (§9.0.2), and a party holding that knowledge serves nothing under the
@@ -5351,8 +5352,9 @@ tempting and unsourced.
 **Nothing waits on a staple** [author, 2026-09-10]. The web PKI's soft-fail was
 chosen for availability because a browser cannot distinguish a bank from a
 blog; this design needs no such distinction, because a staple is not a
-permission. Stapling supports routing operations only, which key to address
-for an identity, and no trust transaction or user operation is gated on it.
+permission. Stapling supports routing operations only, whether the key held
+for an identity is confirmed current, and no trust transaction or user
+operation is gated on it.
 Adoption, peering and the presence ceremony are each declared beyond any
 patron's reach (§18.5, §6.3, §6.4), and a staple is the patron's signature, so
 a staple that gated them would hand the patron the veto those sections deny;
@@ -9087,7 +9089,7 @@ A23 is superseded in place by A34.
 | **A30** | **A remote evaluator cannot distinguish a synthesised subnet from a real one** | The same property, and §1.2.2's claim that the discount falls hardest on the classes least able to defeat it | Follows from A29 plus the absence of cold lookup. Untested against an evaluator applying statistical structure analysis rather than key-checking | A blinded evaluator study or statistical distinguishability analysis comparing synthetic and real subnets under the evaluator's allowed observations. |
 | **A31** | **To an attacker accountable to no evidentiary standard, cryptographic attestation adds nothing** | §1.2.2's three-class taxonomy, and the conclusion that on-device encryption is the whole defence against that class | A claim about how such parties actually decide, asserted rather than observed. If signed evidence does shift their behaviour, the archive's non-repudiability costs more than recorded | Evidence about how the stated class of decision-makers treats signed versus unsigned evidence in actual decisions or policy. |
 | **A32** | **A compromised resource leaks its own data, not the owner's archive** | The credential gateway instead of a scoped archive-read API (§11, `resource-requirements.md` §1) | Also §20.1. A confinement conclusion over every interface and side channel; if false, the read-surface question §11 claims to dissolve returns [author, 2026-09-02] | A complete interface/side-channel confinement analysis and adversarial test showing resource compromise cannot reach owner archive/state beyond resource data. |
-| **A33** | **A relying party's clock is good enough to decide whether a staple has expired** | Which key a relying party addresses as current under §12.6.5, and with it the claim that short credential lifetimes do revocation's work beyond the horizon. Local timing is unconstrained and other mechanisms use it too — a witness declines a ceremony dated far from its own clock (`light-client-requirements.md` §1.2), so what singles this one out is not that it consults a clock but that a **security** decision turns on the answer | An adversary who can skew a victim's clock backwards extends a stolen credential's life at will, and expiry stops doing revocation's work for that victim. The error is asymmetric: skew forward costs only availability, so the dangerous direction is the one an attacker prefers, and a party has no second source to check its clock against | A clock threat model and target-device measurements establishing acceptable skew/tamper resistance for expiry decisions, including backward-skew attacks. |
+| **A33** | **A relying party's clock is good enough to decide whether a staple has expired** | Whether a relying party takes the key it holds as confirmed current under §12.6.5, and with it the claim that short credential lifetimes do revocation's work beyond the horizon. Local timing is unconstrained and other mechanisms use it too — a witness declines a ceremony dated far from its own clock (`light-client-requirements.md` §1.2), so what singles this one out is not that it consults a clock but that a **security** decision turns on the answer | An adversary who can skew a victim's clock backwards extends a stolen credential's life at will, and expiry stops doing revocation's work for that victim. The error is asymmetric: skew forward costs only availability, so the dangerous direction is the one an attacker prefers, and a party has no second source to check its clock against | A clock threat model and target-device measurements establishing acceptable skew/tamper resistance for expiry decisions, including backward-skew attacks. |
 
 **§20.1 and §20.2 are orthogonal registers.**
 §20.1 records what is **unsourced**; §20.2 records what is **load-bearing**. A

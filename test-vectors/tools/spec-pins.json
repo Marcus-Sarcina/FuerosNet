@@ -1,7 +1,7 @@
 {
  "specs": {
-  "wire-format.md": "1918c105929e543510bbaf6422141c35e47396ae0f26e816e97916b3f73e9efc",
-  "network-design.md": "cea528526e545b06558266dffb02c487a8d99627c0bbff94e7ebbf9a7cae453d",
+  "wire-format.md": "8c567414b6fb425e7c45943c87f5b255dac7c64f19e6de535f5fbcf6beffe2d7",
+  "network-design.md": "c1471478f471ec8add9baf04fdfc41f660bf9e968e9f5f1bd746cd1a6b0cab8b",
   "light-client-requirements.md": "9c2c67059d1d1c540c4df1791f283842b9aa485b3283f8b04c29e35009969f52"
  },
  "generator": "304231b3cb408a626ded7d51f45b3502015cccdb46a7236c3d00682a5b48b42b",
@@ -11,15 +11,15 @@
   "cryptography": "41.0.7"
  },
  "outputs": {
-  "keys.md": "7ab2b1022c6559582a043a20aad845a9238f5e081909d655db2469b0be94a5fb",
-  "primitives.md": "193299aeb3a101a0d1cebec7a913d8d04ad5485112a9e38069e577092c5de291",
-  "transactions.md": "b0ebd1c7385057c7393e1d8613d732512bb2f9ec94f814fc592dda91a79893c2",
-  "records.md": "542900ccf90e0bcd094b11f5e12107b34a8573a106219a05aa7d9134362f3dbc",
-  "verifier-selection.md": "73b48b5f49fd6be25bdebf28991dda6e94b4b8177451141e25986d990fbfd1ea",
-  "messages.md": "fcdb1d2208ba8dc11d660f265bae09b1d8c4396b1bf9f575bcb73c4a7f07196b",
-  "local-interfaces.md": "e1dae8a8c1ee1b919e8b49340149d75cc94c1d34b937bfd77d296e7f271f0b29",
-  "corpus.json": "65722aaf85fd1dbde9d0c1106af213210517c742021e5d1478076c417f3bd854",
-  "README.md": "ab1a19150d3a2fb621f46172649badcd7fce2e6da2d7d56ebda89bbeaf8b0dcc",
-  "negative-vectors.md": "7552a3f826d1a9fc959f7889f7bb1b2fd63780e909f91afa427d39533a67dccf"
+  "keys.md": "635d5d121aeab26f1f0391b519476d8dbf1e6888c421404ae72cd0fa438388cf",
+  "primitives.md": "bdc538753790ec87fac6564a5ee3a6691f457dcb50eed7527fcbea0e7824bc10",
+  "transactions.md": "3ba6a1033e63a5dbd42dbdde4ccf4e3cd9970fa3d54c7232bb201ae1a42a9bc1",
+  "records.md": "d8cbe1ba62b01257df40b04d00e6bd3a6fde8fa0b567a2dc0090ec87eb328366",
+  "verifier-selection.md": "678af8caadd2be63cbae00776f9996b93097a15fac5df33fd0e82f092d6f43b9",
+  "messages.md": "a80a622ade415627dc88da149abac3f765d5da4d0e8a014145ef52fa66fd14fb",
+  "local-interfaces.md": "ca85e38fd031d8ad94ead17ad80eed5fc97309c7d93876a1729a531a502d0c2b",
+  "corpus.json": "976e826191eb0eb8e10aee12f43ea967503d153d8258ec2c5e2c385a5e19b23c",
+  "README.md": "ba4fbf1fed43d0d83407dd0241918f6bd0dc583013c069c98deeb83181d922cf",
+  "negative-vectors.md": "052d72b03085cb91e0a2bf789dad5f7b1cd618b044a0a3e06c3ba88d5d7ba406"
  }
 }
