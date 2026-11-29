@@ -118,6 +118,10 @@ pub struct Participant {
     /// (`crate::diag::install`): entered on the calling thread at every
     /// call, so a shell thread driving several kernels is read apart.
     sink: usize,
+    /// **One thread record appended at a time**: a record's id is its
+    /// file's length as it goes in, and two shell threads appending to one
+    /// thread would each read the same length.
+    appending: std::sync::Mutex<()>,
     /// **One save at a time.** The state is saved after every call that
     /// can change it and after every event that arrived, and those run
     /// on two of the shell's threads at once — a conversation step on one,
@@ -268,6 +272,19 @@ impl crate::device::Storage for SealedStore {
     fn write(&self, name: String, bytes: Vec<u8>) -> bool {
         let sealed = rhtn_client::sealed::seal(&self.key, &name, &bytes);
         self.under.write(name, sealed)
+    }
+    // **What is appended is sealed before it arrives**, a record at a time
+    // under the application's key and a label naming where it lies
+    // (`crate::threads`), so it goes down and comes up as it is: sealing a
+    // file whole here would mean opening it whole to read one record.
+    fn append(&self, name: String, bytes: Vec<u8>) -> bool {
+        self.under.append(name, bytes)
+    }
+    fn size(&self, name: String) -> u64 {
+        self.under.size(name)
+    }
+    fn read_at(&self, name: String, at: u64, len: u32) -> Option<Vec<u8>> {
+        self.under.read_at(name, at, len)
     }
 }
 
@@ -1293,6 +1310,27 @@ impl Participant {
         crate::diag::enter(self.sink);
         crate::diag::call_plain(method, f)
     }
+
+    /// **This identity's thread store, for one call**: its own storage, the
+    /// application's sealing as [`Participant::seal`] does it, and its
+    /// keyhash at the head of every label.
+    fn threads<T>(&self, f: impl FnOnce(&crate::threads::Threads<'_>) -> T) -> T {
+        let seal = |label: &str, bytes: &[u8]| match &self.app_key {
+            Some(k) => rhtn_client::sealed::seal(k, label, bytes),
+            None => bytes.to_vec(),
+        };
+        let unseal = |label: &str, bytes: &[u8]| match &self.app_key {
+            Some(k) => rhtn_client::sealed::open(k, label, bytes),
+            None if rhtn_client::sealed::is_sealed(bytes) => None,
+            None => Some(bytes.to_vec()),
+        };
+        f(&crate::threads::Threads {
+            files: self.storage.as_ref(),
+            seal: &seal,
+            unseal: &unseal,
+            by: hex(&self.handle.me()),
+        })
+    }
 }
 
 #[uniffi::export]
@@ -1390,6 +1428,7 @@ impl Participant {
                 app_key,
                 sink,
                 saving: Arc::new(std::sync::Mutex::new(())),
+                appending: std::sync::Mutex::new(()),
                 written: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
                 pending_changed: std::sync::Mutex::new(Vec::new()),
                 seeds: Some([ed, pq]),
@@ -1745,6 +1784,63 @@ impl Participant {
         })
     }
 
+    /// **The threads this identity's index names**
+    /// (`crate::threads`; `light-client-requirements.md` §9, APP-015): none
+    /// where there is no index or it does not open.
+    pub fn thread_index(&self) -> Vec<crate::threads::ThreadEntry> {
+        self.call_plain("thread_index", || self.threads(|t| t.index()))
+    }
+
+    /// Write the whole index, which a thread added or renamed is the
+    /// occasion for and a message never is; false where it did not land.
+    pub fn thread_write_index(&self, entries: Vec<crate::threads::ThreadEntry>) -> bool {
+        self.call_plain("thread_write_index", || {
+            self.threads(|t| t.write_index(&entries))
+        })
+    }
+
+    /// What this identity chose about the people it talks to, and each
+    /// thread's unread count, by their keyhash in hex.
+    pub fn thread_people(&self) -> std::collections::HashMap<String, crate::threads::ThreadPerson> {
+        self.call_plain("thread_people", || self.threads(|t| t.people()))
+    }
+
+    /// Write everybody's; false where it did not land.
+    pub fn thread_write_people(
+        &self,
+        people: std::collections::HashMap<String, crate::threads::ThreadPerson>,
+    ) -> bool {
+        self.call_plain("thread_write_people", || {
+            self.threads(|t| t.write_people(&people))
+        })
+    }
+
+    /// **Append one record to the thread with `peer`**, sealed under a
+    /// label naming where it lies: the record's id, or nothing where the
+    /// storage did not take it. One append at a time, since the id is the
+    /// file's length as the record goes in.
+    pub fn thread_append(&self, peer: String, record: crate::threads::ThreadRecord) -> Option<i64> {
+        self.call_plain("thread_append", || {
+            let _one = self.appending.lock().unwrap_or_else(|e| e.into_inner());
+            self.threads(|t| t.append(&peer, &record))
+        })
+    }
+
+    /// **The newest `n` messages of the thread with `peer` before
+    /// `before`**, the file's end where nothing, with the delivery changes
+    /// met folded in and `pending` the ones an earlier page carried here.
+    pub fn thread_page(
+        &self,
+        peer: String,
+        before: Option<i64>,
+        n: u32,
+        pending: Vec<crate::threads::ThreadSettled>,
+    ) -> crate::threads::ThreadPage {
+        self.call_plain("thread_page", || {
+            self.threads(|t| t.page(&peer, before, n, pending))
+        })
+    }
+
     /// Write the client's state to the platform's storage.  Called by the
     /// kernel after every step that changes what a restart would need,
     /// and by a shell at any point it is about to be suspended.
@@ -1878,6 +1974,7 @@ impl Participant {
                 app_key,
                 sink,
                 saving: Arc::new(std::sync::Mutex::new(())),
+                appending: std::sync::Mutex::new(()),
                 written: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
                 pending_changed: std::sync::Mutex::new(Vec::new()),
                 seeds: None,

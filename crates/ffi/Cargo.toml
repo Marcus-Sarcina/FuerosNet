@@ -67,6 +67,8 @@ rhtn-model = { path = "../model", features = ["ffi"] }
 # carries these functions beside the kernel's, and a shell written in Rust
 # reaches them through this crate
 rhtn-shell = { path = "../shell", features = ["ffi"] }
+# a thread's records, its index and the choices beside it are JSON
+serde_json = { workspace = true }
 rhtn-crypto = { path = "../crypto" }
 rhtn-transport = { path = "../transport" }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }

@@ -21,9 +21,6 @@ import uniffi.rhtn_model.Resource
 import uniffi.rhtn_model.Subnet
 
 object Attachments {
-    /** An identity's conversations, in its own scope ([Threads]). */
-    internal const val THREADS = "threads"
-
     /** Who this device nominates to witness, where the provision names
      *  anybody: a bench stand-in for the horizon a phone at genesis does
      *  not have (see [beginCeremony]). */
@@ -64,24 +61,6 @@ object Attachments {
                 Gateway.front.note("· peers: " + round.joinToString("; ") { "${Gateway.hex(it.who).take(8)}… ${it.how}" }.ifEmpty { "none" })
             }
         }, "fueros-contact").start()
-    }
-
-    /** The one JSON file of 2026-11-12, written out as sealed records once and forgotten. */
-    internal fun migrateThreads(shell: AndroidShell, s: Threads) {
-        val old = shell.read(THREADS) ?: return
-        val threads = Threads.decodeLegacy(old)
-        for (t in threads) {
-            for (m in t.messages) s.append(t.peerKey, Threads.Record.Said(m.mine, m.who, m.text, m.delivery, m.reason))
-        }
-        if (threads.isNotEmpty()) s.writeIndex(threads.map { Threads.Entry(it.peerKey, it.peerName, it.direct) })
-        shell.forget(THREADS)
-        Diag.event("threads.migrated", "threads" to threads.size, "messages" to threads.sumOf { it.messages.size })
-    }
-
-    /** The kernel's sealing service for one identity, as [Threads] reaches it. */
-    internal fun sealerOf(p: Participant) = object : Threads.Sealer {
-        override fun seal(label: String, bytes: ByteArray): ByteArray = p.seal(label, bytes)
-        override fun unseal(label: String, bytes: ByteArray): ByteArray? = runCatching { p.unseal(label, bytes) }.getOrNull()
     }
 
     /**
@@ -793,14 +772,12 @@ object Attachments {
             val stores = HashMap<String, Threads>()
             fun storeOf(by: String): Threads? {
                 stores[by]?.let { return it }
-                val h = index.firstOrNull { it.id == by } ?: return null
+                index.firstOrNull { it.id == by } ?: return null
                 val p = Gateway.loaded[by] ?: return null
-                val shell = AndroidShell(a, h.scope)
-                return Threads(shell.files(), sealerOf(p), by).also { stores[by] = it }
+                return Threads(p).also { stores[by] = it }
             }
             for (h in index) {
                 val s = storeOf(h.id) ?: continue
-                migrateThreads(AndroidShell(a, h.scope), s)
                 Gateway.front.restore(h.id, s.index())
                 Gateway.front.restorePeople(h.id, s.people())
             }

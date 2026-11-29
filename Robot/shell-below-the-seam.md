@@ -34,11 +34,43 @@ four read-only inventories:
 | 0 | The crate, the binding, the JVM tests' access to the host library | done, `5b7ba5b9` |
 | 1 | Relocation | done, `5b7ba5b9`: `shell/src/relocate.rs`, 4 tests; `Relocate.kt` removed; desktop calls `blocks` |
 | 2 | Sizing | in the working tree: `shell/src/sizing.rs`, 8 tests; `launch_pickers` returns both lists with their lines and the words beneath, so the phone's screen sets adapters and no more; `Sizing.kt` removed. Not carried, the phone never calling them: `described`, `picked`, `whyAbsent` |
-| 3 | Acts | in the working tree, not yet compiled (CI held the machine): `shell/src/acts.rs` with the declaration, the scoped lookup, the form (`opened`), the lists for a member and an expiry, `checked`, `next` and the screen's words; `Acts.kt` removed and `ActActivity` draws the form; the desktop's `operate.rs` re-exports the types and keeps adapters for its page. Not shared, and why: the desktop's `form` (it zeroizes the body), its page HTML and scripts (its view), and its sentences about what it brings (the phone refreshes the runner by itself before a host-key act and the desktop does not, a behaviour and not a wording) |
-| 4 | Threads | not started; differences below, three are his |
+| 3 | Acts | done, `53d1be00` (21 crate tests, desktop's 5 act tests unchanged, 436 phone tests): `shell/src/acts.rs` with the declaration, the scoped lookup, the form (`opened`), the lists for a member and an expiry, `checked`, `next` and the screen's words; `Acts.kt` removed and `ActActivity` draws the form; the desktop's `operate.rs` re-exports the types and keeps adapters for its page. Not shared, and why: the desktop's `form` (it zeroizes the body), its page HTML and scripts (its view), and its sentences about what it brings (the phone refreshes the runner by itself before a host-key act and the desktop does not, a behaviour and not a wording) |
+| 4 | Threads | built 2026-11-29, under the gate: `ffi/src/threads.rs` (5 tests), six `Participant` calls, `Storage` with `append`/`size`/`read_at` (no default bodies: uniffi refuses them on an exported trait, so nine Rust test shells and the round-trip fixture implement them); `Threads.kt` is the six calls, `desktop/src/threads.rs` the window's use (4 tests) with `unverified` held in memory; `Desk` takes `dm/<name>` and no other directory; the Kotlin round trip appends, pages and reads the index through the binding. `light-client-requirements.md` §9's 2026-11-14 sentence ("the application's conversation store is the first use of it") restated: the store is the kernel's own. **Told to him with the old words quoted** |
 | 5 | Offering | not started; differences below |
 | 6 | Frame | not started; what is pure and agrees first |
 | 7 | The desktop's own pairing exchange and seed derivation | not started, not inventoried |
+
+## Threads: where it goes (designed and built 2026-11-29)
+
+Not `rhtn-shell`, which has no storage. `light-client-requirements.md` §9 has
+the threads among what the kernel persists and seals, and today each shell keeps
+its own store and borrows `Participant::seal`/`unseal`. So the store goes into
+the kernel, behind the ffi:
+
+1. `ffi/src/device.rs` `Storage` gains `append(name, bytes) -> bool`,
+   `size(name) -> u64`, `read_at(name, at, len) -> Option<Vec<u8>>`: raw, as
+   `AndroidShell.files()` already does them for `Threads.Files`
+   (`AndroidShell.kt`), and as `desktop/src/threads.rs` does with `std::fs`
+   (`platform.rs`'s `Desk` is the desktop's `Storage`).
+2. A kernel module (in `rhtn-ffi`, beside `client.rs`) ports `Threads.kt` as it
+   is, the phone being the reference: names `dm/index`, `dm/people`,
+   `dm/<peer>`; label `"<by>/dm/<peer>/@<at>"`; frame `[len][sealed][len]`
+   big-endian; `PAGE = 50`; the page walk and the settlement fold (the message's
+   own reason kept where the settlement has none); written through the platform's
+   storage RAW and sealed under the application key, which is what
+   `Participant::seal` uses, so the bytes on a phone stay what they are.
+3. `Participant` methods: the index (read, write), the people (read, write),
+   append, page. Records and pages as uniffi types.
+4. Kotlin `Threads` and `Threads.Files` go; `Front.kt` calls the participant.
+   The desktop's `threads.rs` goes; `main.rs` calls the participant, which also
+   gives each identity its own store (the shared-directory fault).
+5. Not carried: `decodeLegacy`/`migrateThreads` (no migration before release).
+6. Later, its own slice: `Front.kt`'s in-memory conversation model, which the
+   desktop has no twin of and a third shell would have to write again.
+
+Phone behaviours that carry under "Android wins" [author, 2026-11-29: "Yes,
+continue on those assumptions."]: a message that could not be kept is shown and sent;
+"unverified" does not survive a restart.
 
 ## Differences found, by piece
 

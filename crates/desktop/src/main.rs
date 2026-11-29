@@ -24,7 +24,7 @@ use rhtn_desktop::screens::{
     self, BoardList, Body, Crown, History, Holder, LineRow, Person, Place, ResourceRow, Snapshot,
     SubnetRow,
 };
-use rhtn_desktop::threads::{Delivery, Record, Sealer, Threads};
+use rhtn_desktop::threads::{Delivery, Record, Threads};
 use rhtn_desktop::{
     Act, Change, act, code, credentials_with, directory, frame, operate, pairing, phrase, said,
     verify,
@@ -235,11 +235,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     })
                     .map(|p| Ident {
-                        threads: Arc::new(Threads::new(
-                            &dir,
-                            &hex(&p.me()),
-                            Box::new(KernelSealer(p.clone())),
-                        )),
+                        // the kernel keeps them, in this identity's own
+                        // storage; this is the window's use of it
+                        threads: Arc::new(Threads::new(p.clone(), &hex(&p.me()))),
                         p,
                     })
                     .collect();
@@ -1175,18 +1173,6 @@ impl Up {
     }
 }
 
-/// The kernel's sealing service, which the threads are kept under.
-struct KernelSealer(Arc<Participant>);
-
-impl Sealer for KernelSealer {
-    fn seal(&self, label: &str, bytes: &[u8]) -> Vec<u8> {
-        self.0.seal(label.to_string(), bytes.to_vec())
-    }
-    fn unseal(&self, label: &str, bytes: &[u8]) -> Option<Vec<u8>> {
-        self.0.unseal(label.to_string(), bytes.to_vec()).ok()
-    }
-}
-
 /// **The place the window is at, drawn from the kernel as it stands**:
 /// whole where it was just gone to, its rail and body alone otherwise.
 /// Off the drawing thread, since every question here waits on the kernel.
@@ -1737,13 +1723,14 @@ fn send(up: &Up, back: &EventLoopProxy<Said>, to: Vec<u8>, text: String) {
         delivery: Delivery::Sending,
         reason: None,
     };
-    let id = match t.append(&peer, &mine) {
-        Ok(id) => id,
-        Err(why) => {
-            let _ = back.send_event(Said::ToPage(false, format!("not kept, so not sent: {why}")));
-            return;
-        }
-    };
+    // **what could not be kept is sent all the same**, as the phone sends
+    // it [author, 2026-11-29: "Android wins"]: the person is told it was
+    // not kept, and a message they meant to send is not held back by this
+    // window's storage
+    let kept = t.append(&peer, &mine);
+    if let Err(why) = &kept {
+        let _ = back.send_event(Said::ToPage(false, format!("not kept: {why}")));
+    }
     if !t.index().iter().any(|e| e.peer == peer) {
         let _ = t.list(&peer, &peer);
     }
@@ -1752,14 +1739,16 @@ fn send(up: &Up, back: &EventLoopProxy<Said>, to: Vec<u8>, text: String) {
         Ok(()) => (Delivery::Sent, None),
         Err(why) => (Delivery::Unsent, Some(why.to_string())),
     };
-    let _ = t.append(
-        &peer,
-        &Record::Settled {
-            id,
-            delivery,
-            reason,
-        },
-    );
+    if let Ok(id) = kept {
+        let _ = t.append(
+            &peer,
+            &Record::Settled {
+                id,
+                delivery,
+                reason,
+            },
+        );
+    }
     draw(up, back, false);
 }
 

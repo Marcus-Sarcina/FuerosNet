@@ -554,18 +554,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dd);
     }
 
-    /// The kernel's sealing service, as the window keeps the threads under it.
-    struct KernelSealer(Arc<Participant>);
-
-    impl crate::threads::Sealer for KernelSealer {
-        fn seal(&self, label: &str, bytes: &[u8]) -> Vec<u8> {
-            self.0.seal(label.to_string(), bytes.to_vec())
-        }
-        fn unseal(&self, label: &str, bytes: &[u8]) -> Option<Vec<u8>> {
-            self.0.unseal(label.to_string(), bytes.to_vec()).ok()
-        }
-    }
-
     /// **A run is renewed by pairing again, and what the desktop holds
     /// carries over** [author, 2026-11-27]: the second pairing stands on
     /// the state and the custody the first left, so the conversation kept
@@ -596,8 +584,7 @@ mod tests {
             paired.remove(0)
         };
         let (me, peer) = (hex(&ph.me()), "ab".repeat(32));
-        let threads =
-            |p: &Arc<Participant>| Threads::new(&dd, &me, Box::new(KernelSealer(p.clone())));
+        let threads = |p: &Arc<Participant>| Threads::new(p.clone(), &me);
 
         let first = pair();
         threads(&first.participant)

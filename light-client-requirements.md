@@ -1849,14 +1849,17 @@ on the wire.
   service that encrypts and decrypts bytes it is handed under keys that
   never leave the kernel, so the application defines its own files and
   conventions and they are sealed at rest all the same. The service is
-  general; the application's conversation store is the first use of it,
-  and its shape is the one to follow: each message's ciphertext appended
-  to a file as it accumulates rather than the history sealed and unsealed
-  whole on every change. What is in memory need not be sealed. The
-  reference client reads that file lazily: a thread is decrypted only when
-  it is opened, and only its most recent messages unless the person scrolls
-  further back, which keeps the least cleartext in memory and spares the
-  decryption of every history at start.
+  general. **The conversation store was its first use, and is the kernel's
+  own** [author, 2026-11-29]: the store is the same on every platform, so
+  it sits behind the boundary, where a shell written next holds no copy
+  of it, and the platform's storage takes an append and a ranged read for
+  it. It is sealed under the same key, and its shape is the one to follow:
+  each message's ciphertext appended to a file as it accumulates rather
+  than the history sealed and unsealed whole on every change. What is in
+  memory need not be sealed. That file is read lazily: a thread is
+  decrypted only when it is opened, and only its most recent messages
+  unless the person scrolls further back, which keeps the least cleartext
+  in memory and spares the decryption of every history at start.
 - **A resource's ask crosses outward as a question, and its answer is the
   kernel's** (§8.1). The kernel reads the ask and hands up what was asked,
   in whose words; the application shows it, and hands in the capture the

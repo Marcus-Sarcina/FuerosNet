@@ -8,7 +8,7 @@ impl Clock for Shell {fn now_ms(&self)->u64 {1_800_000_000_000} fn wait_ms(&self
 impl Random for Shell {fn fill(&self,n:u32)->Vec<u8>{vec![19;n as usize]}}
 impl Operator for Shell {fn ask(&self,_:String)->bool {true}}
 impl Notices for Shell {fn told(&self,_:Told){}}
-impl Storage for Shell {fn read(&self,_:String)->Option<Vec<u8>>{None} fn write(&self,_:String,_:Vec<u8>)->bool{true}}
+impl Storage for Shell {fn read(&self,_:String)->Option<Vec<u8>>{None} fn write(&self,_:String,_:Vec<u8>)->bool{true} fn append(&self,_:String,_:Vec<u8>)->bool{false} fn size(&self,_:String)->u64{0} fn read_at(&self,_:String,_:u64,_:u32)->Option<Vec<u8>>{None}}
 // 2026-09-27: the platform gained a custody object; unsealed by declaration
 // repairs compilation without touching what any test asserts
 impl Custody for Shell {fn key(&self)->Option<Vec<u8>>{None} fn keep(&self,_:Vec<u8>)->bool{false} fn unsealed(&self)->bool{true}}

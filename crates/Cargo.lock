@@ -4185,6 +4185,7 @@ dependencies = [
  "rhtn-reach",
  "rhtn-shell",
  "rhtn-transport",
+ "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",

@@ -56,6 +56,16 @@ impl Storage for Shell {
         self.store.lock().unwrap().insert(name, bytes);
         true
     }
+    // this shell keeps no threads: nothing is appended through it
+    fn append(&self, _: String, _: Vec<u8>) -> bool {
+        false
+    }
+    fn size(&self, _: String) -> u64 {
+        0
+    }
+    fn read_at(&self, _: String, _: u64, _: u32) -> Option<Vec<u8>> {
+        None
+    }
 }
 // 2026-09-27: the platform gained a custody object; unsealed by declaration
 // repairs compilation without touching what any test asserts

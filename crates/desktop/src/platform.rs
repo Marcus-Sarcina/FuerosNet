@@ -64,9 +64,26 @@ impl Desk {
     /// Where a name the kernel writes under lands: one file a name, and a
     /// name that would leave the directory is no name.
     fn at(&self, name: &str) -> Option<PathBuf> {
-        let plain =
-            !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0']);
-        plain.then(|| self.dir.join(name))
+        let plain = |part: &str| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['/', '\\', '\0'])
+        };
+        // a name of the kernel's, or one under the one directory it keeps:
+        // an identity's threads are `dm/<thread>` (`rhtn_ffi::threads`)
+        let named = match name.split_once('/') {
+            None => plain(name),
+            Some((dir, rest)) => dir == "dm" && plain(rest),
+        };
+        named.then(|| self.dir.join(name))
+    }
+
+    /// The same, with the directory the name is in made, owner-only.
+    fn at_made(&self, name: &str) -> Option<PathBuf> {
+        let at = self.at(name)?;
+        let parent = at.parent()?;
+        if parent != self.dir {
+            create_private(parent).ok()?;
+        }
+        Some(at)
     }
 }
 
@@ -141,8 +158,42 @@ impl Storage for Desk {
         std::fs::read(self.at(&name)?).ok()
     }
     fn write(&self, name: String, bytes: Vec<u8>) -> bool {
-        self.at(&name)
+        self.at_made(&name)
             .is_some_and(|at| write_whole(&at, &bytes).is_ok())
+    }
+    /// Appended and flushed before it is said to have landed, the file
+    /// owner-only where this makes it.
+    fn append(&self, name: String, bytes: Vec<u8>) -> bool {
+        use std::io::Write as _;
+        let Some(at) = self.at_made(&name) else {
+            return false;
+        };
+        let mut opts = std::fs::OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(at)
+            .and_then(|mut f| f.write_all(&bytes).and_then(|()| f.sync_data()))
+            .is_ok()
+    }
+    fn size(&self, name: String) -> u64 {
+        self.at(&name)
+            .and_then(|at| std::fs::metadata(at).ok())
+            .map_or(0, |m| m.len())
+    }
+    fn read_at(&self, name: String, at: u64, len: u32) -> Option<Vec<u8>> {
+        use std::io::{Read as _, Seek as _};
+        let mut f = std::fs::File::open(self.at(&name)?).ok()?;
+        if at.checked_add(u64::from(len))? > f.metadata().ok()?.len() {
+            return None;
+        }
+        f.seek(std::io::SeekFrom::Start(at)).ok()?;
+        let mut out = vec![0; len as usize];
+        f.read_exact(&mut out).ok()?;
+        Some(out)
     }
 }
 
@@ -215,10 +266,31 @@ mod tests {
         assert_eq!(s.read("state".into()).as_deref(), Some(&b"one"[..]));
         assert!(s.write("state".into(), b"two".to_vec()));
         assert_eq!(s.read("state".into()).as_deref(), Some(&b"two"[..]));
-        for bad in ["", ".", "..", "../x", "a/b", "a\\b"] {
+        for bad in [
+            "", ".", "..", "../x", "a/b", "a\\b", "dm/", "dm/..", "dm/a/b", "dm/../x",
+        ] {
             assert!(!s.write(bad.into(), b"x".to_vec()), "{bad:?} is no name");
             assert_eq!(s.read(bad.into()), None);
+            assert!(!s.append(bad.into(), b"x".to_vec()), "{bad:?} is no name");
         }
+        // **the one directory the kernel keeps**, for an identity's threads:
+        // written whole, appended to and read in ranges
+        assert!(s.write("dm/index".into(), b"all".to_vec()));
+        assert_eq!(s.read("dm/index".into()).as_deref(), Some(&b"all"[..]));
+        assert_eq!(s.size("dm/thread".into()), 0);
+        assert!(s.append("dm/thread".into(), b"one".to_vec()));
+        assert!(s.append("dm/thread".into(), b"two".to_vec()));
+        assert_eq!(s.size("dm/thread".into()), 6);
+        assert_eq!(
+            s.read_at("dm/thread".into(), 2, 3).as_deref(),
+            Some(&b"etw"[..])
+        );
+        assert_eq!(
+            s.read_at("dm/thread".into(), 4, 3),
+            None,
+            "a range not there"
+        );
+        assert_eq!(s.read_at("dm/nothing".into(), 0, 1), None);
         assert!(
             !d.join("state.partial").exists(),
             "nothing half-written stays"

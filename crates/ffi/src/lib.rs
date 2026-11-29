@@ -61,5 +61,7 @@ pub mod native;
 /// The session and the payload path behind the boundary, and the events
 /// a shell reads from them.
 pub mod net;
+/// An identity's conversations at rest, which the kernel keeps and seals.
+pub mod threads;
 /// The types that cross the boundary, in the shapes UniFFI can carry.
 pub mod types;

@@ -3,7 +3,7 @@
  "pins": {
   "wire-format.md": "8c567414b6fb425e7c45943c87f5b255dac7c64f19e6de535f5fbcf6beffe2d7",
   "network-design.md": "c1471478f471ec8add9baf04fdfc41f660bf9e968e9f5f1bd746cd1a6b0cab8b",
-  "light-client-requirements.md": "9c2c67059d1d1c540c4df1791f283842b9aa485b3283f8b04c29e35009969f52"
+  "light-client-requirements.md": "fb14ff60eafd601d72a9e1094195181e57e2ab049723fc04382fb9ff8b68b3c7"
  },
  "classes": {
   "bytes": "hex is the complete input",

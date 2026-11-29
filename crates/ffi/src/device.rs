@@ -80,6 +80,19 @@ pub trait Storage: Send + Sync {
     /// Write `bytes` under `name`, replacing what was there; false where the
     /// write did not land, which the kernel reports rather than assumes.
     fn write(&self, name: String, bytes: Vec<u8>) -> bool;
+    /// **Add `bytes` to the end of what is under `name`**, making it where
+    /// there is nothing, and false where they did not land. For what
+    /// accumulates a record at a time, an identity's threads
+    /// (`crate::threads`), which are sealed record by record before they
+    /// arrive and would otherwise be rewritten whole at every message.
+    /// A storage that does not append says so, and the kernel keeps
+    /// nothing through it.
+    fn append(&self, name: String, bytes: Vec<u8>) -> bool;
+    /// How many bytes are under `name`; none where there is nothing.
+    fn size(&self, name: String) -> u64;
+    /// `len` bytes under `name` starting at `at`, or nothing where the
+    /// range is not wholly there.
+    fn read_at(&self, name: String, at: u64, len: u32) -> Option<Vec<u8>>;
 }
 
 /// Where notices go.  They are raised as they occur and never polled for.

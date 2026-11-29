@@ -215,41 +215,27 @@ class AndroidShell(
         }
     }
 
-    /**
-     * **The thread files' layer** ([Threads]): raw appends and ranged
-     * reads under the scope directory, no custody wrapping — what is
-     * written here was sealed by the kernel before it arrived.
-     */
-    fun files(): Threads.Files = object : Threads.Files {
-        override fun read(name: String): ByteArray? = File(dir, name).let { if (it.isFile) it.readBytes() else null }
-        override fun write(name: String, bytes: ByteArray): Boolean = runCatching {
-            val f = File(dir, name)
-            f.parentFile?.mkdirs()
-            val tmp = File.createTempFile("${f.name}.", ".tmp", f.parentFile ?: dir)
-            try {
-                // flushed before the rename, or a crash can leave the new
-                // name pointing at bytes that never reached the disk
-                java.io.FileOutputStream(tmp).use { it.write(bytes); it.fd.sync() }
-                tmp.renameTo(f)
-            } finally {
-                tmp.delete()
-            }
-        }.getOrDefault(false)
-        override fun append(name: String, bytes: ByteArray): Boolean = runCatching {
-            val f = File(dir, name)
-            f.parentFile?.mkdirs()
-            java.io.FileOutputStream(f, true).use { it.write(bytes); it.fd.sync() }
-            true
-        }.getOrDefault(false)
-        override fun size(name: String): Long = File(dir, name).let { if (it.isFile) it.length() else 0L }
-        override fun readAt(name: String, at: Long, len: Int): ByteArray? = runCatching {
-            java.io.RandomAccessFile(File(dir, name), "r").use { r ->
-                if (at < 0 || at + len > r.length()) return@runCatching null
-                r.seek(at)
-                ByteArray(len).also { r.readFully(it) }
-            }
-        }.getOrNull()
-    }
+    // **Appends and ranged reads, for what accumulates a record at a
+    // time**: an identity's threads (`rhtn_ffi::threads`), each record
+    // sealed by the kernel before it arrives, so it is written as it came
+    // and read back as it lies, with no wrapping of this shell's.
+    override fun append(name: String, bytes: ByteArray): Boolean = runCatching {
+        val f = File(dir, name)
+        f.parentFile?.mkdirs()
+        java.io.FileOutputStream(f, true).use { it.write(bytes); it.fd.sync() }
+        true
+    }.getOrDefault(false)
+
+    override fun size(name: String): ULong = File(dir, name).let { if (it.isFile) it.length().toULong() else 0uL }
+
+    override fun readAt(name: String, at: ULong, len: UInt): ByteArray? = runCatching {
+        java.io.RandomAccessFile(File(dir, name), "r").use { r ->
+            val (from, count) = at.toLong() to len.toInt()
+            if (from < 0 || count < 0 || from + count > r.length()) return@runCatching null
+            r.seek(from)
+            ByteArray(count).also { r.readFully(it) }
+        }
+    }.getOrNull()
 
     /**
      * **Forget what [seal] wrote**, which a rotation's prior seeds need:
@@ -298,12 +284,16 @@ class AndroidShell(
      */
     private fun land(name: String, bytes: ByteArray): Boolean {
         return try {
-            val tmp = File.createTempFile("$name.", ".tmp", dir)
+            // a name may be one directory down, as the threads' are
+            // (`dm/index`): the sibling is made beside the file it becomes
+            val f = File(dir, name)
+            f.parentFile?.mkdirs()
+            val tmp = File.createTempFile("${f.name}.", ".tmp", f.parentFile ?: dir)
             try {
                 // flushed before the rename, or a crash can leave the new
                 // name pointing at bytes that never reached the disk
                 java.io.FileOutputStream(tmp).use { it.write(bytes); it.fd.sync() }
-                tmp.renameTo(File(dir, name))
+                tmp.renameTo(f)
             } finally {
                 // a rename that went leaves nothing here; one that did
                 // not leaves a file that would otherwise outlive the attempt

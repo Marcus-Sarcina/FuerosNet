@@ -1,192 +1,147 @@
-//! **An identity's conversations at rest** (`light-client-requirements.md`
-//! §9, APP-015), as the phone keeps them (its `Threads.kt`): the shell's
-//! own files, sealed through the kernel under a key the shell never holds.
-//! One file per thread, each message appended as it accumulates rather
-//! than the history resealed whole; an index naming the threads for the
-//! list, rewritten when a thread is added or renamed and never on a
-//! message; and a thread read **lazily**, backwards, a page at a time, so
-//! nothing of a thread not opened is decrypted at start.  Nothing here has
-//! a retention window (`network-design.md` §7.5.1).
+//! **An identity's conversations, as this window asks the kernel for them**
+//! (`light-client-requirements.md` §9, APP-015; `rhtn_ffi::threads`).
 //!
-//! A record is `[len][sealed][len]`, big-endian, the trailing length so
-//! the file is walked backwards; the label a record is sealed under names
-//! the identity, the thread and the record's own offset, so a record cannot
-//! be moved from one place to another.  A record's offset is the message's
-//! id: unique in its thread, monotonic, and what a delivery change names.
-//! **The records and labels are the phone's to the character**, so one
-//! format serves both shells.
+//! The store is the kernel's since 2026-11-29 [author: "Now"]: the files,
+//! their sealing, the framing of a record and the walk of a page were
+//! written here once and in the phone's Kotlin once, and are written once
+//! now, behind the boundary, where each identity keeps its own in its own
+//! storage. What is left here is this window's use of it: a thread named
+//! in the index as a message comes or goes, what is chosen about a party
+//! changed and kept, and the newest pages read together, since this window
+//! draws a thread from what is kept each time and holds none of it between.
+//!
+//! **The phone's rules are the rules** [author, 2026-11-29: "Android
+//! wins"]: a choice is written whenever it is made, and whether a party's
+//! last arrival went unattributed is held while this window runs and not
+//! across a restart.
 
-use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use rhtn_ffi::threads::{ThreadEntry, ThreadPage, ThreadPerson, ThreadRecord, ThreadSettled};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
 
-/// The directory the threads live in, under the desktop's own.
-pub const DIR: &str = "dm";
-/// The index's name, within the desktop's directory.
-pub const INDEX: &str = "dm/index";
-/// **What this identity chose about the people it talks to, and each
-/// thread's unread count** [author, 2026-11-23]: one sealed file beside the
-/// index, so the index is still written only when a thread is added or
-/// renamed.
-pub const PEOPLE: &str = "dm/people";
+pub use rhtn_ffi::threads::Delivery;
+
 /// How many messages a page holds.
-pub const PAGE: usize = 50;
+pub const PAGE: usize = rhtn_ffi::threads::PAGE as usize;
 
-/// **The kernel's sealing service, as the shell reaches it**: the label
-/// bound as associated data (`Participant::seal`).
-pub trait Sealer: Send + Sync {
-    /// `bytes` sealed under `label`.
-    fn seal(&self, label: &str, bytes: &[u8]) -> Vec<u8>;
-    /// What [`Sealer::seal`] sealed under `label`, or nothing.
-    fn unseal(&self, label: &str, bytes: &[u8]) -> Option<Vec<u8>>;
+/// **What the kernel keeps of an identity's threads**, as this window
+/// reaches it: the participant's own calls, named so a test stands in for
+/// them.
+pub trait Kept: Send + Sync {
+    /// The threads the index names.
+    fn index(&self) -> Vec<ThreadEntry>;
+    /// Write the whole index; false where it did not land.
+    fn write_index(&self, entries: Vec<ThreadEntry>) -> bool;
+    /// What is chosen about each party, and each thread's unread count.
+    fn people(&self) -> HashMap<String, ThreadPerson>;
+    /// Write everybody's; false where it did not land.
+    fn write_people(&self, people: HashMap<String, ThreadPerson>) -> bool;
+    /// Append one record; its id, or nothing where it was not taken.
+    fn append(&self, peer: String, record: ThreadRecord) -> Option<i64>;
+    /// The newest `n` messages before `before`.
+    fn page(
+        &self,
+        peer: String,
+        before: Option<i64>,
+        n: u32,
+        pending: Vec<ThreadSettled>,
+    ) -> ThreadPage;
 }
 
-/// Where a message stands with the kernel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Delivery {
-    /// Handed to the kernel, which has not yet said.
-    Sending,
-    /// The kernel accepted it for carriage.
-    Sent,
-    /// The kernel refused it, and the reason says why.
-    Unsent,
-}
-
-impl Delivery {
-    fn name(self) -> &'static str {
-        match self {
-            Delivery::Sending => "SENDING",
-            Delivery::Sent => "SENT",
-            Delivery::Unsent => "UNSENT",
-        }
+impl Kept for rhtn_ffi::client::Participant {
+    fn index(&self) -> Vec<ThreadEntry> {
+        self.thread_index()
     }
-
-    fn of(name: &str) -> Option<Delivery> {
-        match name {
-            "SENDING" => Some(Delivery::Sending),
-            "SENT" => Some(Delivery::Sent),
-            "UNSENT" => Some(Delivery::Unsent),
-            _ => None,
-        }
+    fn write_index(&self, entries: Vec<ThreadEntry>) -> bool {
+        self.thread_write_index(entries)
+    }
+    fn people(&self) -> HashMap<String, ThreadPerson> {
+        self.thread_people()
+    }
+    fn write_people(&self, people: HashMap<String, ThreadPerson>) -> bool {
+        self.thread_write_people(people)
+    }
+    fn append(&self, peer: String, record: ThreadRecord) -> Option<i64> {
+        self.thread_append(peer, record)
+    }
+    fn page(
+        &self,
+        peer: String,
+        before: Option<i64>,
+        n: u32,
+        pending: Vec<ThreadSettled>,
+    ) -> ThreadPage {
+        self.thread_page(peer, before, n, pending)
     }
 }
 
-/// One record of a thread file: a message, or a delivery change to one.
+/// One record of a thread: a message, or a delivery change to one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Record {
-    /// Something said, by this identity or to it.
+    /// Something said.
     Said {
         /// Whether this identity said it.
         mine: bool,
-        /// Who, as the thread names them.
+        /// Who said it, as the thread shows them.
         who: String,
-        /// What.
+        /// What was said.
         text: String,
-        /// Where it stands.
+        /// Where its sending stood as it was written.
         delivery: Delivery,
-        /// Why it was refused, where it was.
+        /// Why, where it was refused.
         reason: Option<String>,
     },
-    /// A change to the message at offset `id`.
+    /// A delivery change to a message written earlier.
     Settled {
-        /// The message's offset.
+        /// The message, by its id.
         id: u64,
-        /// Where it stands now.
+        /// Where its sending now stands.
         delivery: Delivery,
-        /// Why it was refused, where it was.
+        /// Why, where it was refused.
         reason: Option<String>,
     },
 }
 
-impl Record {
-    /// The record as the phone writes it.
-    pub fn encode(&self) -> String {
-        match self {
-            Record::Said {
-                mine,
-                who,
-                text,
-                delivery,
-                reason,
-            } => json!({"mine": mine, "who": who, "text": text,
-                        "delivery": delivery.name(), "reason": reason})
-            .to_string(),
-            Record::Settled {
-                id,
-                delivery,
-                reason,
-            } => json!({"settle": id, "delivery": delivery.name(), "reason": reason}).to_string(),
-        }
-    }
-
-    /// A record back, or none where it is not one.
-    pub fn decode(text: &str) -> Option<Record> {
-        let v: Value = serde_json::from_str(text).ok()?;
-        let delivery = Delivery::of(v.get("delivery")?.as_str()?)?;
-        let reason = v.get("reason").and_then(Value::as_str).map(String::from);
-        if let Some(id) = v.get("settle").and_then(Value::as_u64) {
-            return Some(Record::Settled {
-                id,
-                delivery,
-                reason,
-            });
-        }
-        let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-        Some(Record::Said {
-            mine: v.get("mine").and_then(Value::as_bool).unwrap_or(false),
-            who: s("who"),
-            text: s("text"),
-            delivery,
-            reason,
-        })
-    }
-}
-
-/// A message as a thread shows it, with its delivery changes folded in.
+/// One message, as a thread shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
-    /// Its offset in the thread file.
+    /// Its id: where its record starts in the thread's file.
     pub id: u64,
     /// Whether this identity said it.
     pub mine: bool,
-    /// Who.
+    /// Who said it.
     pub who: String,
-    /// What.
+    /// What was said.
     pub text: String,
-    /// Where it stands.
+    /// Where its sending stands.
     pub delivery: Delivery,
-    /// Why it was refused, where it was.
+    /// Why, where it was refused.
     pub reason: Option<String>,
 }
 
-/// A thread as the index lists it: enough for the list, nothing of what
-/// was said.
+/// A thread as the index lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// The other party's keyhash, in hex.
+    /// The other party's keyhash, as hex.
     pub peer: String,
-    /// What the thread calls them.
+    /// What they are called there.
     pub name: String,
-    /// Whether it is a direct thread rather than a board's.
+    /// Whether the last word went by a direct path.
     pub direct: bool,
-    /// **The identity it is held as**, in hex: read from the store it came
-    /// out of and never written into it, since a conversation continues in
-    /// the identity it started in (`light-client-requirements.md` §2).
+    /// The identity that holds the thread, as hex.
     pub by: String,
 }
 
-/// **A page read backwards**: the messages in file order, where the page
-/// before it ends (none: the file's start was reached), delivery changes
-/// met whose message lies earlier still, and whether a record refused to
-/// open — the walk stops there and what opened is returned.
+/// A page read backwards: the messages oldest first, where the page before
+/// it ends, the delivery changes met for messages earlier still, and
+/// whether a record did not open.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Page {
     /// The messages, oldest first.
     pub messages: Vec<Message>,
-    /// The offset to read the page before this one from.
+    /// Where the page before this one ends.
     pub before: Option<u64>,
-    /// Delivery changes for messages earlier than this page.
+    /// Changes met for messages that lie earlier.
     pub pending: HashMap<u64, (Delivery, Option<String>)>,
     /// Whether a record did not open.
     pub broken: bool,
@@ -211,65 +166,88 @@ pub struct Chosen {
     /// **Its last arrival could not be attributed** [author, 2026-11-19]:
     /// the thread is shown under the alias it carried, marked unverified,
     /// and not answered from here [author, 2026-11-20], until a message
-    /// from them is attributed. Not a choice; kept with the count.
+    /// from them is attributed. Not a choice, and **held while this window
+    /// runs and no longer**, as the phone holds it.
     pub unverified: bool,
 }
 
-/// One identity's threads, under the desktop's directory.
-pub struct Threads {
-    dir: PathBuf,
-    by: String,
-    sealer: Box<dyn Sealer>,
-    /// What is chosen is read, changed and written whole, from the window
-    /// and from the kernel's arrivals both.
-    people: std::sync::Mutex<()>,
-}
-
-impl Threads {
-    /// The threads of the identity `by` (its keyhash in hex), kept under
-    /// `dir`.
-    pub fn new(dir: &Path, by: &str, sealer: Box<dyn Sealer>) -> Threads {
-        Threads {
-            dir: dir.to_path_buf(),
-            by: by.to_string(),
-            sealer,
-            people: std::sync::Mutex::new(()),
+impl Chosen {
+    fn of(p: ThreadPerson, unverified: bool) -> Chosen {
+        Chosen {
+            colour: p.colour,
+            muted: p.muted,
+            silent: p.silent,
+            blocked: p.blocked,
+            unread: p.unread,
+            unverified,
         }
     }
 
-    /// **What this identity chose about each party**, by their keyhash in
-    /// hex; none where there is none or it does not open.
-    pub fn people(&self) -> std::collections::BTreeMap<String, Chosen> {
-        let Ok(bytes) = std::fs::read(self.path(PEOPLE)) else {
-            return Default::default();
-        };
-        let Some(open) = self.sealer.unseal(&format!("{}/{PEOPLE}", self.by), &bytes) else {
-            return Default::default();
-        };
-        let Ok(Value::Object(all)) = serde_json::from_slice::<Value>(&open) else {
-            return Default::default();
-        };
-        all.into_iter()
-            .map(|(peer, o)| {
-                let flag = |k: &str| o.get(k).and_then(Value::as_bool).unwrap_or(false);
-                let chosen = Chosen {
-                    colour: o.get("colour").and_then(Value::as_str).map(String::from),
-                    muted: flag("muted"),
-                    silent: flag("silent"),
-                    blocked: flag("blocked"),
-                    unverified: flag("unverified"),
-                    unread: o
-                        .get("unread")
-                        .and_then(Value::as_u64)
-                        .and_then(|n| u32::try_from(n).ok())
-                        .unwrap_or(0),
-                };
-                (peer, chosen)
+    fn kept(&self) -> ThreadPerson {
+        ThreadPerson {
+            colour: self.colour.clone(),
+            muted: self.muted,
+            silent: self.silent,
+            blocked: self.blocked,
+            unread: self.unread,
+        }
+    }
+}
+
+/// One identity's threads, as the kernel keeps them.
+pub struct Threads {
+    kept: Arc<dyn Kept>,
+    by: String,
+    /// One change to the choices at a time: each is a read, a change and a
+    /// write of the whole.
+    people: Mutex<()>,
+    /// The parties whose last arrival went unattributed, while this runs.
+    unverified: Mutex<BTreeSet<String>>,
+}
+
+impl Threads {
+    /// The threads `kept` holds for the identity `by`, its keyhash in hex.
+    #[must_use]
+    pub fn new(kept: Arc<dyn Kept>, by: &str) -> Threads {
+        Threads {
+            kept,
+            by: by.to_string(),
+            people: Mutex::new(()),
+            unverified: Mutex::new(BTreeSet::new()),
+        }
+    }
+
+    fn unverified(&self) -> BTreeSet<String> {
+        self.unverified
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// What is chosen about each party, and what is held of them besides.
+    #[must_use]
+    pub fn people(&self) -> BTreeMap<String, Chosen> {
+        let unverified = self.unverified();
+        let mut all: BTreeMap<String, Chosen> = self
+            .kept
+            .people()
+            .into_iter()
+            .map(|(peer, p)| {
+                let marked = unverified.contains(&peer);
+                (peer, Chosen::of(p, marked))
             })
-            .collect()
+            .collect();
+        for peer in unverified {
+            all.entry(peer).or_insert_with(|| Chosen {
+                unverified: true,
+                ..Chosen::default()
+            });
+        }
+        all
     }
 
     /// **Change what is chosen about `peer`**, and keep it; what it is now.
+    /// A party about whom nothing is chosen is not written at all.
     pub fn choose(&self, peer: &str, change: impl FnOnce(&mut Chosen)) -> Result<Chosen, String> {
         let _held = self
             .people
@@ -277,91 +255,65 @@ impl Threads {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut all = self.people();
         let mut c = all.get(peer).cloned().unwrap_or_default();
-        let was = c.clone();
         change(&mut c);
-        if c == was {
-            return Ok(c);
+        {
+            let mut marked = self
+                .unverified
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if c.unverified {
+                marked.insert(peer.to_string());
+            } else {
+                marked.remove(peer);
+            }
         }
-        if c == Chosen::default() {
-            all.remove(peer);
-        } else {
-            all.insert(peer.to_string(), c.clone());
-        }
-        let body: serde_json::Map<String, Value> = all
+        all.insert(peer.to_string(), c.clone());
+        let written: HashMap<String, ThreadPerson> = all
             .into_iter()
-            .map(|(peer, c)| {
-                let v = json!({"colour": c.colour, "muted": c.muted, "silent": c.silent,
-                    "blocked": c.blocked, "unread": c.unread, "unverified": c.unverified});
-                (peer, v)
-            })
+            .map(|(peer, c)| (peer, c.kept()))
+            .filter(|(_, p)| *p != ThreadPerson::default())
             .collect();
-        let sealed = self.sealer.seal(
-            &format!("{}/{PEOPLE}", self.by),
-            Value::Object(body).to_string().as_bytes(),
-        );
-        crate::platform::create_private(&self.path(DIR))?;
-        crate::platform::write_whole(&self.path(PEOPLE), &sealed).map_err(|e| e.to_string())?;
-        Ok(c)
+        if self.kept.write_people(written) {
+            Ok(c)
+        } else {
+            Err("the storage did not take it".into())
+        }
     }
 
-    fn file_of(peer: &str) -> String {
-        format!("{DIR}/{peer}")
-    }
-
-    fn label(&self, peer: &str, at: u64) -> String {
-        format!("{}/{}/@{at}", self.by, Threads::file_of(peer))
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.dir.join(name)
-    }
-
-    /// The threads the index names; none where there is no index or it
-    /// does not open.
+    /// The threads the index names, each with the identity that holds it.
+    #[must_use]
     pub fn index(&self) -> Vec<Entry> {
-        let Ok(bytes) = std::fs::read(self.path(INDEX)) else {
-            return Vec::new();
-        };
-        let Some(open) = self.sealer.unseal(&format!("{}/{INDEX}", self.by), &bytes) else {
-            return Vec::new();
-        };
-        let Ok(Value::Array(items)) = serde_json::from_slice::<Value>(&open) else {
-            return Vec::new();
-        };
-        items
-            .iter()
-            .filter_map(|e| {
-                let peer = e.get("peer")?.as_str()?.to_string();
-                Some(Entry {
-                    name: e
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or(&peer)
-                        .to_string(),
-                    direct: e.get("direct").and_then(Value::as_bool).unwrap_or(false),
-                    peer,
-                    by: self.by.clone(),
-                })
+        self.kept
+            .index()
+            .into_iter()
+            .map(|e| Entry {
+                peer: e.peer,
+                name: e.name,
+                direct: e.direct,
+                by: self.by.clone(),
             })
             .collect()
     }
 
-    /// The index rewritten whole.
+    /// Write the whole index.
     pub fn write_index(&self, entries: &[Entry]) -> Result<(), String> {
-        let list: Vec<Value> = entries
+        let entries = entries
             .iter()
-            .map(|e| json!({"peer": e.peer, "name": e.name, "direct": e.direct}))
+            .map(|e| ThreadEntry {
+                peer: e.peer.clone(),
+                name: e.name.clone(),
+                direct: e.direct,
+            })
             .collect();
-        let sealed = self.sealer.seal(
-            &format!("{}/{INDEX}", self.by),
-            Value::Array(list).to_string().as_bytes(),
-        );
-        crate::platform::create_private(&self.path(DIR))?;
-        crate::platform::write_whole(&self.path(INDEX), &sealed).map_err(|e| e.to_string())
+        if self.kept.write_index(entries) {
+            Ok(())
+        } else {
+            Err("the storage did not take the index".into())
+        }
     }
 
-    /// **Name a thread in the index**, adding it or renaming it; the
-    /// index is untouched where it already says so.
+    /// **Name a thread in the index**, adding it or renaming it; the index
+    /// is untouched where it already says so.
     pub fn list(&self, peer: &str, name: &str) -> Result<(), String> {
         let mut all = self.index();
         match all.iter_mut().find(|e| e.peer == peer) {
@@ -370,39 +322,47 @@ impl Threads {
             None => all.push(Entry {
                 peer: peer.to_string(),
                 name: name.to_string(),
-                direct: true,
+                // this window follows no path, so it claims none
+                direct: false,
                 by: self.by.clone(),
             }),
         }
         self.write_index(&all)
     }
 
-    /// **Append one record to the thread with `peer`**: its id (its
-    /// offset), or why the file did not take it.
+    /// **Append one record to the thread with `peer`**: its id, or that the
+    /// storage did not take it.
     pub fn append(&self, peer: &str, record: &Record) -> Result<u64, String> {
-        crate::platform::create_private(&self.path(DIR))?;
-        let mut opts = std::fs::OpenOptions::new();
-        opts.create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts
-            .open(self.path(&Threads::file_of(peer)))
-            .map_err(|e| e.to_string())?;
-        let at = f.metadata().map_err(|e| e.to_string())?.len();
-        let sealed = self
-            .sealer
-            .seal(&self.label(peer, at), record.encode().as_bytes());
-        let len = u32::try_from(sealed.len()).map_err(|_| "a record too large")?;
-        let mut framed = Vec::with_capacity(sealed.len() + 8);
-        framed.extend_from_slice(&len.to_be_bytes());
-        framed.extend_from_slice(&sealed);
-        framed.extend_from_slice(&len.to_be_bytes());
-        f.write_all(&framed).map_err(|e| e.to_string())?;
-        f.sync_data().map_err(|e| e.to_string())?;
-        Ok(at)
+        let record = match record.clone() {
+            Record::Said {
+                mine,
+                who,
+                text,
+                delivery,
+                reason,
+            } => ThreadRecord::Said {
+                mine,
+                who,
+                text,
+                delivery,
+                reason,
+            },
+            Record::Settled {
+                id,
+                delivery,
+                reason,
+            } => ThreadRecord::Settled {
+                settled: ThreadSettled {
+                    id: i64::try_from(id).map_err(|_| "no such message")?,
+                    delivery,
+                    reason,
+                },
+            },
+        };
+        self.kept
+            .append(peer.to_string(), record)
+            .and_then(|id| u64::try_from(id).ok())
+            .ok_or_else(|| "the storage did not take it".to_string())
     }
 
     /// **The newest page with `peer`, and `earlier` pages before it**, as
@@ -430,6 +390,7 @@ impl Threads {
     /// **The newest `n` messages before `before`** (the file's end where
     /// none), delivery changes folded in — `pending` carries the ones an
     /// earlier page met for messages that lie here.
+    #[must_use]
     pub fn page(
         &self,
         peer: &str,
@@ -437,281 +398,223 @@ impl Threads {
         n: usize,
         pending: HashMap<u64, (Delivery, Option<String>)>,
     ) -> Page {
-        let mut out = Page {
+        let pending = pending
+            .into_iter()
+            .filter_map(|(id, (delivery, reason))| {
+                Some(ThreadSettled {
+                    id: i64::try_from(id).ok()?,
+                    delivery,
+                    reason,
+                })
+            })
+            .collect();
+        let page = self.kept.page(
+            peer.to_string(),
+            before.and_then(|b| i64::try_from(b).ok()),
+            u32::try_from(n).unwrap_or(u32::MAX),
             pending,
-            ..Page::default()
-        };
-        let Ok(mut f) = std::fs::File::open(self.path(&Threads::file_of(peer))) else {
-            return out;
-        };
-        let Ok(size) = f.metadata().map(|m| m.len()) else {
-            return out;
-        };
-        let mut at = before.unwrap_or(size).min(size);
-        let mut read = |from: u64, len: usize| -> Option<Vec<u8>> {
-            let mut b = vec![0u8; len];
-            f.seek(SeekFrom::Start(from)).ok()?;
-            f.read_exact(&mut b).ok()?;
-            Some(b)
-        };
-        while out.messages.len() < n && at >= 8 {
-            let Some(len) = read(at - 4, 4).map(|t| u64::from(u32::from_be_bytes(len4(&t)))) else {
-                out.broken = true;
-                break;
-            };
-            let Some(start) = at.checked_sub(len + 8) else {
-                out.broken = true;
-                break;
-            };
-            let head = read(start, 4).map(|h| u64::from(u32::from_be_bytes(len4(&h))));
-            let sealed = usize::try_from(len).ok().and_then(|l| read(start + 4, l));
-            let (Some(head), Some(sealed)) = (head, sealed) else {
-                out.broken = true;
-                break;
-            };
-            let record = (head == len)
-                .then(|| self.sealer.unseal(&self.label(peer, start), &sealed))
-                .flatten()
-                .and_then(|b| String::from_utf8(b).ok())
-                .and_then(|t| Record::decode(&t));
-            match record {
-                None => {
-                    out.broken = true;
-                    break;
-                }
-                Some(Record::Settled {
-                    id,
-                    delivery,
-                    reason,
-                }) => {
-                    out.pending.insert(id, (delivery, reason));
-                }
-                Some(Record::Said {
-                    mine,
-                    who,
-                    text,
-                    delivery,
-                    reason,
-                }) => {
-                    let (delivery, reason) =
-                        out.pending.remove(&start).unwrap_or((delivery, reason));
-                    out.messages.push(Message {
-                        id: start,
-                        mine,
-                        who,
-                        text,
-                        delivery,
-                        reason,
-                    });
-                }
-            }
-            at = start;
+        );
+        Page {
+            messages: page
+                .messages
+                .into_iter()
+                .filter_map(|m| {
+                    Some(Message {
+                        id: u64::try_from(m.id).ok()?,
+                        mine: m.mine,
+                        who: m.who,
+                        text: m.text,
+                        delivery: m.delivery,
+                        reason: m.reason,
+                    })
+                })
+                .collect(),
+            before: page.before.and_then(|b| u64::try_from(b).ok()),
+            pending: page
+                .pending
+                .into_iter()
+                .filter_map(|s| Some((u64::try_from(s.id).ok()?, (s.delivery, s.reason))))
+                .collect(),
+            broken: page.broken,
         }
-        out.messages.reverse();
-        out.before = (at > 0 && !out.broken).then_some(at);
-        out
     }
-}
-
-fn len4(b: &[u8]) -> [u8; 4] {
-    [b[0], b[1], b[2], b[3]]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A sealer that binds the label as the kernel's does, so a record
-    /// moved to another offset does not open: the label and a length in
-    /// front, checked on the way back.
-    struct Labelled;
+    /// What a kernel would keep, held in memory: messages by the order
+    /// they came, their ids ten apart, and no record that is not a message.
+    #[derive(Default)]
+    struct Held {
+        index: Mutex<Vec<ThreadEntry>>,
+        people: Mutex<HashMap<String, ThreadPerson>>,
+        said: Mutex<HashMap<String, Vec<rhtn_ffi::threads::ThreadMessage>>>,
+        writes: Mutex<u32>,
+    }
 
-    impl Sealer for Labelled {
-        fn seal(&self, label: &str, bytes: &[u8]) -> Vec<u8> {
-            let mut out = (label.len() as u32).to_be_bytes().to_vec();
-            out.extend_from_slice(label.as_bytes());
-            out.extend_from_slice(bytes);
-            out
+    impl Kept for Held {
+        fn index(&self) -> Vec<ThreadEntry> {
+            self.index.lock().unwrap().clone()
         }
-        fn unseal(&self, label: &str, bytes: &[u8]) -> Option<Vec<u8>> {
-            let n = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
-            (bytes.get(4..4 + n)? == label.as_bytes()).then(|| bytes[4 + n..].to_vec())
+        fn write_index(&self, entries: Vec<ThreadEntry>) -> bool {
+            *self.index.lock().unwrap() = entries;
+            true
+        }
+        fn people(&self) -> HashMap<String, ThreadPerson> {
+            self.people.lock().unwrap().clone()
+        }
+        fn write_people(&self, people: HashMap<String, ThreadPerson>) -> bool {
+            *self.people.lock().unwrap() = people;
+            *self.writes.lock().unwrap() += 1;
+            true
+        }
+        fn append(&self, peer: String, record: ThreadRecord) -> Option<i64> {
+            let ThreadRecord::Said {
+                mine,
+                who,
+                text,
+                delivery,
+                reason,
+            } = record
+            else {
+                return Some(-1);
+            };
+            let mut all = self.said.lock().unwrap();
+            let thread = all.entry(peer).or_default();
+            let id = thread.len() as i64 * 10;
+            thread.push(rhtn_ffi::threads::ThreadMessage {
+                id,
+                mine,
+                who,
+                text,
+                delivery,
+                reason,
+            });
+            Some(id)
+        }
+        fn page(
+            &self,
+            peer: String,
+            before: Option<i64>,
+            n: u32,
+            _pending: Vec<ThreadSettled>,
+        ) -> ThreadPage {
+            let all = self.said.lock().unwrap();
+            let thread = all.get(&peer).cloned().unwrap_or_default();
+            let upto = before.map_or(thread.len(), |b| (b / 10) as usize);
+            let from = upto.saturating_sub(n as usize);
+            ThreadPage {
+                messages: thread[from..upto].to_vec(),
+                before: (from > 0).then(|| from as i64 * 10),
+                pending: vec![],
+                broken: false,
+            }
         }
     }
 
-    fn fresh(name: &str) -> (PathBuf, Threads) {
-        let d = std::env::temp_dir().join(format!("rhtn-threads-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        crate::platform::create_private(&d).unwrap();
-        let t = Threads::new(&d, "me", Box::new(Labelled));
-        (d, t)
+    fn threads() -> (Arc<Held>, Threads) {
+        let held = Arc::new(Held::default());
+        (held.clone(), Threads::new(held, "me"))
     }
 
-    fn said(mine: bool, text: &str) -> Record {
+    fn said(n: usize) -> Record {
         Record::Said {
-            mine,
-            who: if mine { "me" } else { "them" }.into(),
-            text: text.into(),
-            delivery: if mine {
-                Delivery::Sending
-            } else {
-                Delivery::Sent
-            },
+            mine: n.is_multiple_of(2),
+            who: "me".into(),
+            text: format!("message {n}"),
+            delivery: Delivery::Sent,
             reason: None,
         }
     }
 
+    // functional: APP-015
     #[test]
-    fn a_record_reads_back_as_the_phone_writes_it() {
-        let r = said(true, "hé \"there\"");
-        assert_eq!(Record::decode(&r.encode()), Some(r));
-        // the phone's own line, byte for byte as Threads.encode writes it
-        let phone = r#"{"settle":12,"delivery":"UNSENT","reason":"no session"}"#;
-        assert_eq!(
-            Record::decode(phone),
-            Some(Record::Settled {
-                id: 12,
-                delivery: Delivery::Unsent,
-                reason: Some("no session".into())
-            })
-        );
-        assert_eq!(Record::decode(r#"{"delivery":"LOST"}"#), None);
-    }
-
-    /// **Earlier messages, a page at a time** (the phone's "earlier
-    /// messages"): each page asked for is read before the one after it,
-    /// and asking past the file's start shows everything once.
-    #[test]
-    fn the_newest_page_and_as_many_earlier_as_were_asked_for_read_in_order() {
-        let (d, t) = fresh("earlier");
-        for i in 0..(2 * PAGE + 20) {
-            t.append("ab", &said(false, &format!("m{i}"))).unwrap();
+    fn the_newest_pages_are_read_together_oldest_first() {
+        let (_, t) = threads();
+        for n in 0..120 {
+            t.append("peer", &said(n)).unwrap();
         }
-        let only = t.newest("ab", 0);
-        assert_eq!(only.messages.len(), PAGE);
-        assert_eq!(only.messages[0].text, format!("m{}", PAGE + 20));
-        assert!(only.before.is_some());
-        let two = t.newest("ab", 1);
+        let newest = t.newest("peer", 0);
+        assert_eq!(newest.messages.len(), PAGE);
+        assert_eq!(newest.messages[0].text, "message 70");
+        assert!(newest.before.is_some());
+        let two = t.newest("peer", 1);
         assert_eq!(two.messages.len(), 2 * PAGE);
-        assert_eq!(two.messages[0].text, "m20");
-        assert_eq!(
-            two.messages.last().unwrap().text,
-            format!("m{}", 2 * PAGE + 19)
-        );
-        let all = t.newest("ab", 9);
-        assert_eq!(all.messages.len(), 2 * PAGE + 20);
-        assert_eq!(all.messages[0].text, "m0");
+        assert_eq!(two.messages[0].text, "message 20");
+        assert_eq!(two.messages.last().unwrap().text, "message 119");
+        // more pages asked for than there are stops at the thread's start
+        let all = t.newest("peer", 9);
+        assert_eq!(all.messages.len(), 120);
         assert_eq!(all.before, None);
-        let _ = std::fs::remove_dir_all(d);
+        // a thread nobody has is an empty page
+        assert_eq!(t.newest("nobody", 3), Page::default());
     }
 
+    // functional: APP-015
     #[test]
-    fn a_thread_appends_and_reads_back_a_page_at_a_time_with_its_settlements() {
-        let (d, t) = fresh("pages");
-        let mut ids = Vec::new();
-        for i in 0..5 {
-            ids.push(t.append("ab", &said(i % 2 == 0, &format!("m{i}"))).unwrap());
-        }
-        t.append(
-            "ab",
-            &Record::Settled {
-                id: ids[0],
-                delivery: Delivery::Sent,
-                reason: None,
-            },
-        )
-        .unwrap();
-        let newest = t.page("ab", None, 3, HashMap::new());
-        let texts: Vec<&str> = newest.messages.iter().map(|m| m.text.as_str()).collect();
-        assert_eq!(texts, ["m2", "m3", "m4"]);
-        assert_eq!(newest.before, Some(ids[2]));
-        assert!(
-            newest.pending.contains_key(&ids[0]),
-            "carried to the page it belongs to"
-        );
-        let older = t.page("ab", newest.before, 3, newest.pending);
-        assert_eq!(older.messages.len(), 2);
-        assert_eq!(
-            older.messages[0].delivery,
-            Delivery::Sent,
-            "the settlement folded in"
-        );
-        assert_eq!(
-            older.messages[1].delivery,
-            Delivery::Sent,
-            "theirs, as said"
-        );
-        assert_eq!(older.before, None);
-        assert!(!older.broken);
-        assert_eq!(t.page("nobody", None, 3, HashMap::new()), Page::default());
-        let _ = std::fs::remove_dir_all(d);
-    }
-
-    #[test]
-    fn a_record_moved_or_changed_stops_the_walk_where_it_lies() {
-        let (d, t) = fresh("moved");
-        t.append("ab", &said(false, "first")).unwrap();
-        t.append("ab", &said(false, "second")).unwrap();
-        // the other thread's file under this one's name: every label differs
-        let bytes = std::fs::read(d.join("dm/ab")).unwrap();
-        std::fs::write(d.join("dm/cd"), &bytes).unwrap();
-        let p = t.page("cd", None, 10, HashMap::new());
-        assert!(p.broken && p.messages.is_empty());
-        let mut cut = bytes.clone();
-        cut.truncate(bytes.len() - 3);
-        std::fs::write(d.join("dm/ab"), &cut).unwrap();
-        assert!(t.page("ab", None, 10, HashMap::new()).broken);
-        let _ = std::fs::remove_dir_all(d);
-    }
-
-    #[test]
-    fn the_index_names_each_thread_once_and_renames_in_place() {
-        let (d, t) = fresh("index");
-        assert!(t.index().is_empty());
-        t.list("ab", "ab").unwrap();
-        t.list("cd", "Carol").unwrap();
-        t.list("ab", "Alice").unwrap();
-        let names: Vec<(String, String)> =
+    fn a_thread_is_listed_once_and_renamed_in_place() {
+        let (held, t) = threads();
+        t.list("aa", "aa").unwrap();
+        t.list("bb", "Sam").unwrap();
+        t.list("aa", "Dana").unwrap();
+        t.list("aa", "Dana").unwrap();
+        let listed: Vec<(String, String)> =
             t.index().into_iter().map(|e| (e.peer, e.name)).collect();
         assert_eq!(
-            names,
-            [("ab".into(), "Alice".into()), ("cd".into(), "Carol".into())]
+            listed,
+            [("aa".into(), "Dana".into()), ("bb".into(), "Sam".into())]
         );
-        // another identity's sealer label does not open this index
-        let other = Threads::new(&d, "else", Box::new(Labelled));
-        assert!(other.index().is_empty());
-        let _ = std::fs::remove_dir_all(d);
+        assert!(t.index().iter().all(|e| e.by == "me" && !e.direct));
+        assert_eq!(held.index.lock().unwrap().len(), 2);
     }
 
     #[test]
-    fn what_is_chosen_about_a_party_is_kept_sealed_and_read_back() {
-        let (d, t) = fresh("people");
-        let peer = "ab".repeat(32);
-        t.choose(&peer, |c| {
-            c.muted = true;
-            c.unread = 2;
-            c.colour = Some("Teal".into());
+    fn a_choice_is_kept_when_it_is_made_and_nothing_chosen_is_not_written() {
+        let (held, t) = threads();
+        let c = t.choose("aa", |c| c.muted = true).unwrap();
+        assert!(c.muted);
+        assert_eq!(t.people().get("aa"), Some(&c));
+        // a count beside it, kept with it
+        t.choose("aa", |c| c.unread += 2).unwrap();
+        assert_eq!(held.people.lock().unwrap()["aa"].unread, 2);
+        // back to nothing chosen is nothing written of them
+        t.choose("aa", |c| *c = Chosen::default()).unwrap();
+        assert!(held.people.lock().unwrap().is_empty());
+        assert!(t.people().is_empty());
+        // **written whenever it is made**, changed or not, as the phone does
+        let before = *held.writes.lock().unwrap();
+        t.choose("aa", |_| {}).unwrap();
+        assert_eq!(*held.writes.lock().unwrap(), before + 1);
+    }
+
+    #[test]
+    fn an_unattributed_arrival_is_held_while_this_runs_and_is_not_written() {
+        let (held, t) = threads();
+        t.choose("aa", |c| {
             c.unverified = true;
+            c.unread += 1;
         })
         .unwrap();
-        let bytes = std::fs::read(d.join(PEOPLE)).unwrap();
-        assert!(Labelled.unseal("me/dm/people", &bytes).is_some());
-        assert!(Labelled.unseal("them/dm/people", &bytes).is_none());
-        let back = Threads::new(&d, "me", Box::new(Labelled)).people();
+        assert!(t.people()["aa"].unverified);
+        // what the kernel was handed says nothing of it
         assert_eq!(
-            back.get(&peer),
-            Some(&Chosen {
-                colour: Some("Teal".into()),
-                muted: true,
-                silent: false,
-                blocked: false,
-                unread: 2,
-                unverified: true,
-            })
+            held.people.lock().unwrap()["aa"],
+            ThreadPerson {
+                unread: 1,
+                ..ThreadPerson::default()
+            }
         );
-        // back to nothing chosen and nothing unread, the party is not kept
-        t.choose(&peer, |c| *c = Chosen::default()).unwrap();
+        // seen, with nothing else chosen: still marked, though nothing is kept
+        t.choose("aa", |c| c.unread = 0).unwrap();
+        assert!(held.people.lock().unwrap().is_empty());
+        assert!(t.people()["aa"].unverified);
+        // and a window opened afresh over the same store does not have it
+        let again = Threads::new(held, "me");
+        assert!(again.people().is_empty());
+        // an attributed arrival clears it
+        t.choose("aa", |c| c.unverified = false).unwrap();
         assert!(t.people().is_empty());
-        let _ = std::fs::remove_dir_all(d);
     }
 }

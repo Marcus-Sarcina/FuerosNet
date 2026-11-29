@@ -83,6 +83,17 @@ fn elapsed(started: Option<std::time::Instant>) -> u64 {
 pub(crate) struct TracedStorage(pub(crate) Arc<dyn Storage>);
 
 impl Storage for TracedStorage {
+    // appends and ranged reads go straight through: a thread is read and
+    // written a record at a time, and a line for each would be the trace
+    fn append(&self, name: String, bytes: Vec<u8>) -> bool {
+        self.0.append(name, bytes)
+    }
+    fn size(&self, name: String) -> u64 {
+        self.0.size(name)
+    }
+    fn read_at(&self, name: String, at: u64, len: u32) -> Option<Vec<u8>> {
+        self.0.read_at(name, at, len)
+    }
     fn read(&self, name: String) -> Option<Vec<u8>> {
         let shown = tracing::event_enabled!(target: "platform", tracing::Level::DEBUG)
             .then(|| name.clone());
