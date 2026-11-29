@@ -5289,6 +5289,17 @@ before first contact, removes the dependence on patron reachability at the
 moment of contact, and stops the patron learning who its subordinate is talking
 to.
 
+**A staple counts only from an issuer the relying party can place** [author,
+2026-11-29]. Its own evidence must put the issuer in the role the attestation
+claims for that subject: its own records of the subject's relationships where
+it holds any, and otherwise the subject's locator, walked from the anchor its
+introduction carries. A staple whose issuer it cannot place establishes
+nothing, and the party proceeds as it does with none (`wire-format.md` §7.1).
+**So stapling is most effective for the observers with the most connections
+into the subject's own subnet** [author, 2026-11-29]. A more distant observer,
+such as a user who does not share that subnet, has a currency for the subject
+that is less certain on average.
+
 **The fallback undoes that last property, which is why it is a fallback.** Querying tells the subject's patron that someone is evaluating or being
 introduced to their subordinate, and repeated queries would map relationship
 formation. Three things bound it, and the encoding is `wire-format.md` §7.1's

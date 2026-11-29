@@ -1,5 +1,5 @@
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 60 and seed 6454035808982510675 with 4 workers on 32 cores with 21461MB heap and 64MB offheap memory [pid: 475709] (Linux 7.0.0-38-generic amd64, Eclipse Adoptium 21.0.12.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 47 and seed -4573110104536946870 with 4 workers on 32 cores with 21461MB heap and 64MB offheap memory [pid: 746496] (Linux 7.0.0-38-generic amd64, Eclipse Adoptium 21.0.12.1 x86_64, MSBDiskFPSet, DiskStateQueue).
 Parsing file /home/aspiringsavage/Documents/FuerosNet/models/tla/PartitionMerge.tla
 Parsing file /tmp/Naturals.tla
 Parsing file /tmp/FiniteSets.tla
@@ -8,9 +8,9 @@ Semantic processing of module Naturals
 Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module PartitionMerge
-Starting... (2026-11-29 09:22:39)
+Starting... (2026-11-29 10:53:19)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-11-29 09:22:39.
+Finished computing initial states: 1 distinct state generated at 2026-11-29 10:53:19.
 Error: Invariant SelfTruth is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -50,7 +50,7 @@ State 4: <Adopt line 202, col 3 to line 212, col 28 of module PartitionMerge>
 /\ events = 3
 /\ severed = {}
 
-402 states generated, 243 distinct states found, 210 states left on queue.
+360 states generated, 211 distinct states found, 183 states left on queue.
 The depth of the complete state graph search is 5.
 The average outdegree of the complete state graph is 8 (minimum is 0, the maximum 11 and the 95th percentile is 11).
-Finished in 00s at (2026-11-29 09:22:39)
+Finished in 00s at (2026-11-29 10:53:19)

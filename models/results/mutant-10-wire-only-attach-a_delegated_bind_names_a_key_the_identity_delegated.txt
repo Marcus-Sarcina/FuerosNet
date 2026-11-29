@@ -14,8 +14,10 @@ begin
 
 // Function signature and definition of the equational theory E
 
-functions: fst/1, h/1, pair/2, pk/1, sign/2, snd/1, true/0, verify/3
+functions: adec/2, aenc/2, fst/1, h/1, pair/2, pk/1, sign/2, snd/1,
+           true/0, verify/3
 equations:
+    adec(aenc(x.1, pk(x.2)), x.2) = x.1,
     fst(<x.1, x.2>) = x.1,
     snd(<x.1, x.2>) = x.2,
     verify(sign(x.1, x.2), x.1, pk(x.2)) = true
@@ -193,7 +195,8 @@ rule (modulo E) Client_Finish_Delegated:
    [
    Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
         >
-   )
+   ),
+   !SessionUnder( $C, $S, presented )
    ]
 
   /*
@@ -210,7 +213,8 @@ rule (modulo E) Client_Finish_Delegated:
      [
      Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
           >
-     )
+     ),
+     !SessionUnder( $C, $S, presented )
      ]
     variants (modulo AC)
     1. $C    = $C.17
@@ -300,7 +304,8 @@ rule (modulo E) Client_Finish_Held:
    [
    Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
         >
-   )
+   ),
+   !SessionUnder( $C, $S, presented )
    ]
 
   /*
@@ -318,7 +323,8 @@ rule (modulo E) Client_Finish_Held:
      [
      Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
           >
-     )
+     ),
+     !SessionUnder( $C, $S, presented )
      ]
     variants (modulo AC)
     1. $C    = $C.13
@@ -337,6 +343,15 @@ rule (modulo E) Client_Finish_Held:
        sig   = sign(<'attach', $C.20, $S.22, ~nc.23>, x.38)
        z     = true
   */
+
+rule (modulo E) Operator_Reopens:
+   [ !SessionUnder( $O, $O, presented ), !Ltk( $O, ~sko ) ]
+  --[ Reopened( $O, $R, presented, h(<'package-at-rest', ~sko, $R>) ) ]->
+   [
+   Out( aenc(<'reopen', $R, h(<'package-at-rest', ~sko, $R>)>, presented) )
+   ]
+
+  /* has exactly the trivial AC variant */
 
 rule (modulo E) Server_Bind:
    [
@@ -791,6 +806,41 @@ guarded formula characterizing all counter-examples:
 */
 by sorry
 
+lemma a_reopen_key_reaches_only_the_operators_node:
+  all-traces
+  "∀ O R k key #i #j.
+    ((Reopened( O, R, k, key ) @ #i) ∧ (K( key ) @ #j)) ⇒
+    ((∃ #c. Compromised( O ) @ #c) ∨ (∃ #s. InstanceSeized( O ) @ #s))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ O R k key #i #j.
+  (Reopened( O, R, k, key ) @ #i) ∧ (K( key ) @ #j)
+ ∧
+  (∀ #c. (Compromised( O ) @ #c) ⇒ ⊥) ∧
+  (∀ #s. (InstanceSeized( O ) @ #s) ⇒ ⊥)"
+*/
+by sorry
+
+lemma a_package_is_reopened_honestly:
+  exists-trace
+  "∃ O R k key #d #i.
+    (((((Delegated( O, k ) @ #d) ∧ (Reopened( O, R, k, key ) @ #i)) ∧
+       (#d < #i)) ∧
+      (¬(∃ A #x. Compromised( A ) @ #x))) ∧
+     (¬(∃ A #x. InstanceSeized( A ) @ #x))) ∧
+    (¬(∃ A #x. SignedWithoutTransition( A ) @ #x))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ O R k key #d #i.
+  (Delegated( O, k ) @ #d) ∧ (Reopened( O, R, k, key ) @ #i)
+ ∧
+  (#d < #i) ∧
+  (∀ A #x. (Compromised( A ) @ #x) ⇒ ⊥) ∧
+  (∀ A #x. (InstanceSeized( A ) @ #x) ⇒ ⊥) ∧
+  (∀ A #x. (SignedWithoutTransition( A ) @ #x) ⇒ ⊥)"
+*/
+by sorry
+
 lemma a_delivery_is_reachable:
   exists-trace
   "∃ S R ns m #i.
@@ -833,7 +883,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-10-wire-only-attach-a_delegated_bind_names_a_key_the_identity_delegated.spthy
 
-  processing time: 5.48s
+  processing time: 6.17s
   
   attach_completes_honestly (exists-trace): analysis incomplete (1 steps)
   attach_is_executable (exists-trace): analysis incomplete (1 steps)
@@ -844,6 +894,8 @@ analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-10-wire
   a_delegated_client_is_bound (exists-trace): analysis incomplete (1 steps)
   queued_data_reaches_only_the_authenticated_peer (all-traces): analysis incomplete (1 steps)
   client_authentication (all-traces): analysis incomplete (1 steps)
+  a_reopen_key_reaches_only_the_operators_node (all-traces): analysis incomplete (1 steps)
+  a_package_is_reopened_honestly (exists-trace): analysis incomplete (1 steps)
   a_delivery_is_reachable (exists-trace): analysis incomplete (1 steps)
   client_commit_is_injective (all-traces): analysis incomplete (1 steps)
 

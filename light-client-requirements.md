@@ -960,6 +960,12 @@ nothing below reaches across them.
   delegation the staple carries is what joins that key to the issuer whose
   material you hold; a staple whose delegation names a different key is
   malformed, not merely stale.
+- **Count a staple only from an issuer you can place** [author, 2026-11-29].
+  What you hold must put the issuer in the role the attestation claims for
+  that subject: your own records of the subject's relationships, or the
+  subject's locator, walked from the anchor its introduction carries. One you
+  cannot place tells you nothing, and you go on as with no staple at all
+  (`wire-format.md` §7.1; design §12.6.5).
 - **A wake endpoint is the user's choice and nobody else's** (design §14.1.5).
   Obtain it from a service they picked, hand it to your node with the key its
   body is encrypted to, and refresh it: an endpoint is stable while valid, not

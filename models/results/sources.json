@@ -22,10 +22,10 @@
     },
     "IssuerAuthorisation.txt": {
       "tla/IssuerAuthorisation.cfg": "470536c73cd9512048cfc109fc7443c74af2c7993d28266f3d77663074bc6580",
-      "tla/IssuerAuthorisation.tla": "09cd45e8d9e064b75fdb2c23d50bc807f53cdef3bbb7efd795a607c02b26082b"
+      "tla/IssuerAuthorisation.tla": "c86d5870121b22a0eafd7d8b17b64f5bec1400cb0c51cfacd34016ea860aadd1"
     },
     "IssuerAuthorisation_Mutation.txt": {
-      "tla/IssuerAuthorisation.tla": "09cd45e8d9e064b75fdb2c23d50bc807f53cdef3bbb7efd795a607c02b26082b",
+      "tla/IssuerAuthorisation.tla": "c86d5870121b22a0eafd7d8b17b64f5bec1400cb0c51cfacd34016ea860aadd1",
       "tla/IssuerAuthorisation_Mutation.cfg": "1397333cd3189a229a91cc63c39d145c99c7f4ce4a8027d668ab34bc921b44d2"
     },
     "PartitionMerge.txt": {
@@ -85,7 +85,7 @@
       "tamarin/wire-only/recovery.spthy": "361181ba17ebea2f0e9d56358230aa67e75856fb674e077dff23df47a576b949"
     },
     "mutant-10-wire-only-attach-a_delegated_bind_names_a_key_the_identity_delegated.txt": {
-      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
+      "tamarin/wire-only/attach.spthy": "1822aa7bf0a8f5e5e654bbc30a6becc4835d9e1debaf80f769ee6bb58d025cc9"
     },
     "mutant-11-local-exchange-an_accepted_anchor_was_derived_by_both.txt": {
       "tamarin/local/exchange.spthy": "28c6af099e3189af01dc74a4586c4f41708884480951403e979003ddba57a773"
@@ -106,10 +106,13 @@
       "tamarin/wire-only/ceremony.spthy": "e5fa0414e11d3bcd19c439493de694464710bc030b98c22eed6ef7356e609066"
     },
     "mutant-17-wire-only-currency-a_delegated_attestation_names_a_key_the_issuer_delegated.txt": {
-      "tamarin/wire-only/currency.spthy": "da7e8dd81fb30fba09d97be7878957187550c8b94744725bb6778165746bee43"
+      "tamarin/wire-only/currency.spthy": "20ff9056037a46cfe259b26a558efa325fb852ebc12fc26a0d4a666a08a412ef"
     },
     "mutant-18-local-device-session-the_secrets_are_read_only_by_one_who_read_the_screen.txt": {
       "tamarin/local/device-session.spthy": "42db05b591c6e79b9830b15fd5e2064ba1edc0214693cbf4678a2bf60108d6d4"
+    },
+    "mutant-19-wire-only-attach-a_reopen_key_reaches_only_the_operators_node.txt": {
+      "tamarin/wire-only/attach.spthy": "1822aa7bf0a8f5e5e654bbc30a6becc4835d9e1debaf80f769ee6bb58d025cc9"
     },
     "mutant-2-wire-only-recovery-recognition_binds_the_successor.txt": {
       "tamarin/wire-only/recovery.spthy": "361181ba17ebea2f0e9d56358230aa67e75856fb674e077dff23df47a576b949"
@@ -130,19 +133,19 @@
       "tamarin/compliant/ceremony.spthy": "76243b57182726617f005d0d27b699fa8ea4db0b06c3728c299f31e927fa20c0"
     },
     "mutant-8-wire-only-attach-a_delegated_bind_names_a_key_the_identity_delegated.txt": {
-      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
+      "tamarin/wire-only/attach.spthy": "1822aa7bf0a8f5e5e654bbc30a6becc4835d9e1debaf80f769ee6bb58d025cc9"
     },
     "mutant-9-wire-only-attach-a_delegated_bind_names_a_key_the_identity_delegated.txt": {
-      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
+      "tamarin/wire-only/attach.spthy": "1822aa7bf0a8f5e5e654bbc30a6becc4835d9e1debaf80f769ee6bb58d025cc9"
     },
     "wire-only-attach.txt": {
-      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
+      "tamarin/wire-only/attach.spthy": "1822aa7bf0a8f5e5e654bbc30a6becc4835d9e1debaf80f769ee6bb58d025cc9"
     },
     "wire-only-ceremony.txt": {
       "tamarin/wire-only/ceremony.spthy": "e5fa0414e11d3bcd19c439493de694464710bc030b98c22eed6ef7356e609066"
     },
     "wire-only-currency.txt": {
-      "tamarin/wire-only/currency.spthy": "da7e8dd81fb30fba09d97be7878957187550c8b94744725bb6778165746bee43"
+      "tamarin/wire-only/currency.spthy": "20ff9056037a46cfe259b26a558efa325fb852ebc12fc26a0d4a666a08a412ef"
     },
     "wire-only-query.txt": {
       "tamarin/wire-only/query.spthy": "91248520ef49714f416cbc5321fa7230970e4ff14b9ec33fd9322c0f1737c787"

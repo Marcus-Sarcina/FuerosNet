@@ -183,11 +183,17 @@ rule Expire_Epoch:
   attestation calling itself anyone's patron.  The wire cannot prevent that
   and this theory does not pretend otherwise.
 
-  THE CHECK IS THE RELYING PARTY'S, AGAINST ITS OWN RECORDS.  `!Authorised`
-  is indexed by the RELYING party as well as the issuer, because trust is
-  per-observer (design Section 16.1) and no topology is shared.  A party
-  inside the horizon holds the adoption records that say who may issue for
-  whom; one outside does not, and has no basis to accept on this ground.
+  THE CHECK IS THE RELYING PARTY'S, AGAINST ITS OWN EVIDENCE.  wire Section
+  7.1 [author, 2026-11-29]: "a relying party counts an attestation only
+  where its own evidence places field 6 in that role for field 1: its own
+  records of the subject's relationships where it holds any, and otherwise
+  the subject's locator, walked from the anchor its introduction carries".
+  `!Authorised` is that evidence, however come by, and it is indexed by the
+  RELYING party as well as the issuer, because trust is per-observer (design
+  Section 16.1) and no topology is shared.  A party with neither kind
+  counts nothing, which design Section 12.6.5 says of distance: "stapling
+  is most effective for the observers with the most connections into the
+  subject's own subnet".
 */
 
 rule Records_Patron:

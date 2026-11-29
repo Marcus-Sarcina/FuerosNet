@@ -351,6 +351,10 @@ MUTATIONS=(
   # is public, in place of the secret only the screen carries: the identity's
   # encryption secrets are then read with no screen read.
   'local/device-session|the_secrets_are_read_only_by_one_who_read_the_screen|h(<'"'"'rhtn/1:device-session'"'"', s>)|h(<'"'"'rhtn/1:device-session'"'"', dpk>)'
+  # wire-only/attach, Reopen -- the client-side comparison deleted again,
+  # this time for what rides on it: a captured delegation, a handshake under
+  # the adversary's own key, and a sealed package's key sent to that key.
+  'wire-only/attach|a_reopen_key_reaches_only_the_operators_node|, Eq(named, presented)             // (c)|, Eq(presented, presented)         // (c)'
 )
 
 echo "=== 3c. Theory mutations: each must FALSIFY ==="

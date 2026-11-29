@@ -2861,6 +2861,15 @@ consumer must be able to weight a secondhand attestation lower. Note the rule it
 encodes: attestations are **issued fresh, never extended stale.** There is no
 "extend" operation and no field for one, deliberately.
 
+**Field 5 is a claim, and a relying party counts an attestation only where its
+own evidence places field 6 in that role for field 1** [author, 2026-11-29]:
+its own records of the subject's relationships where it holds any, and
+otherwise the subject's locator, walked from the anchor its introduction
+carries. The signature says who signed and nothing of where that party stands.
+An attestation whose issuer the relying party cannot so place is read as
+absent, never as an authentication failure; what that makes of a distant
+party's currency is design §12.6.5's to say.
+
 **Stapling**: an introduction carries the attestation inline, so a
 recipient verifies locally rather than querying. Genesis identities omit it
 entirely — currency is vacuous with no history.

@@ -583,11 +583,11 @@ fn expiry_is_decided_against_the_relying_partys_own_clock() {
     assert_eq!(fab.request_count(REQUEST_CURRENCY), 1);
 }
 
-// functional: CUR-003
-/// Not a catalogue entry: the relying party places the issuer.  A staple
-/// signed by a party that does not stand where it claims for the subject
-/// establishes nothing, and one this node cannot place at all is not
-/// current either.
+// acceptance: CUR-23
+/// The relying party places the issuer (`wire-format.md` §7.1) [author,
+/// 2026-11-29].  A staple signed by a party that does not stand where it
+/// claims for the subject establishes nothing, and one this node cannot
+/// place at all is not current either.
 #[test]
 fn a_staple_from_an_issuer_the_relying_party_cannot_place_is_not_current() {
     let relying = ladder_view("alice");

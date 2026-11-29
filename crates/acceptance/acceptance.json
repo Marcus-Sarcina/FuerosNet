@@ -3521,6 +3521,36 @@
   "interpretation": null
  },
  {
+  "id": "CUR-23",
+  "area": "currency",
+  "gap": "currency",
+  "title": "Count a staple only from an issuer you can place on the rung it claims",
+  "milestone": "after-5",
+  "kind": "negative",
+  "spec": [
+   "wire-format.md §7.1",
+   "design §12.6.5"
+  ],
+  "rule": [
+   {
+    "where": "wire-format.md §7.1",
+    "text": "a relying party counts an attestation only where its own evidence places field 6 in that role for field 1"
+   },
+   {
+    "where": "design §12.6.5",
+    "text": "A staple whose issuer it cannot place establishes nothing"
+   }
+  ],
+  "given": "Relying party R holds the subject's patron P and P's sibling T in its own table. A second party B holds nothing of the subject.",
+  "when": "R reads a well-formed, unexpired attestation for the subject signed by a stranger as patron, by T as patron, and by T as sibling. B reads T's attestation handed no patron, and then P's handed P as the subject's patron from its introduction.",
+  "then": "R takes T's attestation as sibling for current and neither of the others. B takes none while it can place nobody, and takes P's once the introduction has named P. No reading is an authentication failure.",
+  "oracle": "behaviour",
+  "interpretation": null,
+  "families": [
+   "CUR-013"
+  ]
+ },
+ {
   "id": "DEC-01",
   "area": "decoder",
   "gap": "decoder",

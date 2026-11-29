@@ -1,11 +1,11 @@
 {
  "specs": {
-  "network-design.md": "782fb43fdada8704657fd9c1179cae7e176267775eafd079bf712db233f36750",
-  "wire-format.md": "25513602cc8343192e27337babd31933a303188f65e0c4d288232dcae1d50ad5",
-  "light-client-requirements.md": "b29784e2d374a12dfdd9fcc302282adbc7edb5e9541338ae93492fa11e91d001",
+  "network-design.md": "cea528526e545b06558266dffb02c487a8d99627c0bbff94e7ebbf9a7cae453d",
+  "wire-format.md": "1918c105929e543510bbaf6422141c35e47396ae0f26e816e97916b3f73e9efc",
+  "light-client-requirements.md": "9c2c67059d1d1c540c4df1791f283842b9aa485b3283f8b04c29e35009969f52",
   "infra-client-requirements.md": "f8bb3c86a9a63d2187df8b0b218ed65a23bc8c2c23be428ac055f1da4eb44488",
   "resource-requirements.md": "85672edfcd740ce5d5808d8f9cc32feb4a3817277408333409eb4a8dd02e417b",
-  "functional_tests.md": "c26b8980b01c0df87774a6cddb7a94dafdaf667013488a4bcac157dbb29bac9b"
+  "functional_tests.md": "5e646a4123ef6c36d43ffa1c7cd6837fd5182f726f4708e104cb0867c83e73cd"
  },
  "accepted": "2026-11-29",
  "note": "the documents crates/check.sh last passed against; rewritten only by tools/pincheck.py --accept"

@@ -300,6 +300,7 @@ The Cargo workspace has **22 crates** (`crates/Cargo.toml`). Components below fo
 | CUR-010 | C | Concurrent valid rotation heirs do not gain a single global currency winner. Keep local lineage choice and contradictory evidence visible; absence of currency cannot freeze every other operation during an issuer outage. | D §§9.0.2, 12.6.5 |
 | CUR-011 | S | A currency attestation whose current key (field 2) differs from its subject (field 1) is a valid message and is accepted, not rejected for the difference: field 2 equal to field 1 is not required. This is the honest rotation-report and fork-signal form. Acceptance CUR-20. | W §7.1 |
 | CUR-012 | C | A currency attestation never redirects the addressed key. A relying party addresses the key it holds by participant-authored evidence, a signed locator or a rotation adoption, and reads field 2 only as a rotation/fork signal; a lone attestation naming a differing current key does not move the addressed key onto field 2. Acceptance CUR-19. | W §7.1; D §§12.1, 12.6.5 |
+| CUR-013 | C | **Count a currency attestation only from an issuer the relying party's own evidence places in the claimed role for that subject** [author, 2026-11-29]: its own records of the subject's relationships, or the subject's locator walked from the anchor its introduction carries. Cover an issuer placed on the rung it claims, a placed party claiming another rung, a stranger with a well-formed signature, and a relying party that holds nothing of the subject and is handed no patron. An attestation whose issuer cannot be placed is read as absent, never as an authentication failure, and nothing waits on it. Acceptance CUR-23. | W §7.1; D §12.6.5; L §4 |
 
 ## 3.3 Transport, sessions, mailbox, node keys and wake
 
@@ -1147,7 +1148,7 @@ Open local parameters are not all specification defects: cache TTLs, queue cap, 
 
 ## 10. Document baseline and coverage totals
 
-This specification contains **641 numbered requirement/test families** across **27 ID prefixes**, in addition to the dispatch, boundary, retention and source-coverage matrices. They specify work to verify; they do not report executed passes.
+This specification contains **642 numbered requirement/test families** across **27 ID prefixes**, in addition to the dispatch, boundary, retention and source-coverage matrices. They specify work to verify; they do not report executed passes.
 
 | Prefix | Families |
 |---|---:|
@@ -1157,7 +1158,7 @@ This specification contains **641 numbered requirement/test families** across **
 | ARC | 19 |
 | TOP | 49 |
 | RES | 17 |
-| CUR | 12 |
+| CUR | 13 |
 | NET | 36 |
 | SES | 25 |
 | MAIL | 23 |

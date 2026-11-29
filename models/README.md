@@ -16,7 +16,7 @@ verification result comes from the tool." Re-run everything with
 
 Current status: 3 Python assertion families, 5 TLA+ models (invariants +
 temporal properties), and **13 Tamarin theories in three trees** —
-`wire-only/` (55 lemmas), `compliant/` (33) and `local/` (14). Counted from
+`wire-only/` (57 lemmas), `compliant/` (33) and `local/` (14). Counted from
 what the tool reported in `results/`, not from the source: the
 `compliant/` figure had stood at 29 since before `attach.spthy` and
 `recovery.spthy` grew, and is corrected here [2026-09-29]; `local/` had
@@ -374,7 +374,17 @@ the honest protocol and so proves every security lemma vacuously.
   queued messages"*. The authenticated identity and the claimed identity are
   separate terms in the model, which is what lets the attack be expressed at
   all; delete the equality check and that lemma falsifies while
-  `client_authentication` stays verified. Eleven lemmas.
+  `client_authentication` stays verified. **A sealed package's key reaches
+  only its operator's node** (`a_reopen_key_reaches_only_the_operators_node`,
+  added 2026-11-29; `wire-format.md` §8.2, `Reopen`): the one secret in the
+  theory, sent by an operator's client on a session it opened to its own
+  identity and bound by delegation, and read by nobody unless the operator's
+  key or the instance's delegated key is taken. The transport is abstracted
+  as encryption to the key the handshake presented, which has no forward
+  secrecy and no address, so the carve-out is a seizure at any time and a
+  copied image holding the delegated key is a seized instance. The mutation
+  that deletes the comparison of the delegated key with the presented one
+  falsifies it. Thirteen lemmas.
 
   `client_commit_is_injective` is named that rather than `no_replay`, because
   it follows from linear-fact consumption rather than from the signature —
@@ -437,9 +447,13 @@ the honest protocol and so proves every security lemma vacuously.
   **binds its issuer identity and claimed role**, so one issued as a sibling
   cannot be re-presented as a patron's; and **acceptance names an issuer the
   relying party's own records authorise** for that subject in that role.
-  `!Authorised` is indexed by the relying party, because trust is per-observer
-  (§16.1) and no topology is shared — a party outside the horizon holds no
-  such record and accepts nothing on this ground. **The attestation is signed
+  That is `wire-format.md` §7.1's rule [author, 2026-11-29], *"a relying
+  party counts an attestation only where its own evidence places field 6 in
+  that role for field 1"*, and until it was written the premise had no
+  sentence behind it. `!Authorised` is indexed by the relying party, because
+  trust is per-observer (§16.1) and no topology is shared: a party with no
+  record of the subject's relationships and no locator to walk counts
+  nothing. **The attestation is signed
   under the issuer's node's delegated key, with the delegation beside it**
   (`wire-format.md` §7.1, fields 7 and 8), modelled since 2026-11-29: a
   verifier checks the signature against the key the delegation names and

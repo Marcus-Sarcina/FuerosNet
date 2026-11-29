@@ -1,6 +1,6 @@
 # Verifier selection — the reasonableness criterion
 
-Generated against `wire-format.md` `25513602cc834319…`, `network-design.md` `782fb43fdada8704…` and `light-client-requirements.md` `b29784e2d374a12d…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `1918c105929e5435…`, `network-design.md` `cea528526e545b06…` and `light-client-requirements.md` `9c2c67059d1d1c54…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** See
 [README.md](README.md). *The nonce-commitment, seed and hash-rank vectors that

@@ -80,11 +80,12 @@ WHAT SECTION 9.1 HAS SINCE ADDED, AND HOW MUCH OF IT IS HERE
 
   NOT CARRIED.  `AttachAck` field 7, the adoption that placed the identity,
   which the device checks from its own bytes (both signatures): nothing in
-  the session's authentication rests on it.  `Reopen` (control frame 8,
-  wire Section 8.2), by which an operator's client gives its node a sealed
-  package's key "On this session and nowhere else": a secret that rides on
-  the delegated bind and on the transport's confidentiality, and this
-  theory, having no channel, states no secrecy lemma of anything.
+  the session's authentication rests on it.
+
+  CARRIED SINCE 2026-11-29: `Reopen` (control frame 8, wire Section 8.2), by
+  which an operator's client gives its node a sealed package's key "On this
+  session and nowhere else".  It is the one secret here, it rides on the
+  delegated bind, and the channel it crosses is abstracted; see the rule.
 
 HOW TO READ A TAMARIN THEORY (for a first-time reader)
   Tamarin proves properties of protocols in the SYMBOLIC (Dolev-Yao) model:
@@ -124,7 +125,7 @@ HOW TO READ A TAMARIN THEORY (for a first-time reader)
 
 begin
 
-builtins: signing, hashing
+builtins: signing, hashing, asymmetric-encryption
 /*
   `signing` gives us:
     sign(m, sk)              -- signature of message m under secret key sk
@@ -384,7 +385,8 @@ rule Client_Finish_Delegated:
     , BoundByDelegation($C, $S, presented)
     , Claims($C, $S, $Claim)
     , ClientAuthSigned($C, $S, ns, $Claim) ]->
-    [ Out(<$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)>) ]
+    [ Out(<$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)>)
+    , !SessionUnder($C, $S, presented) ]
 
 /*  CHECK 2, DELEGATED FORM, the delegation already held.  wire Section
     9.1's second bind: nothing arrives on the connection but the response,
@@ -400,7 +402,40 @@ rule Client_Finish_Held:
     , BoundByDelegation($C, $S, presented)
     , Claims($C, $S, $Claim)
     , ClientAuthSigned($C, $S, ns, $Claim) ]->
-    [ Out(<$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)>) ]
+    [ Out(<$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)>)
+    , !SessionUnder($C, $S, presented) ]
+
+/*
+--------------------------------------------------------------------------------
+  REOPEN -- `wire-format.md` Section 8.2, control frame 8
+--------------------------------------------------------------------------------
+  A node's operator gives a sealed package its key [author, 2026-11-22]:
+  "derived from the operator's signing seed and the resource ... Never
+  stored ... On this session and nowhere else: its handshake pinned the
+  node's key under the operator's delegation at the address their records
+  name, so an image served at any other is never given one".
+
+  THE OPERATOR'S CLIENT AND ITS NODE ARE ONE IDENTITY, the client holding
+  the seed and the node a delegation, so the rule below fires only on a
+  session a client opened to ITS OWN identity and bound by delegation --
+  `!SessionUnder($O, $O, presented)`.
+
+  THE CHANNEL IS ABSTRACTED AS ENCRYPTION TO THE KEY THE HANDSHAKE
+  PRESENTED.  This theory has no transport, so what stands for "on this
+  session" is that only the holder of the presented key's private half reads
+  the frame.  Two things that abstraction does not have.  FORWARD SECRECY:
+  the real exchange is ephemeral, so a key seized later opens nothing sent
+  earlier; here it opens everything, and the lemma's carve-out is a seizure
+  AT ANY TIME, which claims less than the transport gives.  THE ADDRESS: "at
+  the address their records name" is what keeps the key from a copied image
+  answering elsewhere, and a copy that holds the delegated key is, to this
+  theory, a seized instance.
+*/
+rule Operator_Reopens:
+    [ !SessionUnder($O, $O, presented)
+    , !Ltk($O, ~sko) ]
+  --[ Reopened($O, $R, presented, h(<'package-at-rest', ~sko, $R>)) ]->
+    [ Out(aenc(<'reopen', $R, h(<'package-at-rest', ~sko, $R>)>, presented)) ]
 
 /*
   The Eq(...) action above is turned into a genuine equality CHECK by the
@@ -712,6 +747,35 @@ lemma client_authentication:
          | (Ex #k. InstanceSeized(A) @ #k & #k < #i) )"
     // The seized-device carve-out in this direction is a seized desktop or
     // instrument: it holds A's delegated key and answers as A for the window.
+
+/*  A PACKAGE'S KEY REACHES ONLY THE OPERATOR'S NODE.  What the operator's
+    client sends on the session is read by nobody unless the operator's own
+    key is taken, from which the key is derived and under which any
+    delegation can be signed, or the instance holding the delegated key is.
+    It rests on the delegated bind: the client encrypts to the key the
+    handshake presented, and that key is one the operator's identity
+    delegated.
+
+    MUTATION-TESTED: replace `Eq(named, presented)` in Client_Finish_Delegated
+    with a tautology and this falsifies -- a captured delegation, a handshake
+    under the adversary's own key, and the package's key sent to it.        */
+lemma a_reopen_key_reaches_only_the_operators_node:
+  all-traces
+  "All O R k key #i #j.
+     Reopened(O, R, k, key) @ #i & K(key) @ #j
+     ==> ( (Ex #c. Compromised(O) @ #c)
+         | (Ex #s. InstanceSeized(O) @ #s) )"
+
+/*  SANITY: the operator reopens a package with nothing compromised.        */
+lemma a_package_is_reopened_honestly:
+  exists-trace
+  "Ex O R k key #d #i.
+       Delegated(O, k) @ #d
+     & Reopened(O, R, k, key) @ #i
+     & #d < #i
+     & not(Ex A #x. Compromised(A) @ #x)
+     & not(Ex A #x. InstanceSeized(A) @ #x)
+     & not(Ex A #x. SignedWithoutTransition(A) @ #x)"
 
 /*  ANTI-VACUITY: an attach reaches a delivery with nobody compromised.      */
 lemma a_delivery_is_reachable:

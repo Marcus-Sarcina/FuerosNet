@@ -14,8 +14,10 @@ begin
 
 // Function signature and definition of the equational theory E
 
-functions: fst/1, h/1, pair/2, pk/1, sign/2, snd/1, true/0, verify/3
+functions: adec/2, aenc/2, fst/1, h/1, pair/2, pk/1, sign/2, snd/1,
+           true/0, verify/3
 equations:
+    adec(aenc(x.1, pk(x.2)), x.2) = x.1,
     fst(<x.1, x.2>) = x.1,
     snd(<x.1, x.2>) = x.2,
     verify(sign(x.1, x.2), x.1, pk(x.2)) = true
@@ -219,7 +221,8 @@ rule (modulo E) Client_Finish_Delegated:
    [
    Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
         >
-   )
+   ),
+   !SessionUnder( $C, $S, presented )
    ]
 
   /*
@@ -236,7 +239,8 @@ rule (modulo E) Client_Finish_Delegated:
      [
      Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
           >
-     )
+     ),
+     !SessionUnder( $C, $S, presented )
      ]
     variants (modulo AC)
     1. $C    = $C.17
@@ -326,7 +330,8 @@ rule (modulo E) Client_Finish_Held:
    [
    Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
         >
-   )
+   ),
+   !SessionUnder( $C, $S, presented )
    ]
 
   /*
@@ -344,7 +349,8 @@ rule (modulo E) Client_Finish_Held:
      [
      Out( <$C, $Claim, kmSelf, sign(<'client-auth', $C, $S, ns, $Claim>, ~skc)
           >
-     )
+     ),
+     !SessionUnder( $C, $S, presented )
      ]
     variants (modulo AC)
     1. $C    = $C.13
@@ -363,6 +369,15 @@ rule (modulo E) Client_Finish_Held:
        sig   = sign(<'attach', $C.20, $S.22, ~nc.23>, x.38)
        z     = true
   */
+
+rule (modulo E) Operator_Reopens:
+   [ !SessionUnder( $O, $O, presented ), !Ltk( $O, ~sko ) ]
+  --[ Reopened( $O, $R, presented, h(<'package-at-rest', ~sko, $R>) ) ]->
+   [
+   Out( aenc(<'reopen', $R, h(<'package-at-rest', ~sko, $R>)>, presented) )
+   ]
+
+  /* has exactly the trivial AC variant */
 
 rule (modulo E) Server_Bind:
    [
@@ -1536,6 +1551,640 @@ next
   qed
 qed
 
+lemma a_reopen_key_reaches_only_the_operators_node:
+  all-traces
+  "∀ O R k key #i #j.
+    ((Reopened( O, R, k, key ) @ #i) ∧ (K( key ) @ #j)) ⇒
+    ((∃ #c. Compromised( O ) @ #c) ∨ (∃ #s. InstanceSeized( O ) @ #s))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ O R k key #i #j.
+  (Reopened( O, R, k, key ) @ #i) ∧ (K( key ) @ #j)
+ ∧
+  (∀ #c. (Compromised( O ) @ #c) ⇒ ⊥) ∧
+  (∀ #s. (InstanceSeized( O ) @ #s) ⇒ ⊥)"
+*/
+simplify
+solve( !SessionUnder( $O, $O, k ) ▶₀ #i )
+  case Client_Finish_Delegated
+  solve( !Ltk( $O, ~sko ) ▶₁ #i )
+    case Register_Node
+    solve( !KU( sign(<'attach', $O, $O, ~nc>, x) ) @ #vk.7 )
+      case Instance_Signs_Without_Responding
+      solve( !KU( h(<'package-at-rest', ~skc, $R>) ) @ #vk.1 )
+        case Operator_Reopens_case_1
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.22 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.17 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.20 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.18 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.19 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.25 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.31 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case Operator_Reopens_case_2
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.21 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.17 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.20 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.18 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.19 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.24 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.30 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case c_h
+        solve( !KU( ~skc ) @ #vk.18 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Server_Respond
+      solve( !KU( sign(<'delegation', pk(~skc), $O>, ~skc) ) @ #vk.9 )
+        case c_sign
+        solve( !KU( ~skc ) @ #vk.17 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Server_Respond_Delegated
+      solve( !KU( h(<'package-at-rest', ~skc, $R>) ) @ #vk.1 )
+        case Operator_Reopens_case_1
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.23 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.18 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.21 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.19 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.20 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.26 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.23 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.32 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case Operator_Reopens_case_2
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.22 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.18 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.21 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.19 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.20 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.25 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.23 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.31 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case c_h
+        solve( !KU( ~skc ) @ #vk.19 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Server_Signs_Without_Responding
+      solve( !KU( sign(<'delegation', pk(~skc), $O>, ~skc) ) @ #vk.9 )
+        case c_sign
+        solve( !KU( ~skc ) @ #vk.16 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.8 )
+        case Delegate
+        solve( !KU( ~skd ) @ #vk.13 )
+          case Compromise_Instance
+          by contradiction /* from formulas */
+        qed
+      next
+        case Delegated_Client_Answers
+        solve( !KU( ~skd ) @ #vk.13 )
+          case Compromise_Instance
+          by contradiction /* from formulas */
+        qed
+      next
+        case Server_Respond_Delegated
+        solve( !KU( ~skd ) @ #vk.13 )
+          case Compromise_Instance
+          by contradiction /* from formulas */
+        qed
+      next
+        case c_sign
+        solve( !KU( ~skc ) @ #vk.21 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case Client_Finish_Held
+  solve( !Ltk( $O, ~sko ) ▶₁ #i )
+    case Register_Node
+    solve( !KU( sign(<'attach', $O, $O, ~nc>, x) ) @ #vk.6 )
+      case Instance_Signs_Without_Responding
+      solve( !KU( h(<'package-at-rest', ~skc, $R>) ) @ #vk.1 )
+        case Operator_Reopens_case_1
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.21 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.16 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.19 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.17 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.18 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.24 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.20 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.20 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.30 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case Operator_Reopens_case_2
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.20 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.16 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.19 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.17 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.18 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.23 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.20 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.20 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.29 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case c_h
+        solve( !KU( ~skc ) @ #vk.17 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Server_Respond
+      solve( !KU( sign(<'delegation', pk(~skc), $O>, ~skc) ) @ #vk.8 )
+        case c_sign
+        solve( !KU( ~skc ) @ #vk.16 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Server_Respond_Delegated
+      solve( !KU( h(<'package-at-rest', ~skc, $R>) ) @ #vk.1 )
+        case Operator_Reopens_case_1
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.22 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.17 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.20 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.18 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.19 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.25 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.31 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case Operator_Reopens_case_2
+        solve( !KU( sign(<'attach', $O, $O, ~nc.1>, x) ) @ #vk.21 )
+          case Instance_Signs_Without_Responding
+          solve( !KU( ~skd.1 ) @ #vk.17 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond
+          solve( !KU( ~skc ) @ #vk.20 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Respond_Delegated
+          solve( !KU( ~skd.1 ) @ #vk.18 )
+            case Compromise_Instance
+            by contradiction /* from formulas */
+          qed
+        next
+          case Server_Signs_Without_Responding
+          solve( !KU( ~skc ) @ #vk.19 )
+            case Compromise_Key
+            by contradiction /* from formulas */
+          qed
+        next
+          case c_sign
+          solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.24 )
+            case Delegate
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Delegated_Client_Answers
+            solve( !KU( ~skd.1 ) @ #vk.21 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case Server_Respond_Delegated
+            solve( !KU( ~skd.1 ) @ #vk.22 )
+              case Compromise_Instance
+              by contradiction /* from formulas */
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.30 )
+              case Compromise_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      next
+        case c_h
+        solve( !KU( ~skc ) @ #vk.18 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Server_Signs_Without_Responding
+      solve( !KU( sign(<'delegation', pk(~skc), $O>, ~skc) ) @ #vk.8 )
+        case c_sign
+        solve( !KU( ~skc ) @ #vk.15 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case c_sign
+      solve( !KU( sign(<'delegation', pk(x), $O>, ~skc) ) @ #vk.7 )
+        case Delegate
+        solve( !KU( ~skd ) @ #vk.12 )
+          case Compromise_Instance
+          by contradiction /* from formulas */
+        qed
+      next
+        case Delegated_Client_Answers
+        solve( !KU( ~skd ) @ #vk.12 )
+          case Compromise_Instance
+          by contradiction /* from formulas */
+        qed
+      next
+        case Server_Respond_Delegated
+        solve( !KU( ~skd ) @ #vk.12 )
+          case Compromise_Instance
+          by contradiction /* from formulas */
+        qed
+      next
+        case c_sign
+        solve( !KU( ~skc ) @ #vk.20 )
+          case Compromise_Key
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma a_package_is_reopened_honestly:
+  exists-trace
+  "∃ O R k key #d #i.
+    (((((Delegated( O, k ) @ #d) ∧ (Reopened( O, R, k, key ) @ #i)) ∧
+       (#d < #i)) ∧
+      (¬(∃ A #x. Compromised( A ) @ #x))) ∧
+     (¬(∃ A #x. InstanceSeized( A ) @ #x))) ∧
+    (¬(∃ A #x. SignedWithoutTransition( A ) @ #x))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ O R k key #d #i.
+  (Delegated( O, k ) @ #d) ∧ (Reopened( O, R, k, key ) @ #i)
+ ∧
+  (#d < #i) ∧
+  (∀ A #x. (Compromised( A ) @ #x) ⇒ ⊥) ∧
+  (∀ A #x. (InstanceSeized( A ) @ #x) ⇒ ⊥) ∧
+  (∀ A #x. (SignedWithoutTransition( A ) @ #x) ⇒ ⊥)"
+*/
+simplify
+solve( !Ltk( $A, ~skc ) ▶₀ #d )
+  case Register_Node
+  solve( !SessionUnder( $A, $A, pk(~skd) ) ▶₀ #i )
+    case Client_Finish_Delegated
+    solve( !Ltk( $A, ~sko ) ▶₁ #i )
+      case Register_Node
+      solve( !KU( sign(<'attach', $A, $A, ~nc>, ~skd) ) @ #vk.6 )
+        case Server_Respond_Delegated
+        solve( !KU( ~nc ) @ #vk.14 )
+          case Client_Hello
+          solve( !KU( sign(<'delegation', pk(~skd), $A>, ~skc) ) @ #vk.8 )
+            case Delegate
+            solve( !KU( pk(~skd) ) @ #vk.8 )
+              case Delegate
+              solve( !KU( pk(~skc) ) @ #vk.12 )
+                case Register_Node
+                solve( !KU( pk(~skp) ) @ #vk.13 )
+                  case Register_Node
+                  SOLVED // trace found
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
 lemma a_delivery_is_reachable:
   exists-trace
   "∃ S R ns m #i.
@@ -1766,7 +2415,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/attach.spthy
 
-  processing time: 13.71s
+  processing time: 16.82s
   
   attach_completes_honestly (exists-trace): verified (15 steps)
   attach_is_executable (exists-trace): verified (13 steps)
@@ -1777,6 +2426,8 @@ analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/atta
   a_delegated_client_is_bound (exists-trace): verified (15 steps)
   queued_data_reaches_only_the_authenticated_peer (all-traces): verified (6 steps)
   client_authentication (all-traces): verified (52 steps)
+  a_reopen_key_reaches_only_the_operators_node (all-traces): verified (192 steps)
+  a_package_is_reopened_honestly (exists-trace): verified (11 steps)
   a_delivery_is_reachable (exists-trace): verified (8 steps)
   client_commit_is_injective (all-traces): verified (58 steps)
 
