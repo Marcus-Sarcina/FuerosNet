@@ -43,7 +43,7 @@ import android.widget.TextView
  *    rather than reaching the instance.
  *
  * The install itself is the declared act, made the way any other is
- * ([ActActivity], [Acts]): this screen's work is to fill it in.
+ * ([ActActivity], `rhtn_shell::acts`): this screen's work is to fill it in.
  */
 class OfferingActivity : Activity() {
     /**

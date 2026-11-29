@@ -9,10 +9,29 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import uniffi.rhtn_shell.Act
+import uniffi.rhtn_shell.Brings
+import uniffi.rhtn_shell.Checked
+import uniffi.rhtn_shell.Drawn
+import uniffi.rhtn_shell.Field
+import uniffi.rhtn_shell.Form
+import uniffi.rhtn_shell.Lapsing
+import uniffi.rhtn_shell.Opened
+import uniffi.rhtn_shell.Person
+import uniffi.rhtn_shell.actChecked
+import uniffi.rhtn_shell.actExpiry
+import uniffi.rhtn_shell.actExpiryChosen
+import uniffi.rhtn_shell.actExpiryOn
+import uniffi.rhtn_shell.actMembers
+import uniffi.rhtn_shell.actNext
+import uniffi.rhtn_shell.actOpened
+import uniffi.rhtn_shell.actSeveralChanged
+import uniffi.rhtn_shell.actUnreached
+import uniffi.rhtn_shell.actWords
 
 /**
  * **One act an instance declared, drawn from its declaration**
- * (`infra-client-requirements.md` §8.3; [Acts]).
+ * (`infra-client-requirements.md` §8.3; `rhtn_shell::acts`).
  *
  * This screen has no knowledge of any act. It is handed a name, fetches
  * the instance's declaration, finds the act there, and draws a field per
@@ -57,7 +76,7 @@ class ActActivity : Activity() {
      */
     private lateinit var granting: Button
     private var at: String = ""
-    private var act: Acts.Act? = null
+    private var act: Act? = null
     private val answers = LinkedHashMap<String, String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,7 +94,7 @@ class ActActivity : Activity() {
             textSize = 13f
             typeface = Type.mono
             setTextColor(Palette.now.sub)
-            text = "reading what $at declares…"
+            text = actWords(at).reading
         }
         answer = TextView(this).apply {
             textSize = 13f
@@ -84,7 +103,7 @@ class ActActivity : Activity() {
         }
         fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         granting = Button(this).apply {
-            text = "Choose who may reach it"
+            text = actWords(at).chooseWho
             visibility = android.view.View.GONE
         }
 
@@ -102,7 +121,7 @@ class ActActivity : Activity() {
         setContentView(root)
 
         if (at.isEmpty() || name.isEmpty()) {
-            narration.text = "No act was named."
+            narration.text = actWords(at).unnamed
             return
         }
         Thread {
@@ -111,75 +130,39 @@ class ActActivity : Activity() {
         }.start()
     }
 
-    /** What came back from the declaration, and the act in it. */
+    /**
+     * What came back from the declaration, and the act in it. **Reading
+     * it, finding the act under the resource the link names, and what its
+     * form holds are `rhtn_shell::acts`'s** [author, 2026-11-29]; this
+     * screen draws the form it is handed.
+     */
     private fun found(said: Result<String>, name: String, query: String?) {
         val text = said.getOrElse {
-            narration.text = "could not read what $at declares: ${it.message}"
+            narration.text = actUnreached(at, "${it.message}")
             return
         }
-        val declared = Acts.read(text).getOrElse {
-            narration.text = "what $at declares does not read: ${it.message}"
-            return
+        when (val opened = actOpened(text, name, query, at)) {
+            is Opened.Said -> narration.text = opened.words
+            is Opened.Form -> {
+                act = opened.form.act
+                opened.form.answers.forEach { answers[it.name] = it.value }
+                draw(opened.form)
+            }
         }
-        // **a vocabulary this client does not read is said, not guessed
-        // at** (§8.3): the fields may mean something else in it
-        if (!declared.understood) {
-            narration.text = "that instance declares its acts in `${declared.surface}` and this " +
-                "client reads `${Acts.SURFACE}`. A newer client will draw them."
-            return
-        }
-        val a = declared.act(name)
-        if (a == null) {
-            narration.text = "`$name` is not an act $at declares. It may have been removed, or " +
-                "this client may be older than the instance."
-            return
-        }
-        val why = Acts.undrawable(a)
-        if (why != null) {
-            narration.text = why
-            return
-        }
-        act = a
-        answers.putAll(Acts.hints(a, query))
-        draw(a)
     }
 
-    private fun draw(a: Acts.Act) {
-        narration.text = buildString {
-            append(a.label)
-            if (a.help.isNotEmpty()) {
-                append("\n\n")
-                append(a.help)
-            }
-            append("\n\non $at")
-        }
+    private fun draw(form: Form) {
+        narration.text = form.heading
         fields.removeAllViews()
-        for (p in a.parameters) {
-            fields.addView(label(p.label.ifEmpty { p.name }))
-            fields.addView(field(p))
+        for (f in form.fields) {
+            fields.addView(label(f.label))
+            fields.addView(field(f))
         }
-        if (a.brings == Acts.Brings.SIGNED_RUNNER) {
-            fields.addView(
-                label(
-                    "This act updates the program on the machine that limits what this node " +
-                        "may ask of it, signed here with your own key, which the node never holds. " +
-                        "This app does it by itself before any act that needs it.",
-                ),
-            )
-        }
-        if (a.brings == Acts.Brings.HOST_KEY) {
-            fields.addView(
-                label(
-                    "This act asks the machine itself. Making it hands the instance the " +
-                        "restricted key for its host, derived here for this one act and bound " +
-                        "on the machine to one program.",
-                ),
-            )
-        }
+        for (note in form.notes) fields.addView(label(note))
         fields.addView(
             Button(this).apply {
-                text = "Make this act"
-                setOnClickListener { send(a, this) }
+                text = form.make
+                setOnClickListener { send(form.act, this) }
             },
         )
     }
@@ -242,108 +225,81 @@ class ActActivity : Activity() {
      * node's own page; it is shown where the person can see and change it,
      * which is the whole of what a bounce is for.
      */
-    private fun field(p: Acts.Parameter): LinearLayout {
+    private fun field(f: Field): LinearLayout {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val held = answers[p.name] ?: ""
-        when (val k = p.kind) {
-            is Acts.Kind.Flag -> box.addView(
+        when (val d = f.drawn) {
+            is Drawn.Flag -> box.addView(
                 CheckBox(this).apply {
-                    text = p.name
-                    isChecked = held == "on"
-                    answers[p.name] = if (isChecked) "on" else "off"
-                    setOnCheckedChangeListener { _, on -> answers[p.name] = if (on) "on" else "off" }
+                    text = d.text
+                    isChecked = d.on
+                    setOnCheckedChangeListener { _, on -> answers[f.name] = if (on) "on" else "off" }
                 },
             )
-            // **one of a list, and exactly one**: a group, so ticking one
-            // unticks the rest without this screen redrawing itself from
-            // inside a listener on a view it is about to remove
-            is Acts.Kind.Choice -> box.addView(
+            is Drawn.Choice -> box.addView(
                 android.widget.RadioGroup(this).apply {
                     orientation = android.widget.RadioGroup.VERTICAL
-                    for ((i, one) in k.of.withIndex()) {
+                    for ((i, one) in d.of.withIndex()) {
                         addView(
                             android.widget.RadioButton(this@ActActivity).apply {
                                 id = i + 1
                                 this.text = one
-                                isChecked = held == one
+                                isChecked = d.chosen?.toInt() == i
                             },
                         )
                     }
                     setOnCheckedChangeListener { _, id ->
-                        k.of.getOrNull(id - 1)?.let { answers[p.name] = it }
+                        d.of.getOrNull(id - 1)?.let { answers[f.name] = it }
                     }
                 },
             )
-            is Acts.Kind.Several -> {
-                val picked = held.split(',').filter { it.isNotEmpty() }.toMutableSet()
-                for (one in k.of) {
-                    box.addView(
-                        CheckBox(this).apply {
-                            text = one
-                            isChecked = one in picked
-                            setOnCheckedChangeListener { _, on ->
-                                if (on) picked.add(one) else picked.remove(one)
-                                answers[p.name] = picked.joinToString(",")
-                            }
-                        },
-                    )
-                }
-                answers[p.name] = picked.joinToString(",")
-            }
-            // **a person is chosen, never typed** [author, 2026-11-28]:
-            // this identity first, then whoever it holds as a contact
-            is Acts.Kind.Member -> {
-                val me = Gateway.keyhash(by)?.let { Acts.Person(it, Gateway.defaultAlias(by).orEmpty()) }
-                val held8 = Gateway.contacts(by).map { c ->
-                    Acts.Person(Provision.hex(c.keyhash), c.alias.orEmpty())
-                }
-                val people = Acts.people(me, held8, held)
-                val names = listOf("nobody chosen") + people.map { it.name }
+            is Drawn.Several -> for (one in d.of) {
                 box.addView(
-                    picker(names, 1 + people.indexOfFirst { it.hex == held }) { at ->
-                        answers[p.name] = people.getOrNull(at - 1)?.hex ?: ""
+                    CheckBox(this).apply {
+                        text = one
+                        isChecked = one in d.picked
+                        setOnCheckedChangeListener { _, on ->
+                            answers[f.name] = actSeveralChanged(answers[f.name].orEmpty(), one, on)
+                        }
                     },
                 )
             }
-            // **a time is chosen as never, a span or a date** [author,
-            // 2026-11-28], and sent as the instance reads it
-            is Acts.Kind.Expiry -> {
-                val names = mutableListOf("never")
-                names += Acts.SPANS.map { "in $it days" }
-                names += "on a date…"
-                val suggested = held.toLongOrNull()
-                if (suggested != null) names += "as suggested: ${day(suggested)}"
-                val start = if (suggested != null) names.size - 1 else 0
+            is Drawn.Member -> {
+                val me = Gateway.keyhash(by)?.let { Person(it, Gateway.defaultAlias(by).orEmpty()) }
+                val held = Gateway.contacts(by).map { c ->
+                    Person(Provision.hex(c.keyhash), c.alias.orEmpty())
+                }
+                val list = actMembers(me, held, f.held)
+                box.addView(
+                    picker(list.names, list.start.toInt()) { at ->
+                        answers[f.name] = list.answers.getOrNull(at).orEmpty()
+                    },
+                )
+            }
+            is Drawn.Expiry -> {
+                val list = actExpiry(f.held, f.held.toLongOrNull()?.let { day(it) })
                 var spinner: android.widget.Spinner? = null
-                spinner = picker(names, start) { at ->
+                spinner = picker(list.names, list.start.toInt()) { at ->
                     val now = System.currentTimeMillis() / 1000
-                    when {
-                        at == 0 -> answers[p.name] = ""
-                        at <= Acts.SPANS.size -> answers[p.name] = Acts.lapsesIn(Acts.SPANS[at - 1], now)
-                        at == Acts.SPANS.size + 1 -> pickDate { seconds ->
-                            answers[p.name] = seconds.toString()
-                            (spinner?.selectedView as? TextView)?.text = "on ${day(seconds)}"
+                    when (val lapsing = actExpiryChosen(at.toUInt(), now, f.held)) {
+                        is Lapsing.At -> answers[f.name] = lapsing.seconds
+                        is Lapsing.AskForADay -> pickDate { seconds ->
+                            answers[f.name] = seconds.toString()
+                            (spinner?.selectedView as? TextView)?.text = actExpiryOn(day(seconds))
                         }
-                        else -> answers[p.name] = held
                     }
                 }
                 box.addView(spinner)
             }
-            else -> box.addView(
+            is Drawn.Entry -> box.addView(
                 EditText(this).apply {
                     textSize = 13f
                     typeface = Type.mono
-                    setText(held)
-                    hint = when (k) {
-                        is Acts.Kind.Number -> "a number, ${k.low} to ${k.high}"
-                        is Acts.Kind.Text -> "text, at most ${k.max} characters"
-                        is Acts.Kind.Keyhash -> "64 hex digits"
-                        else -> p.name
-                    }
+                    setText(f.held)
+                    hint = d.hint
                     addTextChangedListener(
                         object : android.text.TextWatcher {
                             override fun afterTextChanged(s: android.text.Editable?) {
-                                answers[p.name] = s?.toString() ?: ""
+                                answers[f.name] = s?.toString() ?: ""
                             }
 
                             override fun beforeTextChanged(
@@ -367,55 +323,35 @@ class ActActivity : Activity() {
         return box
     }
 
-    /**
-     * Send it, once every declared bound holds.
-     *
-     * **The bounds are checked here because they were declared**: a number
-     * outside its range is the instance's refusal, and meeting it on the
-     * screen the person is looking at is better than meeting it after a
-     * round trip.
-     */
-    private fun send(a: Acts.Act, button: Button) {
-        for (p in a.parameters) {
-            val given = answers[p.name] ?: ""
-            // an empty optional field is left out rather than refused;
-            // what the act needs, the instance names
-            if (given.isEmpty()) continue
-            val why = Acts.refused(p, given)
-            if (why != null) {
-                answer.text = "`${p.name}`: $why"
+    private fun send(a: Act, button: Button) {
+        val fields = when (val checked = actChecked(a, answers)) {
+            is Checked.Refused -> {
+                answer.text = checked.words
                 return
             }
+            is Checked.Fields -> checked.fields.map { it.name to it.value }.toMutableList()
         }
-        val fields = Acts.body(a, answers).toMutableList()
+        val words = actWords(at)
         button.isEnabled = false
-        answer.text = "asking $at…"
+        answer.text = words.asking
         Thread {
-            // **a machine behind this app is brought up first** [author,
-            // 2026-11-17], unasked and unnamed: why it was not is said only
-            // if the act fails too
-            val brought = if (a.brings == Acts.Brings.HOST_KEY) Runner.bring(this, by, at) else null
-            // **the credential, derived for this act and held no longer**:
-            // the kernel holds the seed, and nothing of the key is written
-            // down here or there
-            if (a.brings == Acts.Brings.HOST_KEY || a.brings == Acts.Brings.SIGNED_RUNNER) {
+            val brought = if (a.brings == Brings.HOST_KEY) Runner.bring(this, by, at) else null
+            if (a.brings == Brings.HOST_KEY || a.brings == Brings.SIGNED_RUNNER) {
                 val key = Gateway.hostRunnerPrivateKey(by)
                 if (key == null) {
                     runOnUiThread {
-                        answer.text = "this device could not derive the key for that machine; " +
-                            "is the kernel running under the identity that launched it?"
+                        answer.text = words.noKey
                         button.isEnabled = true
                     }
                     return@Thread
                 }
                 fields.add("key" to key)
             }
-            if (a.brings == Acts.Brings.SIGNED_RUNNER) {
+            if (a.brings == Brings.SIGNED_RUNNER) {
                 val signed = Gateway.hostRunnerRefresh(by)
                 if (signed == null) {
                     runOnUiThread {
-                        answer.text = "this device could not sign the runner; is the kernel " +
-                            "running under the identity that launched the machine?"
+                        answer.text = words.noRunner
                         button.isEnabled = true
                     }
                     return@Thread
@@ -424,7 +360,6 @@ class ActActivity : Activity() {
                 fields.add("signature" to signed.signature)
             }
             val said = Provision.act(by, at, a.name, fields)
-            // **what the machine now runs, recorded where the prompt reads it**
             said.getOrNull()?.let { text ->
                 OperatorStore.runnerSaid(text)?.let { v -> OperatorStore.recordRunner(this, by, at, v) }
             }
@@ -434,19 +369,18 @@ class ActActivity : Activity() {
                     { "${it.message}" + (brought?.let { why -> "\n($why)" } ?: "") },
                 )
                 button.isEnabled = true
-                // **nobody may reach it yet, and the grant is the next
-                // step** (§10): the node says so in a line of its own, and
-                // the resource is the one this act named
-                val resource = answers["resource"].orEmpty()
-                if (Acts.ungranted(said.getOrNull()) && resource.isNotEmpty()) {
+                // **the step an install leaves owed**, where the node said
+                // nothing reaches the resource: which act, and on what, is
+                // the shared crate's to say
+                actNext(said.getOrNull(), answers["resource"].orEmpty())?.let { next ->
                     granting.visibility = android.view.View.VISIBLE
                     granting.setOnClickListener {
                         startActivity(
                             android.content.Intent(this, ActActivity::class.java)
                                 .putExtra("by", by)
                                 .putExtra("at", at)
-                                .putExtra("act", "grant")
-                                .putExtra("query", "resource=$resource"),
+                                .putExtra("act", next.name)
+                                .putExtra("query", next.query),
                         )
                     }
                 }

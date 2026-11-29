@@ -31,5 +31,6 @@
 #[cfg(feature = "ffi")]
 uniffi::setup_scaffolding!();
 
+pub mod acts;
 pub mod relocate;
 pub mod sizing;

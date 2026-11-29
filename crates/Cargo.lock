@@ -4269,6 +4269,7 @@ name = "rhtn-shell"
 version = "0.1.0"
 dependencies = [
  "rhtn-model",
+ "serde_json",
  "uniffi",
 ]
 

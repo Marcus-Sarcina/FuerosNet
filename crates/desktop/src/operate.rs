@@ -23,12 +23,17 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
-/// The vocabulary this client reads (`rhtn_daemon::acts::SURFACE`).
-pub const SURFACE: &str = "rhtn/administration@2";
+// **The declaration, its kinds, the check of an answer and the fields sent
+// are `rhtn-shell`'s** [author, 2026-11-29], as the phone's are: what is
+// this module's is the page drawn from them, the window's messages and the
+// tunnel. The adapters below keep the shapes the page and the window pass.
+use rhtn_ffi::shell::acts;
+pub use rhtn_ffi::shell::acts::{
+    Act, Brings, Declared, Hosted, Kind, Parameter, Person, SURFACE, refused, undrawable, unescape,
+};
 
-/// **The scheme the node's page bounces an act through**
-/// (`rhtn_daemon::operator::ACT_SCHEME`).
-pub const ACT_SCHEME: &str = "rhtn-act";
+/// The scheme an act is bounced back through from the node's own page.
+pub const ACT_SCHEME: &str = acts::SCHEME;
 
 /// Where a launched instance's surface listens on its own machine: a
 /// socket in the node's state, and no port.
@@ -40,364 +45,37 @@ pub const PAGE_SCHEME: &str = "rhtnn";
 /// That frame's one origin.
 pub const PAGE_ORIGIN: &str = "rhtnn://node";
 
-/// What a parameter holds: the closed set, as the declaration names it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Kind {
-    /// On or off.
-    Flag,
-    /// A whole number between two bounds.
-    Number {
-        /// The least.
-        low: i64,
-        /// The most.
-        high: i64,
-    },
-    /// Text of at most `max` characters.
-    Text {
-        /// The most.
-        max: usize,
-    },
-    /// One of a list.
-    Choice {
-        /// What it may be.
-        of: Vec<String>,
-    },
-    /// Any of a list.
-    Several {
-        /// What may be chosen.
-        of: Vec<String>,
-    },
-    /// 64 lower-case hex digits.
-    Keyhash,
-    /// **A member, by keyhash** [author, 2026-11-28]: drawn as the people
-    /// this identity knows, to choose from.
-    Member,
-    /// **When something lapses** [author, 2026-11-28]: seconds since the
-    /// epoch or empty for never, drawn as never, a span or a date.
-    Expiry,
-    /// **A kind this client does not draw**, named so it can say so.
-    Unknown(String),
-}
-
-/// Somebody a member field offers: their keyhash in hex, and what they
-/// are shown as.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Person {
-    /// The keyhash, in hex.
-    pub hex: String,
-    /// The name they go by, or the start of their key.
-    pub name: String,
-}
-
-/// One parameter of an act.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Parameter {
-    /// Its name, which is the field the instance reads.
-    pub name: String,
-    /// What the person reads.
-    pub label: String,
-    /// What it holds.
-    pub kind: Kind,
-}
-
-/// What the client brings that neither the person nor the page can.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Brings {
-    /// Nothing.
-    Nothing,
-    /// The restricted ssh key for the machine, as `key`.
-    HostKey,
-    /// That key, and this client's runner signed by the operator's key.
-    SignedRunner,
-    /// Something this client cannot bring, which is a refusal.
-    Unknown,
-}
-
-/// One act, as declared.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Act {
-    /// Its name.
-    pub name: String,
-    /// Its label.
-    pub label: String,
-    /// Its help line.
-    pub help: String,
-    /// What it brings.
-    pub brings: Brings,
-    /// **Maintenance rather than what an operator comes for** [author,
-    /// 2026-11-28] (`rhtn_daemon::acts::Tier`): drawn folded away. An
-    /// act that names no tier is not.
-    pub advanced: bool,
-    /// Its parameters, in order.
-    pub parameters: Vec<Parameter>,
-}
-
-/// One hosted resource's acts.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hosted {
-    /// The resource, in hex.
-    pub resource: String,
-    /// The authority it answers under.
-    pub authority: String,
-    /// Whether this instance installed it itself.
-    pub installed: bool,
-    /// Its acts.
-    pub acts: Vec<Act>,
-}
-
-/// A whole declaration.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Declared {
-    /// The vocabulary it is written in.
-    pub surface: String,
-    /// The acts about the instance.
-    pub node: Vec<Act>,
-    /// Each resource's.
-    pub resources: Vec<Hosted>,
-}
-
-impl Declared {
-    /// Whether this client reads the vocabulary it is written in.
-    pub fn understood(&self) -> bool {
-        self.surface == SURFACE
-    }
-
-    /// One act by name, and the resource it is about where it is one's:
-    /// a resource's act is looked for under that resource.
-    pub fn act(&self, name: &str, resource: Option<&str>) -> Option<&Act> {
-        match resource {
-            Some(r) => self
-                .resources
-                .iter()
-                .find(|h| h.resource == r)
-                .and_then(|h| h.acts.iter().find(|a| a.name == name)),
-            None => self.node.iter().find(|a| a.name == name).or_else(|| {
-                self.resources
-                    .iter()
-                    .find_map(|h| h.acts.iter().find(|a| a.name == name))
-            }),
-        }
-    }
-}
-
-/// **Read a declaration** out of what `GET /node/acts` answered.
+/// Read a declaration out of what the surface sent.
 pub fn read(text: &str) -> Result<Declared, String> {
-    let v: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| format!("not a declaration: {e}"))?;
-    let s = |v: &serde_json::Value, k: &str| {
-        v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string()
-    };
-    let list = |v: &serde_json::Value, k: &str| {
-        v.get(k)
-            .and_then(|x| x.as_array())
-            .cloned()
-            .unwrap_or_default()
-    };
-    let act = |a: &serde_json::Value| Act {
-        name: s(a, "name"),
-        label: s(a, "label"),
-        help: s(a, "help"),
-        brings: match s(a, "brings").as_str() {
-            "nothing" => Brings::Nothing,
-            "host-key" => Brings::HostKey,
-            "signed-runner" => Brings::SignedRunner,
-            _ => Brings::Unknown,
-        },
-        advanced: s(a, "tier") == "advanced",
-        parameters: list(a, "parameters")
-            .iter()
-            .map(|p| {
-                let of = || {
-                    list(p, "of")
-                        .iter()
-                        .filter_map(|x| x.as_str().map(String::from))
-                        .collect()
-                };
-                let n = |k: &str| p.get(k).and_then(serde_json::Value::as_i64).unwrap_or(0);
-                Parameter {
-                    name: s(p, "name"),
-                    label: s(p, "label"),
-                    kind: match s(p, "kind").as_str() {
-                        "flag" => Kind::Flag,
-                        "number" => Kind::Number {
-                            low: n("low"),
-                            high: n("high"),
-                        },
-                        "text" => Kind::Text {
-                            max: usize::try_from(n("max")).unwrap_or(0),
-                        },
-                        "choice" => Kind::Choice { of: of() },
-                        "several" => Kind::Several { of: of() },
-                        "keyhash" => Kind::Keyhash,
-                        "member" => Kind::Member,
-                        "expiry" => Kind::Expiry,
-                        other => Kind::Unknown(other.to_string()),
-                    },
-                }
-            })
-            .collect(),
-    };
-    Ok(Declared {
-        surface: s(&v, "surface"),
-        node: list(&v, "node").iter().map(act).collect(),
-        resources: list(&v, "resources")
-            .iter()
-            .map(|r| Hosted {
-                resource: s(r, "resource"),
-                authority: s(r, "authority"),
-                installed: r
-                    .get("installed")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false),
-                acts: list(r, "acts").iter().map(act).collect(),
-            })
-            .collect(),
-    })
+    acts::read(text).map_err(|e| format!("not a declaration: {e}"))
 }
 
-/// **Whether this client can draw and send an act**, and why not: a field
-/// whose meaning it does not know is not one to fill, and a credential it
-/// cannot bring is not one to leave out.
-pub fn undrawable(a: &Act) -> Option<String> {
-    if a.brings == Brings::Unknown {
-        return Some("it needs something this desktop does not know how to bring".into());
-    }
-    a.parameters.iter().find_map(|p| match &p.kind {
-        Kind::Unknown(k) => Some(format!(
-            "`{}` is a `{k}`, which this desktop does not draw",
-            p.name
-        )),
-        _ => None,
-    })
-}
-
-/// **Whether an answer is one the instance will take**, said before the
-/// round trip, the bounds being the declaration's.
-pub fn refused(p: &Parameter, given: &str) -> Option<String> {
-    match &p.kind {
-        Kind::Flag => (given != "on" && given != "off").then(|| "it is on or off".into()),
-        Kind::Number { low, high } => match given.parse::<i64>() {
-            Err(_) => Some("it is a number".into()),
-            Ok(n) if n < *low || n > *high => Some(format!("it is between {low} and {high}")),
-            Ok(_) => None,
-        },
-        Kind::Text { max } => {
-            (given.chars().count() > *max).then(|| format!("at most {max} characters"))
-        }
-        Kind::Choice { of } => {
-            (!of.iter().any(|o| o == given)).then(|| format!("it is one of {}", of.join(", ")))
-        }
-        Kind::Several { of } => given
-            .split(',')
-            .filter(|x| !x.is_empty())
-            .find(|x| !of.iter().any(|o| o == x))
-            .map(|x| format!("`{x}` is not one of {}", of.join(", "))),
-        Kind::Keyhash => (given.len() != 64
-            || !given
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
-        .then(|| "it is 64 lower-case hex digits".into()),
-        Kind::Member => (given.len() != 64
-            || !given
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
-        .then(|| "choose who".into()),
-        Kind::Expiry => {
-            (!given.bytes().all(|b| b.is_ascii_digit())).then(|| "it is a time, or never".into())
-        }
-        Kind::Unknown(k) => Some(format!("this desktop does not draw a `{k}`")),
-    }
-}
-
-/// **The body of an invocation**: the declared fields in declared order
-/// and nothing else, an empty one left out, a `several` one field per
-/// value — `Acts.body` on the phone.
+/// **The fields an act is sent with, each answer checked first**: the
+/// first of a name given twice is the one read, as a form posts them.
 pub fn body(a: &Act, answers: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::new();
-    for p in &a.parameters {
-        let Some((_, given)) = answers.iter().find(|(k, _)| *k == p.name) else {
-            continue;
-        };
-        if given.is_empty() {
-            continue;
-        }
-        if let Some(why) = refused(p, given) {
-            return Err(format!("`{}`: {why}", p.name));
-        }
-        match p.kind {
-            Kind::Several { .. } => {
-                for one in given.split(',').filter(|x| !x.is_empty()) {
-                    out.push((p.name.clone(), one.to_string()));
-                }
-            }
-            _ => out.push((p.name.clone(), given.clone())),
+    let mut given = std::collections::HashMap::new();
+    for (k, v) in answers {
+        given.entry(k.clone()).or_insert_with(|| v.clone());
+    }
+    match acts::checked(a.clone(), given) {
+        acts::Checked::Refused { words } => Err(words),
+        acts::Checked::Fields { fields } => {
+            Ok(fields.into_iter().map(|g| (g.name, g.value)).collect())
         }
     }
-    Ok(out)
 }
 
-/// **The act a `rhtn-act:` link names, and its query**: a name the shape
-/// a declared one has, so a page cannot put a path or a scheme there.
+/// The act named in a link of the act scheme, and its query.
 pub fn bounced(url: &str) -> Option<(String, String)> {
-    let rest = url.strip_prefix(ACT_SCHEME)?.strip_prefix(':')?;
-    let (name, query) = rest.split_once('?').unwrap_or((rest, ""));
-    let namelike = name
-        .bytes()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-' || c == b'_');
-    (!name.is_empty() && name.len() <= 32 && namelike)
-        .then(|| (name.to_string(), query.to_string()))
+    acts::bounced(url.to_string()).map(|b| (b.name, b.query.unwrap_or_default()))
 }
 
-/// **What a bounce suggested**, as fields of the act: the names it
-/// declares and no other, so a page cannot smuggle a field past the form.
-/// Every value is a hint the person confirms.
+/// What a link's query offers for an act's fields, and nothing else.
 pub fn hints(a: &Act, query: &str) -> Vec<(String, String)> {
-    query
-        .split('&')
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| {
-            let (k, v) = p.split_once('=').unwrap_or((p, ""));
-            let (k, v) = (unescape(k), unescape(v));
-            a.parameters.iter().any(|d| d.name == k).then_some((k, v))
-        })
+    acts::hints(a, Some(query))
+        .into_iter()
+        .map(|g| (g.name, g.value))
         .collect()
-}
-
-/// Percent-decoding, and `+` for a space; a `%` not followed by two hex
-/// digits is itself.
-pub fn unescape(s: &str) -> String {
-    let b = s.as_bytes();
-    let hex = |c: u8| (c as char).to_digit(16);
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            b'%' => {
-                match (
-                    b.get(i + 1).copied().and_then(hex),
-                    b.get(i + 2).copied().and_then(hex),
-                ) {
-                    (Some(h), Some(l)) => {
-                        out.push((h * 16 + l) as u8);
-                        i += 3;
-                    }
-                    _ => {
-                        out.push(b'%');
-                        i += 1;
-                    }
-                }
-            }
-            c => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// `application/x-www-form-urlencoded`, as the surface reads it.
@@ -504,22 +182,34 @@ fn act_form(a: &Act, resource: Option<&str>, people: &[Person]) -> String {
                     })
                     .collect();
                 format!(
-                    "<label>{label}<select name=\"{name}\"><option value=\"\">nobody chosen</option>{options}</select></label>"
+                    "<label>{label}<select name=\"{name}\"><option value=\"\">{}</option>{options}</select></label>",
+                    acts::NOBODY
                 )
             }
             // **a time is chosen as never, a span or a date** [author,
             // 2026-11-28]; the window's script turns the choice into the
             // seconds the instance reads
-            Kind::Expiry => format!(
-                "<label>{label}<select name=\"{name}\" data-expiry>\
-                 <option value=\"\">never</option>\
-                 <option value=\"days:7\">in 7 days</option>\
-                 <option value=\"days:30\">in 30 days</option>\
-                 <option value=\"days:90\">in 90 days</option>\
-                 <option value=\"date\">on a date</option></select>\
-                 <input type=\"date\" data-date-for=\"{name}\"></label>"
-            ),
-            Kind::Unknown(_) => String::new(),
+            Kind::Expiry => {
+                // the lines are the shared crate's, in its order: never,
+                // each span, a date; what each is worth to the script is
+                // this page's
+                let worth = std::iter::once(String::new())
+                    .chain(acts::SPANS.iter().map(|d| format!("days:{d}")))
+                    .chain(std::iter::once("date".to_string()));
+                let options: String = acts::expiry(String::new(), None)
+                    .names
+                    .iter()
+                    .zip(worth)
+                    .map(|(line, value)| {
+                        format!("<option value=\"{value}\">{}</option>", escape_html(line))
+                    })
+                    .collect();
+                format!(
+                    "<label>{label}<select name=\"{name}\" data-expiry>{options}</select>\
+                     <input type=\"date\" data-date-for=\"{name}\"></label>"
+                )
+            }
+            Kind::Unknown { .. } => String::new(),
         };
         out.push_str(&field);
         out.push('\n');
@@ -613,14 +303,9 @@ pub fn said_script(act: &str, resource: Option<&str>, ok: bool, text: &str) -> S
     )
 }
 
-/// **Whether an act's answer says nothing reaches the resource yet**: the
-/// node's own line after an install whose roles are bound to nobody
-/// (`rhtn_daemon::administration`, `grants none`). What the window brings
-/// the grant into view on, as the next step
-/// (`light-client-requirements.md` §10).
-#[must_use]
+/// Whether an answer says nothing is granted on what was installed.
 pub fn ungranted(answer: &str) -> bool {
-    answer.lines().any(|l| l.trim() == "grants none")
+    acts::ungranted(Some(answer))
 }
 
 /// **A form filled with hints**, shown and scrolled to, sent by nobody.

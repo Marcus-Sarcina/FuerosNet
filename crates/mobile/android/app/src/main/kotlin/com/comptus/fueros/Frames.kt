@@ -205,7 +205,7 @@ object Frames {
      * without standing in for the screen's client.
      *
      * `bounced` is whether the target is one of the instance's own acts
-     * (`Acts.bounced`), which the screen carries out rather than loading.
+     * (`rhtn_shell::acts::bounced`), which the screen carries out rather than loading.
      * Everything outside the origin is [Going.REFUSE]: a page is free to
      * say `href="https://elsewhere"`, or `src="file:///etc/hosts"`, and
      * this frame simply does not go.

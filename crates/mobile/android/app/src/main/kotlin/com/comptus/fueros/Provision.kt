@@ -1,6 +1,9 @@
 package com.comptus.fueros
 
 import java.security.SecureRandom
+import uniffi.rhtn_shell.Given
+import uniffi.rhtn_shell.formBody
+import uniffi.rhtn_shell.formEscape
 
 /**
  * **The operator's side of an instance's administration surface**
@@ -234,7 +237,7 @@ object Provision {
 
     /** `application/x-www-form-urlencoded`, as the surface reads it. */
     fun form(fields: List<Pair<String, String>>): ByteArray =
-        fields.joinToString("&") { (k, v) -> "$k=${escape(v)}" }.toByteArray()
+        formBody(fields.map { (k, v) -> Given(k, v) }).toByteArray()
 
     /**
      * Percent-escaping, leaving the unreserved set alone.
@@ -244,13 +247,7 @@ object Provision {
      * byte — a check on a character reconstructed from a signed byte is
      * wrong above 0x7f, which is where the interesting values are.
      */
-    fun escape(s: String): String =
-        s.toByteArray(Charsets.UTF_8).joinToString("") { b ->
-            val v = b.toInt() and 0xff
-            val unreserved = v in 0x41..0x5a || v in 0x61..0x7a || v in 0x30..0x39 ||
-                v == '-'.code || v == '_'.code || v == '.'.code || v == '~'.code
-            if (unreserved) v.toChar().toString() else "%%%02X".format(v)
-        }
+    fun escape(s: String): String = formEscape(s)
 
     /**
      * One exchange with the surface.

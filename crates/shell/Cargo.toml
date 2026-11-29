@@ -14,4 +14,6 @@ ffi = ["dep:uniffi", "rhtn-model/ffi"]
 
 [dependencies]
 rhtn-model = { path = "../model" }
+# the declaration an instance sends is JSON
+serde_json = { workspace = true }
 uniffi = { version = "0.32", optional = true }

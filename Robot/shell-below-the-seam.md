@@ -34,7 +34,7 @@ four read-only inventories:
 | 0 | The crate, the binding, the JVM tests' access to the host library | done, `5b7ba5b9` |
 | 1 | Relocation | done, `5b7ba5b9`: `shell/src/relocate.rs`, 4 tests; `Relocate.kt` removed; desktop calls `blocks` |
 | 2 | Sizing | in the working tree: `shell/src/sizing.rs`, 8 tests; `launch_pickers` returns both lists with their lines and the words beneath, so the phone's screen sets adapters and no more; `Sizing.kt` removed. Not carried, the phone never calling them: `described`, `picked`, `whyAbsent` |
-| 3 | Acts | not started; differences below |
+| 3 | Acts | in the working tree, not yet compiled (CI held the machine): `shell/src/acts.rs` with the declaration, the scoped lookup, the form (`opened`), the lists for a member and an expiry, `checked`, `next` and the screen's words; `Acts.kt` removed and `ActActivity` draws the form; the desktop's `operate.rs` re-exports the types and keeps adapters for its page. Not shared, and why: the desktop's `form` (it zeroizes the body), its page HTML and scripts (its view), and its sentences about what it brings (the phone refreshes the runner by itself before a host-key act and the desktop does not, a behaviour and not a wording) |
 | 4 | Threads | not started; differences below, three are his |
 | 5 | Offering | not started; differences below |
 | 6 | Frame | not started; what is pure and agrees first |
@@ -104,9 +104,9 @@ their wording, `body`'s order and the `several` split, `form`/`escape`.
 12. Choice: Kotlin starts unselected (field omitted); the desktop's select has
     no blank option, so the first literal is always sent.
 13. `resource` prefill: the desktop fills it from the section; Kotlin from hints only.
-14. **Tier**: Kotlin parses `advanced` and uses it nowhere; the desktop folds
-    node acts under "Maintenance". (I had reported the Maintenance fold as
-    not exercised on a phone; it does not exist on the phone.)
+14. Tier: Kotlin parses `advanced` and uses it nowhere, which is no gap: the
+    phone lists acts by showing the node's own page, which folds them
+    (`daemon/src/operator.rs`). The desktop folds them on its own page.
 15. Status: Kotlin treats non-2xx as refusal; the desktop only 200 as ok.
 16. Wording: "this client" against "this desktop".
 - Side finding, unverified: `client/src/offering.rs` and
@@ -159,6 +159,6 @@ Stale: `Frames.resource` is cited in `window.rs` and `Frames.kt` and no longer e
 | S1 | Where the two copies disagree, which is the reference: Android (which iOS is built from), or each difference on its own? | **decided 2026-11-29: "Android wins"**, with three examples in front of him (a message not kept is sent anyway; a grant validated against the first app's roles; the tier read and ignored). So the shared function does what the phone does. **What that does not settle**: a phone behaviour that is a defect by the documents or by an earlier ruling of his is reported as a defect and not carried silently (Acts 1, the grant validated against the wrong app's roles; Acts 14, the tier he asked for on 2026-11-28 and the phone never drew) |
 | S2 | Threads 11: a message that could not be kept is sent anyway (phone) or not sent (desktop) | settled by S1: the phone's |
 | S3 | Threads 8: whether "unverified" survives a restart | settled by S1: the phone's |
-| S4 | Acts 14: the Maintenance fold on the phone | not a disagreement but an unfinished piece of his 2026-11-28 vocabulary ruling: the shared form says which acts are advanced and the phone draws the fold; to tell him |
+| S4 | Acts 14: the Maintenance fold on the phone | **no gap, and I told him there was one, twice** (2026-11-29). The phone lists a node's acts by showing the node's own page, and that page folds them: `crates/daemon/src/operator.rs` sorts advanced acts last under `<details><summary>Maintenance</summary>`. The Kotlin field was unused because nothing in Kotlin lists acts. Corrected to him |
 | S6 | Acts 1: with two apps on a node the phone validates a grant against the first app's roles | **decided 2026-11-29: "Look under the named app"** |
 | S5 | Offering 2 and 3: the default port, and what is shown before the act | settled by S1: the phone's |

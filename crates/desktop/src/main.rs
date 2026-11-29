@@ -2515,28 +2515,19 @@ fn reach(up: &Up, root: &Path, by: &[u8]) -> Result<Operating, String> {
 /// first, then everyone it holds as a contact, each by the name they go
 /// by or the start of their key where none has been received.
 fn people(p: &Participant) -> Vec<operate::Person> {
-    let me = hex(&p.me());
-    let mut out = vec![operate::Person {
-        name: match p.default_alias() {
-            Some(a) if !a.is_empty() => format!("You ({a})"),
-            _ => "You".into(),
-        },
-        hex: me.clone(),
-    }];
-    for c in p.contacts() {
-        let h = hex(&c.keyhash);
-        if h == me {
-            continue;
-        }
-        out.push(operate::Person {
-            name: c
-                .alias
-                .filter(|a| !a.is_empty())
-                .unwrap_or_else(|| format!("{}…", &h[..8])),
-            hex: h,
-        });
-    }
-    out
+    let me = operate::Person {
+        hex: hex(&p.me()),
+        name: p.default_alias().unwrap_or_default(),
+    };
+    let held: Vec<operate::Person> = p
+        .contacts()
+        .into_iter()
+        .map(|c| operate::Person {
+            hex: hex(&c.keyhash),
+            name: c.alias.unwrap_or_default(),
+        })
+        .collect();
+    rhtn_ffi::shell::acts::people(Some(&me), &held, "")
 }
 
 /// **The operator window**: every act the instance declares, drawn as a

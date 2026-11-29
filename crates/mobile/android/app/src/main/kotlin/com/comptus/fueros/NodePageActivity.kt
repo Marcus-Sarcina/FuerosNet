@@ -9,6 +9,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
+import uniffi.rhtn_shell.actBounced
 
 /**
  * **The frame the node's own pages are presented in** (PRD-12,
@@ -125,7 +126,7 @@ class NodePageActivity : Activity() {
                 // act is a link in this scheme, and **what rides in it is
                 // a hint**: `ActActivity` fills a field the person
                 // confirms, and the page makes nothing happen.
-                val bounced = Acts.bounced(going)
+                val bounced = actBounced(going)
                 if (bounced != null) {
                     val (name, query) = bounced
                     startActivity(
