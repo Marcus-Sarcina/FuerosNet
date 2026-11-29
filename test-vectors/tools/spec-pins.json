@@ -1,7 +1,7 @@
 {
  "specs": {
-  "wire-format.md": "86ff48b7a06c22bc48b21fe9422044f49b52a4720bfa7969e3c6d0e69aeecfbb",
-  "network-design.md": "3b67fc93a77e4cda629fde6113f98ba4e9d26e76330a2030242d2a3f79aefc30",
+  "wire-format.md": "3d817794df5257addb1346c86e7ce35d1d035579572a14ac15994b482cc0262e",
+  "network-design.md": "0d308d65d26d69bde1ea66911f9c41ffc03de8627fdff2086047afb35de05891",
   "light-client-requirements.md": "b29784e2d374a12dfdd9fcc302282adbc7edb5e9541338ae93492fa11e91d001"
  },
  "generator": "304231b3cb408a626ded7d51f45b3502015cccdb46a7236c3d00682a5b48b42b",
@@ -11,15 +11,15 @@
   "cryptography": "41.0.7"
  },
  "outputs": {
-  "keys.md": "f11d63ec5e12ca540b751d9f9c337e0ae0d679ec4c6bbc2e6eb8e802ba3d9624",
-  "primitives.md": "579465e5c492171d93870ad0644f9041730f4c2acf37fa043fe63cc393a544a3",
-  "transactions.md": "f55b3bfb11e03bee439d8d90697530d3ccfb60ffe9bee0178449918c802c1aea",
-  "records.md": "d3e7a0b77fbe2ff5bda5381fe51c2e6f2af0b23b4141526db9f5ec660d633d45",
-  "verifier-selection.md": "e213744448ab421fead68c2bcda8fa0508ca11de12a80ce045b76912073411f9",
-  "messages.md": "3a17607d2e8251198ae9205de6a30dfcc7907caca0ce3bfd089c1dd7ec39ddfc",
-  "local-interfaces.md": "58c918fb4684d29d34bae2300ba6e59af425171d35ccbb38d1d59a7d23a5a023",
-  "corpus.json": "0aaee8efa4f716be3162e26e2a2344bd20914dea4be5d6119970d0ae25c9087f",
-  "README.md": "77dc422ec9657d65f21d4499549eece78430675112b0438f750f2207c064cdec",
-  "negative-vectors.md": "210fb284caf7a22d5499ef95e1eecff9a90f38ef290b9b560826bfed4dc5ad3d"
+  "keys.md": "68576528e1f0325c2c48c0d7f2493906f06b2bf0594e2e6d3ab7100cb30f2e2b",
+  "primitives.md": "8902a411e7fe23dd9e666b57e39d9378ef0a5d6c7290ae22776fa54599bfd33d",
+  "transactions.md": "89502d20bd893ab2ee68a8edd1d162d45a2f77c9cb49f53ba7cb31f5fa664a27",
+  "records.md": "03d9d8a6824babeecb0abb1ea849e2d8d44df93db7e599d04dd9953ef8b45807",
+  "verifier-selection.md": "3245cda7d174360f60be9033ffd8afe69d3968f01023251282aa17ee0663ee50",
+  "messages.md": "62997e4985126a0c81580fec460883477251b156c407bd6028683efcd3944b21",
+  "local-interfaces.md": "63f45333c3ea665380abf29f4b86319436e8eeb1f5b268aa725e3f6dc893e0f0",
+  "corpus.json": "5a124a3c4047306871e73466fe3fb31d81e18a448bbca5d2742670a457bf54dd",
+  "README.md": "230a3834a655b6caf1db17a5b12889a09cb61fdb000995a740ea06b4e7d6c853",
+  "negative-vectors.md": "0802794b3ebfa69850ce1446b59e64906b1b0ba00d19229caf0b4c22b9f550ff"
  }
 }

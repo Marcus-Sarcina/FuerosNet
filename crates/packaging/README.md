@@ -167,9 +167,8 @@ package did not. Alongside its roles and its imports it declares the
 operations its host's operator may ask of it:
 
 ```toml
-component = "records.wasm"
 roles = ["reader", "writer"]
-imports = ["rhtn/1:request", "rhtn/1:response"]
+host = ["rhtn/host@1"]
 
 [[admin]]
 name = "retention"
@@ -317,21 +316,22 @@ says how many were written and dropped.
 
 ### Where a resource runs
 
-Three shapes, and the file says which by what it names — §10.6 has the
+Two shapes, and the file says which by what it names — §10.6 has the
 hosting model follow from where the resource runs rather than from a
 declaration:
 
-| In `[[host]]` | In the manifest | What the node does |
-|---|---|---|
-| — | `component` | runs the package in its own sandbox |
-| `address` | — | proxies to the resource on its own port |
-| — | — | brokers: it authenticates, and the traffic goes elsewhere |
+| In `[[host]]` | What the node does |
+|---|---|
+| `address` | relays to the package on its own port, in the container the host's runner started |
+| — | brokers: it authenticates, and the traffic goes elsewhere |
 
-An `address` and a `component` together is refused rather than resolved:
-that describes two places. So is the same address on two resources —
-nothing partitions ports across package authors, so the file is the only
-place a clash can be seen, and a node dialling one socket for two
-resources would have one of them answering for both.
+**The node runs no package itself** (`infra-client-requirements.md` §9.2):
+a hosted package is software its operator chose to run, and a manifest
+naming a `component` is refused as naming a key the host does not know.
+The same address on two resources is refused — nothing partitions ports
+across package authors, so the file is the only place a clash can be
+seen, and a node dialling one socket for two resources would have one of
+them answering for both.
 
 **A resource has one address, and nothing of it touches the network.**
 Callers arrive on the node's own listen port and are routed by resource

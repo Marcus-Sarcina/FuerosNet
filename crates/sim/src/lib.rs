@@ -19,8 +19,8 @@
 pub mod daemons;
 pub mod mesh;
 pub mod nat;
-pub mod packages;
 pub mod participants;
 pub mod path;
 pub mod scenario;
+pub mod sockets;
 pub mod subnets;

@@ -11,8 +11,8 @@
 //! act on an ext4 filesystem set up to allow it, so the node holds no
 //! privilege for it.
 //!
-//! **Where everything the package keeps goes.** The block, the log, the
-//! jobs and the federation plane stay at the paths the rest of the node
+//! **Where everything the package keeps goes.** The block, the log and
+//! the federation plane stay at the paths the rest of the node
 //! already uses, and each is a link into the sealed directory: while the
 //! package is closed every link leads nowhere, and nothing else in the node
 //! has to know.
@@ -138,8 +138,8 @@ pub fn take(
 }
 
 /// **Link the paths the node keeps for an open sealed resource** into its
-/// directory, creating what is missing: the surface block, the log, the
-/// jobs and, where the node keeps custody, the federation plane.
+/// directory, creating what is missing: the surface block, the log and,
+/// where the node keeps custody, the federation plane.
 pub fn link(state: &Path, federation: Option<&Path>, resource: &Keyhash) -> Result<(), String> {
     let at = dir(state, resource);
     // the directories made inside first, since a link to nothing is one
@@ -154,11 +154,6 @@ pub fn link(state: &Path, federation: Option<&Path>, resource: &Keyhash) -> Resu
             state.join("logs").join(format!("{}.log", hex(resource))),
             at.join("log"),
             false,
-        ),
-        (
-            state.join("jobs").join(hex(resource)),
-            at.join("jobs"),
-            true,
         ),
     ];
     if let Some(f) = federation {
@@ -204,11 +199,10 @@ pub fn unsealed_storage(state: &Path, resource: &Keyhash) -> Option<PathBuf> {
 }
 
 /// The paths an unsealed resource's storage would occupy.
-fn plain_paths(state: &Path, resource: &Keyhash) -> [PathBuf; 3] {
+fn plain_paths(state: &Path, resource: &Keyhash) -> [PathBuf; 2] {
     [
         state.join("blocks").join(hex(resource)),
         state.join("logs").join(format!("{}.log", hex(resource))),
-        state.join("jobs").join(hex(resource)),
     ]
 }
 
@@ -338,7 +332,7 @@ mod tests {
         link(&d.0, None, &r).expect("and again, finding its own");
         let e = Dir::new("link-plain");
         std::fs::create_dir_all(dir(&e.0, &r)).expect("a directory");
-        std::fs::create_dir_all(e.0.join("jobs").join(hex(&r))).expect("plain jobs");
+        std::fs::create_dir_all(e.0.join("blocks").join(hex(&r))).expect("a plain block");
         assert!(
             link(&e.0, None, &r)
                 .expect_err("refused")

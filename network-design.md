@@ -87,7 +87,7 @@ and what a client does without asking.
 | **`network-design.md`** (this file) | **What must be true.** Protocol, topology, trust, security and privacy analysis. Wins over the others on any disagreement |
 | `wire-format.md` | Encoding: bytes, schemas, canonical form |
 | `light-client-requirements.md` | What a participant's client must do |
-| `infra-client-requirements.md` | What an operator's software must do, including package hosting and sandboxing |
+| `infra-client-requirements.md` | What an operator's software must do, including package hosting |
 | `resource-requirements.md` | What a resource must do to conform, and the credential and request framing it receives |
 | `change-log.md` | History. How the design reached its current form |
 | `test-vectors/` | Canonical vectors: encodings, hashes, signatures, selection arithmetic. Spec-derived, reproduced by an independent harness, regenerated under the specification pins; a disagreement with the specifications is a finding against one of them (§23.4, `wire-format.md` §13) |
@@ -4045,7 +4045,7 @@ Three categories, one mechanism:
 | **Gateway** | Homeserver bridging to another distributed system, see §11.7 |
 | **External service** | Commercial SaaS. **The vendor need not join the network**, or know it exists |
 
-Implementation requirements — package format, sandboxing, supply chain, the
+Implementation requirements — package format, hosting, supply chain, the
 role-binding interface — are in `infra-client-requirements.md`. Conformance
 requirements for a resource are in `resource-requirements.md`.
 

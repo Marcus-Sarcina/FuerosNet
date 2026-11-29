@@ -506,7 +506,7 @@ pub fn resource_acts(view: &crate::operator::ResourceView, installed: bool) -> V
             "remove",
             "Remove this package",
             "The package is stopped and the entry dropped. Its grants, relationships, storage \
-             block, log and jobs are kept, because a removal and an install of one resource is \
+             block and log are kept, because a removal and an install of one resource is \
              how a package is upgraded.",
             About::Resource,
             Brings::HostKey,

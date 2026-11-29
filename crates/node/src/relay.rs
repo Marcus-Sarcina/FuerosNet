@@ -55,10 +55,8 @@ const PATIENCE: Duration = Duration::from_secs(5);
 /// says it.
 pub struct Relay {
     addr: SocketAddr,
-    /// Bytes of response the node will carry back, matching what it
-    /// carries for a sandboxed package (`rhtn_resources::Limits`): the two
-    /// backends must agree, or the same resource answers differently for
-    /// having been packaged differently.
+    /// Bytes of one answer the node will carry back
+    /// (`rhtn_resources::Limits`).
     cap: usize,
     /// **The instance's secret, presented on every hop** [author,
     /// 2026-11-15]: the one the host established when it started the

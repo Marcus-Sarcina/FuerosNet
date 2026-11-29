@@ -836,12 +836,9 @@ fn a_grant_is_made_and_withdrawn_from_the_page_and_is_written_back() {
     const RES: &str = "0909090909090909090909090909090909090909090909090909090909090909";
     let owner = hex(&test_identity("bob").public.keyhash);
     let (l, d, at) = enrolled_with("grants", |l| {
-        std::fs::write(l.dir.join("echo.wasm"), rhtn_sim::packages::echo()).unwrap();
         std::fs::write(
             l.dir.join("shop.manifest"),
             "roles = [\"reader\", \"writer\"]\n\
-             imports = [\"rhtn/1:request\", \"rhtn/1:response\"]\n\
-             component = \"echo.wasm\"\n\
              \n\
              [[template]]\n\
              name = \"org-read\"\n\

@@ -52,25 +52,23 @@
 //! grant is a row of the node's own table, which an act on the operator's
 //! surface rewrites, and a hosting file that still carries one is refused.
 //!
-//! **A `host` line names a manifest, not a component.** What a package
-//! declares is the package's, and §9.1 puts the declaration in the
-//! manifest that ships with it; an operator writing role names into their
-//! own configuration would be declaring them on the package's behalf. The
-//! manifest sits beside its component and is `key = value` a line at a
-//! time:
+//! **A `host` line names a manifest.** What a package declares is the
+//! package's, and §9.1 puts the declaration in the manifest that ships
+//! with it; an operator writing role names into their own configuration
+//! would be declaring them on the package's behalf. The manifest is TOML:
 //!
 //! ```text
-//! roles = reader,writer
-//! imports = rhtn/1:request,rhtn/1:response
-//! component = echo.wasm
+//! roles = ["reader", "writer"]
+//! host = ["rhtn/host@1"]
 //! ```
 //!
-//! **What it declares is checked against what the component does**, in
-//! both directions. A manifest importing a binding this host does not have
-//! is refused by `rhtn_node::resources::instantiate`; a component reaching
-//! for one its manifest did not declare is refused here. Neither is a
-//! supply chain (§9.1) — that is signing and provenance and is not this
-//! file — but a declaration nothing compares against declares nothing.
+//! **A package is software its operator chose to run** [author,
+//! 2026-11-29] (`infra-client-requirements.md` §9.2): it runs in a
+//! container on a socket of its own, which this node relays to and its
+//! host's runner starts, or it is brokered. The node runs none itself. A
+//! manifest naming a binding this host does not have is refused by
+//! `rhtn_node::resources::instantiate`. That is not a supply chain
+//! (§9.1), which is signing and provenance and is not this file.
 //!
 //! `connect` in a grant is the gate `resource-requirements.md` §3 reserves
 //! for the node's own evaluation, which is why it appears here and never
@@ -85,7 +83,7 @@ use rhtn_node::relay::Relay;
 use rhtn_node::resources::{
     Backend, Binding, Gateway, Kind, Manifest, Operation, Parameter, instantiate,
 };
-use rhtn_resources::{Hosted, Limits, Sandbox};
+use rhtn_resources::Limits;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::Path;
@@ -155,15 +153,14 @@ struct HostEntry {
     /// (`wire-format.md` §6.9 field 3).
     name: Option<String>,
     manifest: std::path::PathBuf,
-    /// Where the resource listens, where it holds its own port rather
-    /// than running inside this node's sandbox
+    /// Where the resource listens: the port it holds on this machine
     /// (`resource-requirements.md` §3's second leg,
     /// `rhtn_node::relay::Relay`).
     ///
     /// **Which of the two a resource is follows from this**, which is
     /// §10.6's "it follows from where the resource runs, so nothing needs
-    /// declaring": an address and the node proxies, a component and the
-    /// node runs it, neither and the node brokers.
+    /// declaring": an address and the node relays to it, none and the
+    /// node brokers.
     address: Option<String>,
     /// Where the host mounted a block of the resource's own inside its
     /// container, where it did (`infra-client-requirements.md` §9.3)
@@ -451,10 +448,6 @@ pub struct Applied {
         Option<Arc<rhtn_resources::LogFile>>,
         [u8; 32],
     )>,
-    /// **Where this file's sandboxed instances say what waits for a
-    /// member** (`rhtn/1:notices`), lent the node's sink by
-    /// [`Applied::over`].
-    pub notices: Arc<std::sync::Mutex<Option<crate::host::Notices>>>,
     /// **The sealed resources whose key is not in the kernel**
     /// (`infra-client-requirements.md` §9.4): bound so they answer as a
     /// package that is not running, with nothing of them provisioned and
@@ -469,7 +462,7 @@ pub struct Applied {
 
 /// **A sealed package whose key is not in the host's kernel**
 /// (`infra-client-requirements.md` §9.4): it answers as a package that is
-/// not running, and runs no jobs.
+/// not running.
 struct Closed;
 
 impl Backend for Closed {
@@ -495,7 +488,6 @@ impl Applied {
     /// every instance this file did not bind, so an instance the operator
     /// stopped hosting loses its block with the binding and not after it.
     pub fn over(&mut self, surface: &crate::host::HostSurface) {
-        surface.lend(self.notices.clone());
         let mine: Vec<Keyhash> = self.provisioned.iter().map(|(r, _, _, _)| *r).collect();
         surface.retain(&mine);
         for (res, block, log, secret) in &self.provisioned {
@@ -576,7 +568,7 @@ pub const DEFAULT_LOG_BYTES: u64 = 1 << 20;
 /// Read `path` and bind what it names into `gateway`.
 ///
 /// **Every package is admitted before any is bound**, and every grant is
-/// checked before that. A file naming one package the sandbox refuses, or
+/// checked before that. A file naming one package this host refuses, or
 /// one role the package never declared, leaves the node hosting none of
 /// them rather than some of them: a half-applied configuration is one the
 /// operator did not write, and `service.rs` reports rather than repairs.
@@ -592,7 +584,7 @@ pub fn apply(
 
 /// [`apply`], with the directory the node keeps federation custody in, so
 /// an open sealed resource's plane is linked into its sealed directory
-/// beside its block, its log and its jobs (§9.4); and with the UDP ports
+/// beside its block and its log (§9.4); and with the UDP ports
 /// this node itself holds, which no package's media port may be (§9.3).
 pub fn apply_in(
     gateway: &mut Gateway,
@@ -621,8 +613,6 @@ pub fn apply_in(
     let mut hosts: Vec<(Keyhash, Binding)> = Vec::new();
     let mut grants: Vec<(Keyhash, Vec<Grant>)> = Vec::new();
     let mut facts: Vec<(Keyhash, Vec<(String, String)>)> = Vec::new();
-    let notices: Arc<std::sync::Mutex<Option<crate::host::Notices>>> =
-        Arc::new(std::sync::Mutex::new(None));
     #[allow(clippy::type_complexity)]
     let mut provisioned: Vec<(
         Keyhash,
@@ -653,7 +643,7 @@ pub fn apply_in(
         if hosts.iter().any(|(r, _)| *r == res) {
             return Err(at(0, format!("`{}` is hosted twice", h.resource)));
         }
-        let (manifest, component) = read_manifest(&h.manifest).map_err(|e| at(0, named(&e)))?;
+        let manifest = read_manifest(&h.manifest).map_err(|e| at(0, named(&e)))?;
         instantiate(&manifest).map_err(|e| at(0, named(&e)))?;
         // **one media port is one package's** (`infra-client-requirements.md`
         // §9.3) [author, 2026-11-24]: declared by a package on a socket
@@ -761,7 +751,7 @@ pub fn apply_in(
         let wants_log = !shut
             && (manifest.budget.log_bytes.is_some()
                 || manifest.imports.iter().any(|i| i == "rhtn/1:log"));
-        let env = match (state, wants_block || wants_log) {
+        match (state, wants_block || wants_log) {
             (None, true) => {
                 return Err(at(
                     0,
@@ -773,7 +763,6 @@ pub fn apply_in(
                 ));
             }
             (Some(root), _) => {
-                let mut env = rhtn_resources::Env::default();
                 let mut own: Vec<(String, String)> = vec![(
                     "rhtn-host".into(),
                     rhtn_node::resources::HOST_VERSIONS.join(" "),
@@ -801,9 +790,7 @@ pub fn apply_in(
                         let dir = root.join("blocks").join(&h.resource);
                         let block = rhtn_resources::Block::provision(&dir, quota)
                             .map_err(|e| at(0, format!("{}: {e}", dir.display())))?;
-                        let block = Arc::new(block);
-                        kept_block = Some(block.clone());
-                        env.block = Some(block);
+                        kept_block = Some(Arc::new(block));
                     }
                 }
                 if wants_log {
@@ -812,91 +799,32 @@ pub fn apply_in(
                     let log = rhtn_resources::LogFile::at(&file, retain)
                         .map_err(|e| at(0, format!("{}: {e}", file.display())))?;
                     own.push(("rhtn-log-bytes".into(), retain.to_string()));
-                    let log = Arc::new(log);
-                    kept_log = Some(log.clone());
-                    env.log = Some(log);
+                    kept_log = Some(Arc::new(log));
                 }
                 provisioned.push((res, kept_block, kept_log, secret));
                 facts.push((res, own));
-                env
             }
-            (None, false) => rhtn_resources::Env::default(),
-        };
-        let mut env = env;
-        // the host as the package's egress, to the destinations it
-        // declared and nowhere else (§9.3)
-        if manifest.imports.iter().any(|i| i == "rhtn/1:fetch") {
-            env.fetch = Some(Arc::new(crate::fetch::Outbound::new(&manifest.fetch)));
-        }
-        // its jobs, kept on disk beside its block and bounded as it
-        // declared (§9.3): a node with no state directory cannot keep them
-        if !shut && manifest.imports.iter().any(|i| i == "rhtn/1:jobs") {
-            let Some(root) = state else {
-                return Err(at(
-                    0,
-                    named(
-                        "the package schedules jobs, and this node keeps no state directory \
-                         for its packages (`state` in the configuration): it cannot host it",
-                    ),
-                ));
-            };
-            let dir = root.join("jobs").join(&h.resource);
-            let table = rhtn_resources::Jobs::provision(
-                &dir,
-                manifest.budget.jobs.unwrap_or(rhtn_resources::DEFAULT_JOBS),
-                manifest
-                    .budget
-                    .job_seconds_per_day
-                    .unwrap_or(rhtn_resources::DEFAULT_JOB_SECONDS_PER_DAY),
-            )
-            .map_err(|e| at(0, format!("{}: {e}", dir.display())))?;
-            env.jobs = Some(Arc::new(table));
-        }
-        // **what it counts as waiting for a member** (§9.3), said to the
-        // node through the slot this file's instances share, under this
-        // instance's own name
-        if !shut && manifest.imports.iter().any(|i| i == "rhtn/1:notices") {
-            let (slot, instance) = (notices.clone(), res);
-            env.notices = Some(Arc::new(move |principal, count, line| {
-                let sink = slot.lock().unwrap().clone();
-                match sink {
-                    Some(s) => s(instance, principal, count, line),
-                    None => Err("this node is not up yet".into()),
-                }
-            }));
+            (None, false) => {}
         }
         // **a resource is reached one way, and the file says which**
-        // (§10.6): an address and this node proxies to it, a component
-        // and this node runs it.  Both is a contradiction rather than a
-        // choice, and the operator is told so rather than having one of
-        // them silently win
-        // a mounted block is a socket package's: a component in this
-        // node's sandbox reaches its block as a binding, and a path inside
-        // a container it does not have names nothing
+        // (§10.6): an address and this node relays to it, none and it
+        // brokers
+        // a mounted block is a package's on a socket of its own: a
+        // resource this node only brokers has no container for the path
+        // to be inside
         if let Some(b) = &h.block
             && h.address.is_none()
         {
             return Err(at(
                 0,
                 named(&format!(
-                    "`block = \"{b}\"` names a mount inside a container, and this resource runs \
-                     in the node's sandbox, which has none"
+                    "`block = \"{b}\"` names a mount inside a container, and this resource is \
+                     brokered, with none that this node's host runs"
                 )),
             ));
         }
-        let backend: Option<Arc<dyn rhtn_node::resources::Backend>> = match (&h.address, &component)
-        {
-            (Some(_), Some(c)) => {
-                return Err(at(
-                    0,
-                    named(&format!(
-                        "an address and a component at {}: a resource this node proxies to \
-                             is not one it runs",
-                        c.display()
-                    )),
-                ));
-            }
-            (Some(a), None) => {
+        let backend: Option<Arc<dyn rhtn_node::resources::Backend>> = match &h.address {
+            Some(a) => {
                 let addr: std::net::SocketAddr = a
                     .parse()
                     .map_err(|e| at(0, format!("`{a}` is not an address: {e}")))?;
@@ -934,27 +862,9 @@ pub fn apply_in(
                     Relay::to(addr, limits.response).presenting(secret),
                 ))
             }
-            (None, Some(c)) => {
-                let bytes = std::fs::read(c).map_err(|e| at(0, format!("{}: {e}", c.display())))?;
-                let sandbox = Sandbox::admit(&bytes, limits)
-                    .map_err(|e| at(0, format!("{}: {e}", c.display())))?;
-                let mut declared: Vec<String> = manifest.imports.clone();
-                declared.sort();
-                declared.dedup();
-                if sandbox.reaches() != declared {
-                    return Err(at(
-                        0,
-                        named(&format!(
-                            "the manifest declares {declared:?} and the component reaches {:?}",
-                            sandbox.reaches()
-                        )),
-                    ));
-                }
-                Some(Arc::new(Hosted::with(sandbox, env)))
-            }
             // **brokered**: the node authenticates and the caller's
             // traffic never passes through it (design §11.7, §10.6)
-            (None, None) => None,
+            None => None,
         };
         // a brokered resource carries no traffic here and keeps nothing to
         // seal, so only a backend is replaced
@@ -1016,7 +926,6 @@ pub fn apply_in(
         bound,
         facts,
         provisioned,
-        notices,
         closed,
         media,
     })
@@ -1048,8 +957,7 @@ fn manifest_error(text: &str, e: &toml::de::Error) -> String {
     }
 }
 
-/// Read a package's manifest, and where its component sits where it has
-/// one.
+/// Read a package's manifest.
 ///
 /// **TOML, for the reason the configuration is** (`config.rs`): the
 /// line-oriented format this replaced could not repeat a key, and an
@@ -1058,14 +966,10 @@ fn manifest_error(text: &str, e: &toml::de::Error) -> String {
 /// configuration off that format. Strict for the reason that one is too:
 /// an unknown key or a missing one is an error, because a manifest the
 /// host quietly repairs declares something the package did not.
-pub(crate) fn read_manifest(path: &Path) -> Result<(Manifest, Option<std::path::PathBuf>), String> {
+pub(crate) fn read_manifest(path: &Path) -> Result<Manifest, String> {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct File {
-        /// The component, where the node runs the resource itself.
-        /// **Absent for a resource that holds its own port**, which the
-        /// node reaches over a socket instead and never compiles.
-        component: Option<String>,
         #[serde(default)]
         roles: Vec<String>,
         #[serde(default)]
@@ -1078,9 +982,6 @@ pub(crate) fn read_manifest(path: &Path) -> Result<(Manifest, Option<std::path::
         /// §9.3).
         #[serde(default)]
         budget: BudgetEntry,
-        /// The destinations it may fetch from, delivered with the package.
-        #[serde(default)]
-        fetch: Vec<String>,
         /// The one UDP port it holds on its host's machine for media
         /// (`resource-requirements.md` §3) [author, 2026-11-24].
         media_port: Option<u16>,
@@ -1101,9 +1002,7 @@ pub(crate) fn read_manifest(path: &Path) -> Result<(Manifest, Option<std::path::
     struct BudgetEntry {
         block_bytes: Option<u64>,
         log_bytes: Option<u64>,
-        jobs: Option<u64>,
         requests_per_minute: Option<u64>,
-        job_seconds_per_day: Option<u64>,
     }
     /// A grant the package ships ready-made
     /// (`infra-client-requirements.md` §10.4), in the same clause
@@ -1218,19 +1117,13 @@ pub(crate) fn read_manifest(path: &Path) -> Result<(Manifest, Option<std::path::
         budget: rhtn_node::resources::Budget {
             block_bytes: f.budget.block_bytes,
             log_bytes: f.budget.log_bytes,
-            jobs: f.budget.jobs,
             requests_per_minute: f.budget.requests_per_minute,
-            job_seconds_per_day: f.budget.job_seconds_per_day,
         },
-        fetch: f.fetch,
         media: f.media_port,
         media_endpoints: f.media_endpoints,
         media_members: f.media_members,
     };
-    // relative to the manifest, so a package is a directory an operator
-    // can move without rewriting what is inside it
-    let dir = path.parent().unwrap_or(Path::new("."));
-    Ok((manifest, f.component.map(|c| dir.join(c))))
+    Ok(manifest)
 }
 
 /// **Read a resource's own grants file**, which carries grants and nothing

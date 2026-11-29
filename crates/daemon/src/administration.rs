@@ -826,7 +826,7 @@ impl Surface {
         let block_bytes: Option<u64> =
             crate::hosting::read_manifest(&manifest_at)
                 .ok()
-                .and_then(|(m, _)| {
+                .and_then(|m| {
                     (m.budget.block_bytes.is_some()
                         || m.imports.iter().any(|i| i == "rhtn/1:block"))
                     .then(|| {
@@ -1024,8 +1024,8 @@ impl Surface {
         (
             200,
             format!(
-                "removed {}\n{stopped}\nkept the grants, the relationships, the storage block, \
-                 the log and the jobs: a removal is also how a package is upgraded\n",
+                "removed {}\n{stopped}\nkept the grants, the relationships, the storage block \
+                 and the log: a removal is also how a package is upgraded\n",
                 hex(&resource)
             ),
         )

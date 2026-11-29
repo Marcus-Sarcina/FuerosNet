@@ -4,7 +4,7 @@
 //! archive, scopes at answer time, the total order and the continuation,
 //! the owner's signature unchanged; the gateway's normative order, the
 //! credential, the parse, one handoff, sessions per resource and their
-//! end on a row change; acknowledgements under policy; the sandbox's
+//! end on a row change; acknowledgements under policy; the host's
 //! export list; and abuse reports stored and carried nowhere.
 
 mod common;
@@ -1165,8 +1165,8 @@ fn no_network_primitive_is_exposed_to_a_hosted_package() {
         assert!(!exports().contains(&import));
     }
     // the whole of what a host offers, none of it of the network: the
-    // request and its answer, the package's own block, log and clock,
-    // its egress, its jobs, and its count of what waits for its members
+    // request and its answer, the package's own block and log, and its
+    // count of what waits for its members
     // (`infra-client-requirements.md` §9.3)
     assert_eq!(
         exports(),
@@ -1175,9 +1175,6 @@ fn no_network_primitive_is_exposed_to_a_hosted_package() {
             "rhtn/1:response",
             "rhtn/1:block",
             "rhtn/1:log",
-            "rhtn/1:clock",
-            "rhtn/1:fetch",
-            "rhtn/1:jobs",
             "rhtn/1:notices"
         ]
     );
@@ -2563,7 +2560,7 @@ fn an_ambiguous_target_is_refused_and_the_reserved_path_cannot_be_spelled_around
 /// **A member reaches none of the node's own paths, and forges none of
 /// the marks the node puts on its own requests**
 /// (`resource-requirements.md` §3.3). Neither the reserved prefix nor the
-/// control header is a secret, so what a package in the sandbox may rely
+/// control header is a secret, so what a package may rely
 /// on is this: the path is refused before any backend is called, and
 /// every `rhtn-*` header a member wrote is gone before the node writes
 /// its own (§3.1). Written against the gateway rather than the parser,

@@ -36,7 +36,6 @@ pub mod doorbell;
 /// for the instances this node hosts, and the carrier that delivers
 /// pending ones to the nodes the operator located.
 pub mod federation;
-pub mod fetch;
 /// **The host surface a socket-backed instance calls** for its storage
 /// block and its log: the only leg on which an instance speaks to its
 /// node rather than being spoken to.

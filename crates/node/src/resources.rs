@@ -25,12 +25,6 @@ pub trait Backend: Send + Sync {
     fn handle(&self, message: &[u8]) -> Result<Vec<u8>, String>;
     /// Whether the backend is up.
     fn running(&self) -> bool;
-    /// **Run the jobs due by `now_ms`** (`infra-client-requirements.md`
-    /// §9.3): how many ran.  A backend that keeps no jobs runs none,
-    /// which is every backend but a sandboxed package's.
-    fn run_due_jobs(&self, _now_ms: u64) -> usize {
-        0
-    }
 }
 
 /// A resource bound at this node: its owner, the authority the backend is
@@ -976,17 +970,15 @@ impl crate::federation::Addresses for Gateway {
 // ------------------------------------------------------------ packages
 
 /// The bindings a host offers a package (`infra-client-requirements.md`
-/// §9.2): its credentialled request traffic and nothing else.  There is no
-/// binding for topology, liveness, the queue, node keys or role inputs, so a
-/// manifest importing one cannot be instantiated.
-pub const HOST_EXPORTS: [&str; 8] = [
+/// §9.2, §9.3): its credentialled request traffic, a storage block, a log
+/// and its notices, and nothing else.  There is no binding for topology,
+/// liveness, the queue, node keys or role inputs, so a manifest naming
+/// one is refused.
+pub const HOST_EXPORTS: [&str; 5] = [
     "rhtn/1:request",
     "rhtn/1:response",
     "rhtn/1:block",
     "rhtn/1:log",
-    "rhtn/1:clock",
-    "rhtn/1:fetch",
-    "rhtn/1:jobs",
     "rhtn/1:notices",
 ];
 
@@ -1287,11 +1279,6 @@ pub struct Manifest {
     pub host: Vec<String>,
     /// What it asks its host to bound it at ([`Budget`]).
     pub budget: Budget,
-    /// The destinations it may fetch from, each `https://host[:port]`
-    /// exactly, no wildcard ([`destination_refused`]): delivered with the
-    /// package, read by the operator at installation, replaced whole by
-    /// an update [author, 2026-10-30].
-    pub fetch: Vec<String>,
     /// **The one UDP port it holds on its host's own machine for what must
     /// arrive as it happens** (`resource-requirements.md` §3) [author,
     /// 2026-11-24]: declared, so the operator reads it at installation,
@@ -1353,12 +1340,8 @@ pub struct Budget {
     pub block_bytes: Option<u64>,
     /// The operator-visible log retained, in bytes.
     pub log_bytes: Option<u64>,
-    /// Jobs in flight at once.
-    pub jobs: Option<u64>,
     /// Requests a minute.
     pub requests_per_minute: Option<u64>,
-    /// Job compute a day, in seconds.
-    pub job_seconds_per_day: Option<u64>,
 }
 
 /// Why a fetch destination is refused, or nothing where it is one a
@@ -1435,7 +1418,8 @@ pub fn exports() -> &'static [&'static str] {
     &HOST_EXPORTS
 }
 
-/// Instantiate a package: every import must be an export the host has.
+/// Admit a package's manifest: every binding it names must be one the
+/// host has.
 pub fn instantiate(m: &Manifest) -> Result<Package, String> {
     if let Some(i) = m
         .imports
@@ -1451,12 +1435,6 @@ pub fn instantiate(m: &Manifest) -> Result<Package, String> {
             "the package tolerates {:?} and this host offers {:?}",
             m.host, HOST_VERSIONS
         ));
-    }
-    if let Some(why) = m.fetch.iter().find_map(|d| destination_refused(d)) {
-        return Err(why);
-    }
-    if m.imports.iter().any(|i| i == "rhtn/1:fetch") && m.fetch.is_empty() {
-        return Err("the package imports fetch and names no destination".into());
     }
     if m.media_endpoints.len() > MAX_MEDIA_ENDPOINTS {
         return Err(format!(

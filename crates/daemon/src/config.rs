@@ -9,8 +9,8 @@
 //! **The format is TOML** [author, 2026-09-14].  The line-oriented
 //! placeholder this replaced could not repeat a key, which is why the
 //! packages a node hosts had to live in a file of their own, and its
-//! positional values had nowhere to put a name: `allowance`, `upstream`
-//! and the resource limits were each a small parser over a string.  They
+//! positional values had nowhere to put a name: `allowance` and `upstream`
+//! were each a small parser over a string.  They
 //! are tables now.
 //!
 //! **It is strict, for the same reason the HTTP boundary is.** An unknown
@@ -155,10 +155,6 @@ pub struct Config {
     /// **not meeting a package's requirements is ordinary capacity**, and
     /// declining to host at all is the same fact.
     pub resources: Option<PathBuf>,
-    /// What one request to a hosted package may spend: a memory ceiling in
-    /// bytes and an instruction budget.  The values are the operator's; no
-    /// document fixes either.
-    pub resource_limits: Option<(usize, u64)>,
     /// **Where this node keeps who may reach each resource it hosts**
     /// ([`crate::grants`]): a directory the node owns, one file per
     /// resource.
@@ -396,8 +392,6 @@ struct File {
     grants: Option<PathBuf>,
     horizon: Option<PathBuf>,
     state: Option<PathBuf>,
-    #[serde(rename = "resource-limits")]
-    resource_limits: Option<Spanned<Limits>>,
     administration: Option<Spanned<AdministrationTable>>,
     federation: Option<Spanned<FederationTable>>,
     log: Option<Spanned<LogTable>>,
@@ -438,13 +432,6 @@ struct Allowance {
 struct Upstream {
     node: String,
     addresses: Vec<String>,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Limits {
-    memory: usize,
-    fuel: u64,
 }
 
 impl Config {
@@ -580,20 +567,6 @@ impl Config {
                     return Err(at(n, "`upstream` names no address"));
                 }
                 Some((key, addrs))
-            }
-        };
-
-        let resource_limits = match &f.resource_limits {
-            None => None,
-            Some(l) => {
-                let (memory, fuel) = (l.get_ref().memory, l.get_ref().fuel);
-                if memory == 0 || fuel == 0 {
-                    return Err(at(
-                        line_at(text, l),
-                        "a `resource-limits` of zero admits a package and then runs none of it",
-                    ));
-                }
-                Some((memory, fuel))
             }
         };
 
@@ -741,7 +714,6 @@ impl Config {
             grants: f.grants,
             horizon: f.horizon,
             state: f.state,
-            resource_limits,
             log,
         })
     }

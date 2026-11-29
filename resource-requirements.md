@@ -5,9 +5,9 @@ Companion to `network-design.md`, which is authoritative on protocol; this docum
 is authoritative on what a resource must implement.
 
 **Split of responsibility.** Operator-side *obligations* — what a node must do to
-host, confine, and bind roles — are in `infra-client-requirements.md`. This document
-states the **resource's side of the same boundaries**: what a package must declare,
-tolerate and accept. Where both documents discuss packaging, sandboxing or roles,
+host and bind roles — are in `infra-client-requirements.md`. This document
+states the **resource's side of the same boundaries**: what a package must declare
+and accept. Where both documents discuss packaging, hosting or roles,
 they are describing the two halves of one interface, not repeating each other.
 
 Design rationale is in design §11.
@@ -257,13 +257,10 @@ your router read differently is a path neither of them decides, and
 inserts its own (§3.1), so **a member cannot forge one through the gateway**. It is
 the one door you already have — the same authenticated hop, the same parser's
 output — carrying what your host has to tell you rather than what a member asked.
-No host binding is added for it (§9, `infra-client-requirements.md` §9.2): a
-package that runs on a port of its own and one that runs in the sandbox receive it
-alike.
+No host binding is added for it (§9, `infra-client-requirements.md` §9.2).
 
-**What that does and does not settle.** For a package in the sandbox it is
-conclusive: nothing but the node can call you. **A resource holding its own port
-is reachable by any local process that can open it**, and for you §3.1's rule
+**What that does and does not settle.** **A resource holding its own port
+is reachable by any local process that can open it**, and §3.1's rule
 stands unchanged — being behind a gateway is a deployment fact, not a property you
 can verify from a request. Bind where only the node reaches you, or require the
 secret §3.1 describes. Neither the path nor the header is a secret, and reading
@@ -361,9 +358,8 @@ make legible.
 
 **Two exchanges go the other way.** The first is how you keep anything [author,
 2026-11-05]. `rhtn-block` and `rhtn-log` name a surface of your host's, not a
-path on its filesystem: a package in the sandbox reaches its block as a binding
-it imported, and you reach the same block by asking the host, so one
-implementation enforces the ceiling for both of you
+path on its filesystem: you reach your block by asking the host, so the
+host's own implementation enforces the ceiling on every write
 (`infra-client-requirements.md` §9.3). **Present `rhtn-secret` on every
 request** — the secret your host started you with, the one it presents to you
 (§3.1) [author, 2026-11-15]; it is what says which instance is asking, so there
@@ -400,9 +396,7 @@ subnet's, and shows your line where they allowed you to notify them (§3.4's
 `notify`). A principal that is no member granted you here is refused, and so is a
 line that is empty, too long or more than one line. **Your host keeps them in
 memory**, so say every count again whenever it next tells you your relationships:
-that is how a host that restarted learns them back. A package in the sandbox says
-the same through the `rhtn/1:notices` binding (`infra-client-requirements.md`
-§9.3), with no path and no secret.
+that is how a host that restarted learns them back.
 
 ### 3.4 What you may ask of a member's client
 
@@ -571,22 +565,22 @@ operator.
 
 **Distributing a server that accepts extensions does not mean it accepts any
 program.** A resource must be built or adapted to this network's requirements:
-tolerate the sandbox, expose legible role definitions, accept the infra node's
+run as a host starts it, expose legible role definitions, accept the infra node's
 credential. **There is development overhead to make a given service work here, and
 it should be stated plainly rather than discovered.**
 
 **The constraint is what makes the model work, not a concession.** A package that
-cannot declare its roles gives predicates nothing to bind to (§7); a package that
-cannot tolerate capability-based confinement cannot be contained (§9). Accepting
-arbitrary binaries would forfeit both properties, and they are the ones the whole
-design rests on.
+cannot declare its roles gives predicates nothing to bind to (§7), and that is
+the property the design rests on. **It is not a confinement** [author,
+2026-11-29]: a hosted package is software its operator chose to run, and §9
+says what that does and does not claim.
 
 **Four adaptation paths, with very different costs:**
 
 | Starting point | Path | Cost |
 |---|---|---|
 | **New software** | Built to the package contract directly | Lowest, the contract is the target |
-| **Existing local software** | Port: package format, role declaration, sandbox tolerance | Moderate. The sandbox is the part most likely to require changes, since it constrains filesystem and network access the software may assume |
+| **Existing local software** | Port: package format, role declaration, running in the host's container | Moderate. What the software assumes of its filesystem is the part most likely to require changes, since what persists is its block (§3.3) |
 | **Existing SaaS** | Adaptor brokering the gateway credential to the vendor's own auth | **Potentially very low; see below** |
 | **Existing distributed system** | Homeserver or bridge (§4's gateway category) | Highest, and inherits §11's operator asymmetry |
 
@@ -631,7 +625,7 @@ trust the player** and needs adversarial inspection of their machine to function
 This network's whole premise is that trust flows from real relationships between
 people who have met. A system whose security model requires treating the user as
 the adversary is **running the design's central assumption in reverse**, and would
-not become compatible even if the sandbox permitted it.
+not become compatible whatever a host permitted.
 
 Same category, for scoping expectations: DRM requiring hardware attestation,
 anything depending on remote attestation of the client platform, software requiring
@@ -694,10 +688,10 @@ everywhere else.)*
 **Two conformance levels worth distinguishing**, because they have different trust
 properties:
 
-- **Hosted package.** Runs inside the infra node's sandbox, uses its storage and
-  compute. Fully contained by §9.
+- **Hosted package.** Runs on the infra node's machine, in a container its host
+  starts, and uses its storage and compute. What that claims is in §9.
 - **Broker.** A thin adaptor that authenticates a principal and hands off to an
-  external service. **The sandbox constrains the broker, not the service behind
+  external service. **What the host starts is the broker, not the service behind
   it**, so §11's asymmetry applies: the user's data goes somewhere the infra node
   does not control and cannot vouch for.
 
@@ -990,16 +984,10 @@ its manifest instead, named as the manifest is with that extension.
 the bindings it imports: **`host`**, the surface versions you tolerate
 (`infra-client-requirements.md` §9.3; `rhtn/host@1` today), absent only in a
 package written before the surface had a version; **`[budget]`**, what you ask to be
-bounded at — `block_bytes`, `log_bytes`, `jobs`, `requests_per_minute`,
-`job_seconds_per_day` — each absent where you do not use the binding, each your own
+bounded at — `block_bytes`, `log_bytes`, `requests_per_minute` — each absent where you do not use the binding, each your own
 claim that the host enforces and names when exceeded (a request past
 `requests_per_minute` your host answers for you, as an HTTP 429 with a
-`retry-after`, and your member reads it as yours [author, 2026-11-15]); and **`fetch`**, the
-destinations you may reach outward, each `https://host` or `https://host:port`
-exactly and nothing with a path, a wildcard or the node's own machine in it —
-delivered with the package so the operator reads it at installation, and replaced
-whole by an update, since an allow-list a package could grow at run time is no
-list; and **where your pages stream** (§3): **`media_port`**, the one UDP port
+`retry-after`, and your member reads it as yours [author, 2026-11-15]); and **where your pages stream** (§3): **`media_port`**, the one UDP port
 you hold on your host's machine for a live session, 1024 or above [author,
 2026-11-24], refused at installation where your host or another package it
 hosts already holds that port; **`media_endpoints`**, the endpoints elsewhere,
@@ -1021,22 +1009,24 @@ leaves you unavailable after a restart of the machine until they return.
 
 ---
 
-## 9. Sandboxing
+## 9. A package runs on its operator's trust
 
-**A plugin inside the infra client is inside the trust boundary.** The design works
-hard to ensure a patron sees metadata and not content (design §14.2); run outside
-a sandbox, a hostile or compromised extension would see everything the node sees.
+**A package on an infra node's machine is inside the trust boundary.** The design
+works hard to ensure a patron sees metadata and not content (design §14.2), and
+code the operator installed sits beside the state that work protects.
 
 The current threat model assumes the **operator's conduct** is the risk. It has no
 model for **code the operator installed**, which is a different and probably larger
 surface.
 
-**This is a second, independent argument for a WASM target.** The first was
-portability. This one is that the component model is **capability-based.** A
-plugin receives exactly the host bindings it is granted and nothing else, which is
-the shape needed for untrusted extensions running beside privileged state. This
-argument survives the correction to the storage claim that undermined the first
-one.
+**So a hosted package is software its operator chose to run, and is confined
+against nothing** [author, 2026-11-29]. Your host starts you in a container with
+no capabilities, a read-only root and a share of its machine
+(`infra-client-requirements.md` §9.3), and hands you nothing of the network's
+state (`infra-client-requirements.md` §9.2). Those bound what you take and what
+you are told. They are not a claim that a hostile package is contained, and no
+document here makes one: what a subnet's members rely on is their operator's
+judgment of what to install (§8).
 
 ---
 

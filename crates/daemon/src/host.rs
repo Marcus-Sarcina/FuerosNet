@@ -3,9 +3,8 @@
 //! its storage block, a write to its log, and what it counts as waiting
 //! for a member, which reaches the member's page.
 //!
-//! A package in the sandbox reaches these as the bindings it imported, and
-//! the host is the write path either way — which is the whole reason this
-//! module exists [author, 2026-11-05]. §9.3 makes the byte ceiling the
+//! The host is the write path, which is the whole reason this module
+//! exists [author, 2026-11-05]. §9.3 makes the byte ceiling the
 //! host's to enforce **on every write**, with the refusal naming it; a
 //! package writing the host's filesystem directly is one the host does not
 //! interpose on, so the rule would bind nobody and what named the ceiling
@@ -79,10 +78,6 @@ pub struct HostSurface {
     bound: SocketAddr,
     held: Mutex<Vec<Held>>,
     notices: Mutex<Option<Notices>>,
-    /// **The sandbox's way to the same place** ([`HostSurface::lend`]):
-    /// each slot a hosting file's sandboxed instances reach their notices
-    /// through, filled when the node is.
-    lent: Mutex<Vec<Arc<Mutex<Option<Notices>>>>>,
 }
 
 impl HostSurface {
@@ -99,7 +94,6 @@ impl HostSurface {
             bound,
             held: Mutex::new(Vec::new()),
             notices: Mutex::new(None),
-            lent: Mutex::new(Vec::new()),
         }))
     }
 
@@ -130,23 +124,7 @@ impl HostSurface {
     /// **Where the notices this surface reads go** once the node is up: a
     /// notice arriving before then is refused as one with nowhere to go.
     pub fn notices_to(&self, sink: Notices) {
-        for slot in self.lent.lock().unwrap().iter() {
-            *slot.lock().unwrap() = Some(sink.clone());
-        }
         *self.notices.lock().unwrap() = Some(sink);
-    }
-
-    /// **Lend the sink to a slot a sandboxed instance reaches it through**
-    /// (`infra-client-requirements.md` §9.3's `rhtn/1:notices`), so a
-    /// package in the sandbox and one on a socket say what waits to the
-    /// same place: filled now where the node is up, and when it is
-    /// otherwise.
-    pub fn lend(&self, slot: Arc<Mutex<Option<Notices>>>) {
-        *slot.lock().unwrap() = self.notices.lock().unwrap().clone();
-        let mut lent = self.lent.lock().unwrap();
-        // a slot nothing else holds is a hosting file applied and replaced
-        lent.retain(|s| Arc::strong_count(s) > 1);
-        lent.push(slot);
     }
 
     /// **What this instance presents, minted once and kept while it is

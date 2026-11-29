@@ -501,25 +501,18 @@ async fn a_daemon_hosts_the_package_its_configuration_names_and_serves_a_request
     };
 
     let mut set = Daemons::new(env!("CARGO_BIN_EXE_rhtnd"), "hosting");
-    let package = set.dir("alice").join("echo.wasm");
-    // **a package that answers with a response**, not `echo`, which hands
-    // the request straight back: since 2026-10-28 the gateway reads what
-    // a package answered with (`wire-format.md` §11 field 2), and a
-    // request is not a response. `replies` puts the request in the body,
-    // so what crossed the boundary is still readable below.
-    std::fs::write(&package, rhtn_sim::packages::replies()).expect("a package on disk");
+    // **a package on a socket of its own, answering with a response**
+    // whose body is the request it was handed, so what crossed to it is
+    // readable below
+    let package = rhtn_sim::sockets::standing(rhtn_sim::sockets::Answer::Request);
     let manifest = set.dir("alice").join("echo.manifest");
-    std::fs::write(
-        &manifest,
-        "roles = [\"reader\", \"writer\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\n",
-    )
-    .expect("its manifest beside it");
+    std::fs::write(&manifest, "roles = [\"reader\", \"writer\"]\n").expect("its manifest");
     let shop = [9u8; 32];
     let absent = [5u8; 32];
     set.hosting(
         "alice",
         &format!(
-            "# what this node hosts\n[[host]]\nresource = \"{}\"\nowner = \"{}\"\nauthority = \"shop.internal\"\nmanifest = \"{}\"\n",
+            "# what this node hosts\n[[host]]\nresource = \"{}\"\nowner = \"{}\"\nauthority = \"shop.internal\"\nmanifest = \"{}\"\naddress = \"{package}\"\n",
             hex(&shop),
             hex(&kh("w1")),
             manifest.display()
@@ -596,18 +589,12 @@ async fn a_daemon_hosts_the_package_its_configuration_names_and_serves_a_request
 
     // and a daemon whose hosting file names a package it cannot admit does
     // not come up half configured
-    let bad = set.dir("bob").join("bad.wasm");
-    std::fs::write(
-        &bad,
-        rhtn_sim::packages::reaching("wasi:sockets/network@0.2.0"),
-    )
-    .expect("a package on disk");
     let bad_manifest = set.dir("bob").join("bad.manifest");
     std::fs::write(
         &bad_manifest,
-        "roles = [\"reader\"]\ncomponent = \"bad.wasm\"\n",
+        "roles = [\"reader\"]\nimports = [\"rhtn/1:topology\"]\n",
     )
-    .expect("a manifest that does not mention it");
+    .expect("a manifest naming a binding no host has");
     set.hosting(
         "bob",
         &format!(
@@ -618,8 +605,7 @@ async fn a_daemon_hosts_the_package_its_configuration_names_and_serves_a_request
         ),
     );
     assert!(
-        set.refuses("bob", &CAST)
-            .contains("wasi:sockets/network@0.2.0"),
+        set.refuses("bob", &CAST).contains("rhtn/1:topology"),
         "the daemon says which binding it would not give"
     );
 }

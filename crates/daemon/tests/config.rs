@@ -87,7 +87,6 @@ fn a_complete_configuration_reads_and_a_missing_key_has_no_default() {
     assert_eq!(c.upstream, None, "a root attaches to nobody");
     assert_eq!(c.queue_cap, None, "absent is uncapped");
     assert_eq!(c.resources, None, "and it hosts nothing");
-    assert_eq!(c.resource_limits, None);
 
     // every required key is required: none of them has a default, because a
     // default here is a policy choice made by omission
@@ -238,27 +237,14 @@ fn a_value_outside_what_the_wire_allows_is_refused() {
     assert!(bad.what.contains("verified-on-acceptance"), "{bad}");
     assert_eq!(bad.line, 10, "the line it was written on");
 
-    // a package budget of zero admits and then runs nothing
-    let limits = |m: &str, f: &str| {
+    // **a setting this node does not have is refused, not ignored**: a
+    // package's share of the machine is its host's runner's to set
+    // (PKG-026), and the node keeps no budget for one
+    assert!(
         Config::parse(&format!(
-            "{GOOD}\n[resource-limits]\nmemory = {m}\nfuel = {f}\n"
+            "{GOOD}\n[resource-limits]\nmemory = 1024\nfuel = 5\n"
         ))
-    };
-    assert_eq!(
-        limits("1024", "5").unwrap().resource_limits,
-        Some((1024, 5))
-    );
-    assert!(
-        limits("0", "5")
-            .unwrap_err()
-            .what
-            .contains("runs none of it")
-    );
-    assert!(
-        limits("1024", "0")
-            .unwrap_err()
-            .what
-            .contains("runs none of it")
+        .is_err()
     );
 }
 

@@ -793,9 +793,9 @@ unasked. A machine your operator's client launches
 once; a machine set up by hand is its operator's to set up the same way.
 
 **Accepting extensions is not accepting arbitrary programs.** A package must
-declare its roles, tolerate the sandbox, and accept the node's credential
-(`resource-requirements.md` §5). A package that cannot declare roles gives
-predicates nothing to bind to; one that cannot be confined cannot be contained.
+declare its roles, accept the node's credential and run as you start it
+(`resource-requirements.md` §5; §9.3). A package that cannot declare roles gives
+predicates nothing to bind to.
 
 **You may decline to host a package you cannot support.** Storage, compute, a
 persistent address, a hardware capability: **not meeting a package's requirements is
@@ -824,7 +824,7 @@ subnet's members trust their patron's judgment about which packages to run.
 Nothing in design §16 expresses that, and it is not obviously reducible to the
 existing metric.
 
-### 9.2 Sandboxing
+### 9.2 What a package is not given, and whose trust it runs on
 
 **No host binding exposes network transaction primitives to a package.** This
 is not a matter of granting narrow scopes carefully: **the hooks do not exist.**
@@ -846,12 +846,12 @@ sits inside that boundary, and **the threat model has no account of it** — the
 operator selects that code with less information than they have about their own
 conduct.
 
-**Whether an isolation mechanism actually enforces the boundary is an
-implementation question with its own literature**, not a claim this document makes.
-A WASM component target is the expected approach because the component model is
-capability-based, so a module reaches only what it is handed. Its effectiveness
-against a hostile module is for that literature to establish, and an implementer
-should treat it as an open engineering question rather than a settled one.
+**A hosted package is software its operator chose to run** [author,
+2026-11-29]. You start it in a container with no capabilities, a read-only root
+and a share of your machine (§9.3), on your machine's own network, and you hand
+it nothing of the network's state, which is the rule above. **That is the whole
+of what is claimed**: those bound what a package takes and what it is told, and
+this document makes no claim that a hostile package is confined.
 
 **What you hand a package besides its callers' traffic goes through the same door,
 on paths that are yours** [author, 2026-10-26]. `resource-requirements.md` §3.3
@@ -980,7 +980,7 @@ with both lists named**, which is ordinary capacity (§9) said before any
 request. Bindings are only ever added within a version, and a removal is a
 new one.
 
-**Seven bindings, and the list is closed.** Each is answered here against
+**Four bindings, and the list is closed.** Each is answered here against
 §9.2's test — *does this give the package anything of the network?* — and
 a binding that cannot answer it is not in the surface.
 
@@ -989,22 +989,13 @@ a binding that cannot answer it is not in the surface.
 | **request and response** | the gateway's door as §3 and `resource-requirements.md` §3 have it, and the exchanges on your own paths (`resource-requirements.md` §3.3) | unchanged: the credential-bearing request traffic and nothing else |
 | **the storage block** | a durable region of your own storage, provisioned per instance when you bind it and destroyed only by an operator's act, never by a reload; flat files under names of the package's choosing — or, for a package on a socket of its own, a filesystem of its own mounted into its container where you can bound one (below) [author, 2026-11-15]; a **byte ceiling the package declared and you enforce on every write**, the refusal naming the ceiling; `sync` as the whole of the durability discipline — when it returns, the bytes are on stable storage | instance-local data the package wrote; you read none of it, keep no persistence logic for it, and share it with no other instance |
 | **the log** | lines the package writes for its operator, each stamped by you, kept per instance within the bytes the package declared, the oldest going first, shown on your administration surface (§8.3) | outward only: the package writes, the operator reads; it is for operators and never carries member content, which is the package's rule to keep |
-| **the clock** | your time, milliseconds since the epoch | advisory by nature: wire timestamps are signer-controlled (`wire-format.md` §3.3) and nothing here treats yours as proof of anything |
-| **fetch** | an outbound request to one of the destinations the package's manifest declared — `https://host` or `https://host:port`, exactly, no wildcard, never your own machine or network — the package handing you one HTTP/1.1 request as bytes and taking one response as bytes, as the gateway hands it a request and takes its answer; the destination is the request's `host`, you send with your own `host` and `connection: close` over TLS to the roots your operating system trusts, bound what you read back, honour a redirect only to a declared destination and only a few times, and refuse a declared name that resolves to your own machine or network | the package's own traffic to parties its operator read and accepted at installation; you are its egress and learn nothing of the network by carrying it |
 | **notices** | what the package counts as waiting for one member, by the principal it was given for them (`resource-requirements.md` §3.3) [author, 2026-11-23]: a count and one line of at most 128 bytes, the latest replacing the last and a count of 0 withdrawing it; **you keep only that, in memory**, put it on that member's catalog page and no one else's (`wire-format.md` §6.9), and send `PageChanged` to each session the member holds here; refuse a principal that is no member granted the package here, and a line that is empty, too long or more than one line | the package's own count of its own members, carried to those members; it learns nothing back, not even whether a member holds a session |
-| **jobs** | durable scheduled work: the package schedules a task for a time with a budget and gets a number back, may cancel it or list what stands, and you run each job that is due on your tick by calling the package's `job` entry with the number and the task — **under the instance's authority as of now, never under any caller's session**, which ends without notice; one file per job in a directory of yours, so a restart finds every job scheduled and not yet run; a job runs once and is not retried by you; bounded by the manifest's `jobs` in flight, the refusal naming the bound, and by `job_seconds_per_day`, the day's spend kept beside the jobs and the rest waiting when it is spent, said in the log | instance-local work the package gave itself; you carry the clock and the table and nothing of the network |
 
-A package on a socket of its own has its own timers and schedules nothing
-through you.
+**A package has its own clock, its own timers and its own network**, and asks
+you for none of them.
 
-**Where the surface lives.** A package in your sandbox reaches the block,
-the log, the clock, fetch, jobs and notices as `rhtn/1:block`, `rhtn/1:log`,
-`rhtn/1:clock`, `rhtn/1:fetch`, `rhtn/1:jobs` and `rhtn/1:notices`, imported the way it
-imports `rhtn/1:request` and `rhtn/1:response`, and reaches nothing it did
-not declare; a package importing fetch that names no destination, or jobs
-without a `job` entry, is refused at installation. A package on a socket of its own has its own network, and the
-list it declared is its operator's to read. A package on a socket of its own
-reaches them on a surface of yours rather than on your filesystem [author,
+**Where the surface lives.** A package reaches the block, the log and its
+notices on a surface of yours rather than on your filesystem [author,
 2026-11-05]. **Establish one secret per instance when you start it, hand it
 over as an argument, present it as `rhtn-secret` on every request you relay to
 its socket, and take it on its requests to your surface** [author,
@@ -1025,8 +1016,8 @@ installation.
 yours to enforce *on every write*, and a package writing your filesystem
 directly is one you do not interpose on: the rule would bind nobody, and
 what named the ceiling would be your operating system's refusal rather than
-your own. Reaching the block over a surface of yours puts one
-implementation behind both kinds of package, and reserves nothing in
+your own. Reaching the block over a surface of yours puts your
+enforcement behind every write, and reserves nothing in
 advance on a machine whose storage is finite.
 
 **And where a path after all** [author, 2026-11-15]. Software ported into
@@ -1081,8 +1072,8 @@ outgrow it is to take a larger one, never to keep a second service for a
 package's media. **One port is one package's, and a clash is a refused
 installation**: refuse a manifest declaring the port you serve your own
 sessions on, or one a package you already host declared, naming which; and
-refuse one from a package you run in your sandbox or only broker, which has no
-network to hold a port on. You assign nothing: the port is the package's
+refuse one from a package you only broker, which has no
+network of yours to hold a port on. You assign nothing: the port is the package's
 declaration, read by your operator at installation with the rest of its
 manifest. **Tell the instance where your machine is reached**, as `rhtn-media`
 with the facts above: its port at each address your endpoint record names, in
@@ -1176,8 +1167,7 @@ shell and does not become one: it carries what an operator's client
 signs, not what an operator types.
 
 **Budgets are the package's claims and your enforcement.** The manifest
-names the block's bytes, the log's bytes, jobs in flight, requests a minute
-and job compute a day; you bound what you have built, name the one exceeded
+names the block's bytes, the log's bytes and requests a minute; you bound what you have built, name the one exceeded
 on your operator's surface, and treat the rest as the package's own
 accounting above your ceiling. Their first values are the package author's,
 unmeasured, and the field is where they become measured. **A request past
@@ -1250,7 +1240,7 @@ before they lose it. A resource they wrote by hand is theirs to remove by
 hand.
 
 **Removal keeps what the operator decided.** Stop the package, drop the
-entry, re-read. The grants, the storage block, the log and the jobs stay:
+entry, re-read. The grants, the storage block and the log stay:
 a removal and an install of the same resource is **how a package is
 upgraded**, and an upgrade that silently dropped who may reach it, or its
 data, is the worse surprise. Say what was kept. A container already gone is
@@ -1288,7 +1278,7 @@ unavailable until its operator's client next attaches to you**, and you and
 every other package you host serve as before.
 
 - **What is sealed is everything you keep for that package alone**: its
-  block, its log, its jobs and the envelopes you hold for it (§9.3,
+  block, its log and the envelopes you hold for it (§9.3,
   `resource-requirements.md` §3.3), in one directory per package under your
   host's filesystem encryption. What says who may reach it and which
   instance is calling — its entry, its grants and its instance secret — is
@@ -1311,7 +1301,7 @@ every other package you host serve as before.
 - **While it is closed, it is unavailable and nothing of it runs.** Answer a
   request for it as for a package that is not running; refuse an envelope
   for it, which its sender keeps as it keeps any its far side has not
-  taken; run none of its jobs; start nothing of it. Show it on your surface
+  taken; start nothing of it. Show it on your surface
   as sealed and waiting for its operator.
 - **Your operator's client reopens it whenever it attaches to you**
   [author, 2026-11-22: *"every ordinary connection to the node"*], which is

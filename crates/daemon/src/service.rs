@@ -427,19 +427,7 @@ impl Service {
                             horizon: cfg.horizon.clone(),
                             state: cfg.state.clone(),
                             federation: cfg.federation.as_ref().and_then(|f| f.store.clone()),
-                            hosting: cfg.resources.clone().map(|p| {
-                                let (memory, fuel) = cfg
-                                    .resource_limits
-                                    .unwrap_or((Limits::default().memory, Limits::default().fuel));
-                                (
-                                    p,
-                                    Limits {
-                                        memory,
-                                        fuel,
-                                        ..Limits::default()
-                                    },
-                                )
-                            }),
+                            hosting: cfg.resources.clone().map(|p| (p, Limits::default())),
                             host_shell: a.host_shell,
                             stopping: stopping.clone(),
                             reopened: reopened.clone(),
@@ -705,14 +693,7 @@ impl Service {
         let hosts_resources = match &cfg.resources {
             None => false,
             Some(path) => {
-                let (memory, fuel) = cfg
-                    .resource_limits
-                    .unwrap_or((Limits::default().memory, Limits::default().fuel));
-                let limits = Limits {
-                    memory,
-                    fuel,
-                    ..Limits::default()
-                };
+                let limits = Limits::default();
                 let mut applied = crate::hosting::apply_in(
                     &mut view.resources,
                     path,
@@ -1206,25 +1187,6 @@ impl Service {
     /// nothing, and commits under it again; the rounds are bounded, and
     /// one delivery an instance a round keeps a slow instance to its own
     /// round rather than to everyone's.
-    /// **Run the jobs due at every hosted instance** (§9.3): the backends
-    /// are taken under the view lock and called outside it, since a job
-    /// may take as long as a request.  How many ran.
-    pub fn run_jobs(&self) -> usize {
-        let backends: Vec<Arc<dyn rhtn_node::resources::Backend>> = {
-            let view = self.node.view.lock().unwrap();
-            view.resources
-                .bound()
-                .iter()
-                .filter_map(|r| view.resources.binding(r).and_then(|b| b.backend.clone()))
-                .collect()
-        };
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        backends.iter().map(|b| b.run_due_jobs(now)).sum()
-    }
-
     /// **One federation pass** (`resource-requirements.md` §3.3): the
     /// rounds this node's own instances owe each other, then what crosses
     /// to other nodes, each outside the view's lock since a far end may
@@ -1340,13 +1302,6 @@ impl Service {
                     }
                     for why in self.federate().refused {
                         crate::say!("rhtnd: federation: {why}");
-                    }
-                    // the packages' jobs due by now, each instance's
-                    // backend called holding nothing of the node's
-                    // (`infra-client-requirements.md` §9.3)
-                    let ran = self.run_jobs();
-                    if ran > 0 {
-                        tracing::info!(target: "daemon", step = "jobs", ran, "daemon.lifecycle");
                     }
                     // a grant whose expiry passed since the last tick
                     // (`infra-client-requirements.md` §10.2's periodic

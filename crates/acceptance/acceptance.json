@@ -5364,16 +5364,16 @@
   "rule": [
    {
     "where": "infra-client-requirements.md §9",
-    "text": "A package must\ndeclare its roles, tolerate the sandbox, and accept the node's credential"
+    "text": "A package must\ndeclare its roles, accept the node's credential and run as you start it"
    },
    {
     "where": "resource-requirements.md §3",
     "text": "The credential travels as request headers"
    }
   ],
-  "given": "A daemon process whose configuration names a hosting file, and a package on disk beside its manifest.",
+  "given": "A daemon process whose configuration names a hosting file, and a package on a socket of its own, its manifest on disk.",
   "when": "A client attached to that process sends a resource request for the resource the file names, and then for one it does not.",
-  "then": "The process admits the package before it serves, runs it, and answers on the stream with what the package returned. What crossed into the package is the credential headers, the authority the node addressed it by and the requester's own request, and nothing about the network. A resource nothing was bound for is refused rather than answered. A hosting file naming a package the sandbox would not admit stops the process from starting, and the operator is told which binding it would not give.",
+  "then": "The process relays the request to the package and answers on the stream with what the package returned. What crossed to the package is the credential headers, the authority the node addressed it by and the requester's own request, and nothing about the network. A resource nothing was bound for is refused rather than answered. A hosting file whose manifest names a binding this host does not have stops the process from starting, and the operator is told which.",
   "oracle": "behaviour",
   "interpretation": "The hosting file's shape is the reference implementation's, in the same class as the configuration format section 7 leaves to the author."
  },
@@ -5381,31 +5381,16 @@
   "id": "DMN-20",
   "area": "daemon",
   "gap": "daemon",
-  "title": "A manifest that does not describe its component is refused",
+  "title": "Withdrawn: a manifest that does not describe its component is refused",
   "milestone": "after-5",
-  "kind": "negative",
-  "spec": [
-   "infra-client-requirements.md §9.1",
-   "resource-requirements.md §8"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9.1",
-    "text": "Capability declaration in the manifest"
-   },
-   {
-    "where": "resource-requirements.md §8",
-    "text": "Declare what you need in the manifest."
-   }
-  ],
-  "given": "A package whose component reaches both host bindings.",
-  "when": "It is presented with a manifest that declares neither, one that declares a binding the host does not have, and manifests that are missing a component, repeat a key, carry an unknown key, or claim a reserved role.",
-  "then": "Each is refused before the package is bound, and the operator is shown both what the manifest declared and what the component reaches. A manifest that says what its component does is admitted.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": "Agreement between a manifest and its component is not a supply chain: signing, provenance and the update channel are what §9.1 leaves open, and none of them is here.",
-  "families": [
-   "PKG-001"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. There is no component for a manifest to describe. A manifest naming a binding this host does not have is still refused (RSC-19), and one naming a `component` is refused as naming a key the host does not know."
  },
  {
   "id": "DMN-21",
@@ -11063,16 +11048,15 @@
     "text": "no topology, no liveness state, no queue contents, no node-key requests, no role-evaluation inputs"
    }
   ],
-  "given": "A package whose manifest imports a binding for topology, queue contents, node keys or role inputs, on a host using the expected component-model sandbox.",
-  "when": "The host instantiates it.",
-  "then": "Instantiation fails for want of the import, and the host's export list contains no such binding.",
+  "given": "A package whose manifest names a binding for topology, queue contents, node keys or role inputs.",
+  "when": "The host reads the manifest at installation.",
+  "then": "The manifest is refused for want of the binding, naming it, and the host's export list contains no such binding.",
   "oracle": "behaviour",
   "interpretation": "The sandbox mechanism is an implementation choice the requirement calls expected rather than mandated; the test assumes a capability-based component host.",
   "families": [
    "GAT-017",
    "GAT-018",
    "PKG-003",
-   "PKG-004",
    "PKG-012"
   ]
  },
@@ -11389,35 +11373,16 @@
   "id": "RSC-30",
   "area": "resources",
   "gap": "resources",
-  "title": "A package reaching past the two bindings is not admitted",
+  "title": "Withdrawn: a package reaching past the two bindings is not admitted",
   "milestone": "after-5",
-  "kind": "negative",
-  "spec": [
-   "infra-client-requirements.md §9.2",
-   "resource-requirements.md §9"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9.2",
-    "text": "No host binding exposes network transaction primitives to a package."
-   },
-   {
-    "where": "resource-requirements.md §9",
-    "text": "A plugin receives exactly the host bindings it is granted and nothing else"
-   }
-  ],
-  "given": "A host offering a package two bindings, its request and its response, and no others.",
-  "when": "Packages are presented that import a dataset the host holds, a platform capability, or a hook inside the host's own instance that the host does not have.",
-  "then": "Each is refused before it is instantiated, and the refusal names what was asked for rather than reporting a link failure. A package importing nothing is admitted, so the refusal is about the request and not about the sandbox. A package the host cannot call, and bytes that are not a component, are refused as what they are.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": "The instance the two bindings live in, and the entry the host calls, are the reference implementation's names; no document fixes them.",
-  "families": [
-   "PKG-001",
-   "PKG-003",
-   "PKG-004",
-   "PKG-014",
-   "INT-021"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. There is no component whose imports could reach past what its manifest named. What a host offers a package is in RSC-19."
  },
  {
   "id": "RSC-31",
@@ -11440,9 +11405,9 @@
     "text": "The resource never reads network state."
    }
   ],
-  "given": "An admitted package that hands back what it is given.",
-  "when": "Two requests are served through it in turn, and a package that answers nothing is served once.",
-  "then": "It sees the message the node built and nothing beside it, and the second request is not the first one's. A package that answers nothing has answered nothing, and the host does not invent a body for it.",
+  "given": "A package on a socket of its own that keeps what it is handed and answers.",
+  "when": "A request is served through the gateway to it.",
+  "then": "It sees the message the node built, the credential in its headers and the requester's own request, and nothing beside it; a header of the node's namespace the requester wrote is gone. Its answer returns as it gave it.",
   "oracle": "behaviour",
   "interpretation": null,
   "families": [
@@ -11453,92 +11418,46 @@
   "id": "RSC-32",
   "area": "resources",
   "gap": "resources",
-  "title": "A package that will not stop is stopped, and costs the next caller nothing",
+  "title": "Withdrawn: a package that will not stop is stopped, and costs the next caller nothing",
   "milestone": "after-5",
-  "kind": "robustness",
-  "spec": [
-   "infra-client-requirements.md §9"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9",
-    "text": "one that cannot be confined cannot be contained"
-   },
-   {
-    "where": "infra-client-requirements.md §9",
-    "text": "not meeting a package's requirements is ordinary capacity, not a conformance failure"
-   }
-  ],
-  "given": "A package that never returns, and a package that breaks, each admitted with a budget for one request.",
-  "when": "Each is served, and a working package on the same host is served after them.",
-  "then": "The one that will not stop is stopped and reported as having spent its budget; the one that breaks is reported as a defect, which is the different fact an operator acts on differently. Each request carries its own budget, so a second attempt is stopped again rather than inheriting the first one's exhaustion, and the working package is unaffected.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": "What one request may spend is an operator's number. No document fixes a figure, and the reference's defaults are a starting point rather than a rule.",
-  "families": [
-   "PKG-005",
-   "PKG-006",
-   "INT-021"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. The node meters no instruction of a package's and stops none. A package's share of its host's machine is the runner's to set (functional PKG-026), and a package that does not answer is unavailable (RSC-59)."
  },
  {
   "id": "RSC-33",
   "area": "resources",
   "gap": "resources",
-  "title": "A package that grows without bound is bounded",
+  "title": "Withdrawn: a package that grows without bound is bounded",
   "milestone": "after-5",
-  "kind": "robustness",
-  "spec": [
-   "infra-client-requirements.md §9",
-   "resource-requirements.md §8"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9",
-    "text": "one that cannot be confined cannot be contained"
-   },
-   {
-    "where": "resource-requirements.md §8",
-    "text": "A node that cannot meet\nthose requirements cannot host you, and remains conforming"
-   }
-  ],
-  "given": "A package that grows its memory until it is refused, and a package that answers with more than the host will carry.",
-  "when": "Each is served under a stated ceiling.",
-  "then": "The growing package is refused more memory rather than trapping the host, and stops at the ceiling it was given rather than at one it chose. The oversized answer is refused as an answer, with its size stated, rather than reported as a defect in the package.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": null,
-  "families": [
-   "PKG-005"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. The node holds no guest memory to bound. A package's memory ceiling is its host's runner's (functional PKG-026), and one answer is bounded as one message is (functional PKG-022)."
  },
  {
   "id": "RSC-34",
   "area": "resources",
   "gap": "resources",
-  "title": "A stopped package is unavailable rather than broken",
+  "title": "Withdrawn: a stopped package is unavailable rather than broken",
   "milestone": "after-5",
-  "kind": "positive",
-  "spec": [
-   "infra-client-requirements.md §9",
-   "resource-requirements.md §8"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9",
-    "text": "You may decline to host a package you cannot support."
-   },
-   {
-    "where": "resource-requirements.md §8",
-    "text": "A node that cannot meet\nthose requirements cannot host you, and remains conforming"
-   }
-  ],
-  "given": "An admitted package serving requests.",
-  "when": "The host stops it without unbinding it.",
-  "then": "It reports itself as not running, which is the question the gateway asks before it hands anything over, and a request that reaches it anyway is refused rather than served.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": null,
-  "families": [
-   "PKG-005"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. The node neither runs nor stops a package: its host's runner does (functional OPS-024). A package that is not answering on its socket is unavailable to the asker (RSC-59)."
  },
  {
   "id": "RSC-35",
@@ -11561,7 +11480,7 @@
     "text": "The node evaluates access and presents\nthe result as a credential; the resource sees an authenticated principal holding\nroles"
    }
   ],
-  "given": "A gateway with a sandboxed package bound to it, and a row granting the requester connect and one application role.",
+  "given": "A gateway with a package on a socket of its own bound to it, and a row granting the requester connect and one application role.",
   "when": "A resource request is evaluated and handed on.",
   "then": "What crosses is the four credential headers, the authority the node addressed the package by, and the requester's own request. Nothing about the network crosses with it.",
   "oracle": "behaviour",
@@ -11570,7 +11489,6 @@
    "GAT-017",
    "VAL-001",
    "PKG-003",
-   "PKG-004",
    "PKG-009"
   ]
  },
@@ -17042,7 +16960,7 @@
   "id": "DMN-35",
   "area": "daemon",
   "gap": "daemon",
-  "title": "Read the manifest's host versions, budget and destinations, provision the block and the log, and tell the instance where they are on the relationships exchange",
+  "title": "Read the manifest's host versions and budget, provision the block and the log, and tell the instance where they are on the relationships exchange",
   "milestone": "after-5",
   "kind": "positive",
   "spec": [
@@ -17060,9 +16978,9 @@
     "text": "you tell it where its block and its log are, and\nwhat it may fill them to, on the relationships exchange"
    }
   ],
-  "given": "A hosting file naming a package whose manifest declares host versions, a block and log budget and fetch destinations, and a node with a state directory.",
-  "when": "The file is applied, and again with a package tolerating only versions this host does not offer, with an ill-formed destination, and on a node with no state directory.",
-  "then": "The block exists under the state directory at the declared quota and the log beside it; the instance's plane carries rhtn-host, rhtn-block, rhtn-block-bytes, rhtn-log and rhtn-log-bytes on its relationships PUT, told again when they move; the version mismatch, the destination and the missing state directory are each refused at installation with the reason named.",
+  "given": "A hosting file naming a package whose manifest declares host versions and a block and log budget, and a node with a state directory.",
+  "when": "The file is applied, and again with a package tolerating only versions this host does not offer, and on a node with no state directory.",
+  "then": "The block exists under the state directory at the declared quota and the log beside it; the instance's plane carries rhtn-host, rhtn-block, rhtn-block-bytes, rhtn-log and rhtn-log-bytes on its relationships PUT, told again when they move; the version mismatch and the missing state directory are each refused at installation with the reason named.",
   "oracle": "behaviour",
   "interpretation": "",
   "families": [
@@ -17189,7 +17107,7 @@
   ],
   "given": "A serving instance whose operator's client holds the restricted key, and a host that answers the instance's requests.",
   "when": "An install act arrives carrying the resource, the owner, the authority, the image, the port, the package's manifest and the key; with a manifest the node will not admit; with a host that refuses to start it; with no key, a key that is not one, no manifest, a malformed authority, image or port, the surface's own port, and a port another package already listens on; then a removal, and a removal of a package the node did not install.",
-  "then": "The host is asked for the image before anything is written and for the package afterwards, and for nothing else; the manifest is written where the node reads it, the entry generated, the node's configuration re-read and the package bound and listed; a second install of the same resource replaces it rather than adding one; a manifest the node refuses and a host that will not start it each leave the record, the generated entries and the relayed manifest as they were, with nothing started and the reason said; no grant is written and the answer says nobody may reach it yet; each malformed field, the missing key and the missing manifest are refused with what was wanted named; the surface's own port and a port already taken are refused; a removal stops the package, drops the entry, re-reads, and says that the grants, the block, the log and the jobs were kept; a package the node did not install is refused as the operator's to remove by hand.",
+  "then": "The host is asked for the image before anything is written and for the package afterwards, and for nothing else; the manifest is written where the node reads it, the entry generated, the node's configuration re-read and the package bound and listed; a second install of the same resource replaces it rather than adding one; a manifest the node refuses and a host that will not start it each leave the record, the generated entries and the relayed manifest as they were, with nothing started and the reason said; no grant is written and the answer says nobody may reach it yet; each malformed field, the missing key and the missing manifest are refused with what was wanted named; the surface's own port and a port already taken are refused; a removal stops the package, drops the entry, re-reads, and says that the grants, the block and the log were kept; a package the node did not install is refused as the operator's to remove by hand.",
   "oracle": "behaviour",
   "interpretation": "",
   "families": [
@@ -17615,7 +17533,7 @@
     "text": "A byte a resource sees that your parser did not examine is a byte outside your security model."
    }
   ],
-  "given": "A node reaching a resource over a socket, a node running one in its sandbox, and a node asking one of its own control paths — three places that must know where a response ends.",
+  "given": "A node reaching a resource over a socket and a node asking one of its own control paths — two places that must know where a response ends.",
   "when": "Each reads an answer, in each of the three framings RFC 9112 allows and in each of the ambiguities no rewriting could settle.",
   "then": "One reader answers how the body is delimited, and the socket reads that much while the parser reads what arrived to the same decision; a counted, a chunked and an unframed answer each come to the same canonical message. The reader refuses a duplicated or comma-listed length, a length beside an encoding and an encoding the node does not decode, so the refusal happens once rather than differently in each place. The socket hands up what it read without re-framing it, and the host path joins a chunked answer with the same parser rather than handing a caller its chunk sizes.",
   "oracle": "behaviour",
@@ -17628,91 +17546,46 @@
   "id": "RSC-63",
   "area": "resources",
   "gap": "resources",
-  "title": "Serve a sandboxed package its storage block, its log and the host's clock as bindings, enforcing the block's quota on every write",
+  "title": "Withdrawn: serve a sandboxed package its storage block, its log and the host's clock as bindings, enforcing the block's quota on every write",
   "milestone": "after-5",
-  "kind": "positive",
-  "spec": [
-   "infra-client-requirements.md §9.3",
-   "resource-requirements.md §8"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9.3",
-    "text": "a **byte ceiling the package declared and you enforce on every write**, the refusal naming the ceiling"
-   },
-   {
-    "where": "infra-client-requirements.md §9.3",
-    "text": "reaches nothing it did not declare"
-   }
-  ],
-  "given": "A package admitted to the sandbox importing the block, the log and the clock beside request and response, and an instance with a block of a known quota and a log.",
-  "when": "It writes what it was handed into its block, reads it back, logs a line and reads the clock; then writes past the quota; and a package granted no block touches it.",
-  "then": "The round trip returns what was written and the file persists between requests; the log line is host-stamped; the write past the quota is refused with the quota named and nothing of it lands; the ungranted touch traps the request; a name with a path in it is not a block name.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": "",
-  "families": [
-   "PKG-017"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. The block and the log are served over the host's own surface and nowhere else (DMN-42); a package has its own clock."
  },
  {
   "id": "RSC-64",
   "area": "resources",
   "gap": "resources",
-  "title": "Fetch on a package's behalf to a declared destination only, and say a refusal in its log",
+  "title": "Withdrawn: fetch on a package's behalf to a declared destination only, and say a refusal in its log",
   "milestone": "after-5",
-  "kind": "positive",
-  "spec": [
-   "infra-client-requirements.md §9.3",
-   "resource-requirements.md §8"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9.3",
-    "text": "the destination is the request's `host`, you send with your own `host` and `connection: close` over TLS"
-   },
-   {
-    "where": "infra-client-requirements.md §9.3",
-    "text": "refuse a declared name that resolves to your own machine or network"
-   }
-  ],
-  "given": "A package importing fetch whose manifest declares two destinations, and a host's fetcher over them.",
-  "when": "It hands the host a request to a declared destination, one to an undeclared one, one with no host, one with a method the host does not send, and one that is not HTTP; and a declared name resolves to the node's own address.",
-  "then": "The declared request is sent and its response handed back as bytes; each other is refused with the reason named, the refusal written to the instance's log; a package granted no fetch traps on the first touch; an address of the node's own machine or network is never connected to.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": "The TLS exchange itself is exercised against the operating system's roots and a live destination, which the gate has none of; what the gate holds is the refusals, the address rule and the sandbox round trip through a fetcher of the test's own.",
-  "families": [
-   "PKG-017"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. The host fetches nothing on a package's behalf: a package on a socket of its own has its own network."
  },
  {
   "id": "RSC-65",
   "area": "resources",
   "gap": "resources",
-  "title": "Keep a package's scheduled jobs on disk, run each once on the tick under the instance's authority, and bound them as declared",
+  "title": "Withdrawn: keep a package's scheduled jobs on disk, run each once on the tick under the instance's authority, and bound them as declared",
   "milestone": "after-5",
-  "kind": "positive",
-  "spec": [
-   "infra-client-requirements.md §9.3",
-   "resource-requirements.md §8"
-  ],
-  "rule": [
-   {
-    "where": "infra-client-requirements.md §9.3",
-    "text": "one file per job in a directory of yours, so a restart finds every job scheduled and not yet run"
-   },
-   {
-    "where": "infra-client-requirements.md §9.3",
-    "text": "**under the instance's authority as of now, never under any caller's session**"
-   }
-  ],
-  "given": "A sandboxed package importing jobs, with a table bounded at two in flight and sixty seconds a day, a block and a log.",
-  "when": "A request schedules a job for now; another is scheduled and cancelled; a third schedule is attempted; the host's tick runs; the table is reopened; the day's compute is charged out and the tick runs again.",
-  "then": "The job is on disk at once; the third schedule is refused naming the bound; the tick runs the package's `job` entry with the task, which writes into the block, the outcome is in the log and the job is gone; the reopened table lists what was scheduled and not run; with the day spent, nothing runs and the log says the jobs wait.",
+  "kind": "withdrawn",
+  "spec": [],
+  "rule": [],
+  "given": "Withdrawn.",
+  "when": "Withdrawn.",
+  "then": "Withdrawn.",
   "oracle": "behaviour",
-  "interpretation": "",
-  "families": [
-   "PKG-017"
-  ]
+  "interpretation": "Withdrawn 2026-11-29. A hosted package is software its operator chose to run [author, 2026-11-29] (infra-client-requirements.md §9.2, resource-requirements.md §9): it runs in a container on a socket of its own, which its host's runner starts, and the node runs none itself. The host schedules nothing for a package: a package on a socket of its own has its own timers."
  },
  {
   "id": "RSC-66",
@@ -17909,7 +17782,7 @@
   ],
   "given": "A node hosting a socket-backed instance whose manifest budgets a block and a log, the instance told where to reach them and the secret it presents.",
   "when": "The instance lists, writes, reads, sizes, syncs and removes a flat name in its block; writes a line to its log; asks to read its log back; and writes past the block's ceiling.",
-  "then": "Every block operation answers as the sandbox binding does, absence reading as no bytes; the log line is kept with the host's stamp and a read of the log is refused as the operator's to make; the write past the ceiling is refused with the ceiling named and nothing of it lands.",
+  "then": "Every block operation answers, absence reading as no bytes; the log line is kept with the host's stamp and a read of the log is refused as the operator's to make; the write past the ceiling is refused with the ceiling named and nothing of it lands.",
   "oracle": "behaviour",
   "interpretation": "",
   "families": [

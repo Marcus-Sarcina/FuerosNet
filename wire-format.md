@@ -5932,8 +5932,7 @@ other as a fresh request — with the node's authenticated headers attached to i
   instance presents to your host's surface, one secret both ways
   (`resource-requirements.md` §§3.1, 3.3). A port of the instance's own is one
   any local process can open, and this is what tells it your request from
-  theirs; a resource in the sandbox is reached by nothing but you and is told
-  none on this path.
+  theirs.
 - **Strip the resource's `rhtn-*` headers from its response, as you strip the
   caller's from the request.** The namespace is yours in both directions, and that
   is what makes *an `rhtn-*` header on this path was written by the node* a

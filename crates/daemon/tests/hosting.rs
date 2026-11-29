@@ -60,65 +60,64 @@ fn grants_for(d: &Dir, resource: &str, text: &str) {
     std::fs::write(dir.join(format!("{resource}.toml")), text).expect("written");
 }
 
-// acceptance: DMN-20
+// functional: PKG-017
+/// **A manifest is read strictly, and names no binding this host does not
+/// have**: a package is software its operator chose to run [author,
+/// 2026-11-29], in a container on a socket of its own or brokered, so a
+/// manifest names no component, and one that does is refused as naming a
+/// key the host does not know.
 #[test]
-fn a_manifest_that_does_not_describe_its_component_is_refused() {
+fn a_manifest_is_read_strictly_and_names_no_binding_the_host_lacks() {
     let d = Dir::new("manifest");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
     let full = d.put(
         "full.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\n",
+        "roles = [\"reader\"]\nimports = [\"rhtn/1:block\", \"rhtn/1:log\"]\n",
     );
-    let quiet = d.put(
-        "quiet.manifest",
-        "roles = [\"reader\"]\ncomponent = \"echo.wasm\"\n",
-    );
-    let extra = d.put("extra.manifest", "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\", \"rhtn/1:topology\"]\ncomponent = \"echo.wasm\"\n");
+    assert_eq!(run(&d, &host(&full)), Ok(1), "a manifest the host can meet");
 
-    assert_eq!(
-        run(&d, &host(&full)),
-        Ok(1),
-        "a manifest that says what its component does"
-    );
+    // a binding the host does not have is refused, naming it
+    for gone in [
+        "rhtn/1:topology",
+        "rhtn/1:clock",
+        "rhtn/1:fetch",
+        "rhtn/1:jobs",
+    ] {
+        let m = d.put(
+            "extra.manifest",
+            format!("roles = [\"reader\"]\nimports = [\"{gone}\"]\n"),
+        );
+        let over = run(&d, &host(&m)).expect_err("refused");
+        assert!(
+            over.contains(gone),
+            "the binding it asked for is named: {over}"
+        );
+    }
 
-    // under-declaring is the case that matters: a manifest an operator
-    // reads and believes reaches nothing, over a component that reaches
-    let under = run(&d, &host(&quiet)).expect_err("refused");
-    assert!(
-        under.contains("declares []"),
-        "the operator is shown both sides: {under}"
-    );
-    assert!(
-        under.contains("rhtn/1:request"),
-        "including what the component actually reaches: {under}"
-    );
-
-    // and over-declaring is refused by the host having no such binding,
-    // before the component is even read
-    let over = run(&d, &host(&extra)).expect_err("refused");
-    assert!(
-        over.contains("rhtn/1:topology"),
-        "the binding it asked for is named: {over}"
-    );
-
-    // **a manifest with no component is not a mistake**: it is a resource
-    // this node does not run, which is either reached over its own port
-    // or brokered entirely (§10.6), and both are covered below.
     for (name, text, wrong) in [
         (
             "twice.manifest",
-            "roles = [\"reader\"]\nroles = [\"writer\"]\ncomponent = \"echo.wasm\"\n",
+            "roles = [\"reader\"]\nroles = [\"writer\"]\n",
             "duplicate key",
         ),
+        ("unknown.manifest", "storage = \"1G\"\n", "unknown field"),
+        ("reserved.manifest", "roles = [\"connect\"]\n", "reserved"),
+        // the node runs no package itself, and a budget for work it does
+        // not schedule or a list of destinations it does not fetch from is
+        // a key it does not know
         (
-            "unknown.manifest",
-            "storage = \"1G\"\ncomponent = \"echo.wasm\"\n",
+            "component.manifest",
+            "roles = [\"reader\"]\ncomponent = \"echo.wasm\"\n",
             "unknown field",
         ),
         (
-            "reserved.manifest",
-            "roles = [\"connect\"]\ncomponent = \"echo.wasm\"\n",
-            "reserved",
+            "fetch.manifest",
+            "roles = [\"reader\"]\nfetch = [\"https://feeds.example\"]\n",
+            "unknown field",
+        ),
+        (
+            "jobs.manifest",
+            "roles = [\"reader\"]\n[budget]\njobs = 4\n",
+            "unknown field",
         ),
     ] {
         let m = d.put(name, text);
@@ -131,11 +130,7 @@ fn a_manifest_that_does_not_describe_its_component_is_refused() {
 #[test]
 fn a_grant_is_checked_against_the_package_before_anything_is_bound() {
     let d = Dir::new("grants");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
-    let m = d.put(
-        "echo.manifest",
-        "roles = [\"reader\", \"writer\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\n",
-    );
+    let m = d.put("echo.manifest", "roles = [\"reader\", \"writer\"]\n");
     let one = host(&m);
     // **a grant to one named party is a predicate like any other**
     // (`infra-client-requirements.md` §10.3: named individuals, inside the
@@ -236,12 +231,9 @@ fn a_grant_is_checked_against_the_package_before_anything_is_bound() {
 #[test]
 fn a_manifest_declares_administrative_operations_and_their_bounds() {
     let d = Dir::new("admin-ops");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
     let good = d.put(
         "shop.manifest",
         "roles = [\"reader\"]\n\
-         imports = [\"rhtn/1:request\", \"rhtn/1:response\"]\n\
-         component = \"echo.wasm\"\n\
          \n\
          [[admin]]\n\
          name = \"set-greeting\"\n\
@@ -291,36 +283,36 @@ fn a_manifest_declares_administrative_operations_and_their_bounds() {
     for (name, body, wrong) in [
         (
             "nolabel.manifest",
-            "component = \"echo.wasm\"\n[[admin]]\nname = \"x\"\nlabel = \"\"\n",
+            "[[admin]]\nname = \"x\"\nlabel = \"\"\n",
             "a label is 1 to",
         ),
         (
             "longtext.manifest",
-            "component = \"echo.wasm\"\n[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
+            "[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
              [[admin.parameter]]\nname = \"t\"\nlabel = \"T\"\ntype = \"text\"\nmax = 99999\n",
             "a text field takes 1 to",
         ),
         (
             "unbounded.manifest",
-            "component = \"echo.wasm\"\n[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
+            "[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
              [[admin.parameter]]\nname = \"t\"\nlabel = \"T\"\ntype = \"text\"\n",
             "names `max`",
         ),
         (
             "notatype.manifest",
-            "component = \"echo.wasm\"\n[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
+            "[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
              [[admin.parameter]]\nname = \"t\"\nlabel = \"T\"\ntype = \"blob\"\n",
             "not a parameter type",
         ),
         (
             "backwards.manifest",
-            "component = \"echo.wasm\"\n[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
+            "[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
              [[admin.parameter]]\nname = \"n\"\nlabel = \"N\"\ntype = \"number\"\nlow = 9\nhigh = 1\n",
             "is not below",
         ),
         (
             "twice.manifest",
-            "component = \"echo.wasm\"\n[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
+            "[[admin]]\nname = \"x\"\nlabel = \"X\"\n\
              [[admin]]\nname = \"x\"\nlabel = \"Y\"\n",
             "declared twice",
         ),
@@ -339,10 +331,8 @@ fn a_manifest_declares_administrative_operations_and_their_bounds() {
 #[test]
 fn a_manifest_ships_templates_in_the_operators_own_vocabulary() {
     let d = Dir::new("templates");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
     let head = "roles = [\"reader\", \"writer\"]\n\
-                imports = [\"rhtn/1:request\", \"rhtn/1:response\"]\n\
-                component = \"echo.wasm\"\n";
+";
     let good = d.put(
         "shop.manifest",
         format!(
@@ -460,13 +450,7 @@ fn a_manifest_ships_templates_in_the_operators_own_vocabulary() {
 #[test]
 fn an_operators_grant_is_written_in_clauses_and_refused_as_a_whole() {
     let d = Dir::new("op-clauses");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
-    let m = d.put(
-        "echo.manifest",
-        "roles = [\"reader\"]\n\
-         imports = [\"rhtn/1:request\", \"rhtn/1:response\"]\n\
-         component = \"echo.wasm\"\n",
-    );
+    let m = d.put("echo.manifest", "roles = [\"reader\"]\n");
     let one = host(&m);
     let with = |clause: &str| {
         grants_for(
@@ -513,6 +497,8 @@ fn an_operators_grant_is_written_in_clauses_and_refused_as_a_whole() {
 /// resource's own answer relayed unread (§3: "the node relays them; it
 /// does not interpret them").
 // functional: GAT-042
+// acceptance: RSC-31
+// acceptance: RSC-35
 #[test]
 fn a_resource_that_holds_its_own_port_is_reached_over_a_socket() {
     use rhtn_archive::topology::Table;
@@ -744,22 +730,10 @@ fn a_packages_icon_is_the_file_beside_its_manifest_and_the_package_is_never_aske
     assert!(why.contains("1 to 65536 bytes"), "{why}");
 }
 
-/// An address and a component are not a choice to be made quietly: §10.6
-/// has the hosting model follow from where the resource runs, and both at
-/// once describes two places.
+/// An address that is not one is refused for being that.
 #[test]
-fn an_address_and_a_component_at_once_is_refused() {
-    let d = Dir::new("relay-both");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
-    let m = d.put(
-        "both.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\n",
-    );
-    let e = run(&d, &format!("{}address = \"127.0.0.1:9\"\n", host(&m))).expect_err("refused");
-    assert!(e.contains("is not one it runs"), "{e}");
-
-    // and an address that is not one is refused for being that, with the
-    // component out of the way
+fn an_address_that_is_not_one_is_refused() {
+    let d = Dir::new("relay-bare");
     let bare = d.put("bare.manifest", "roles = [\"reader\"]\n");
     let e = run(
         &d,
@@ -770,10 +744,10 @@ fn an_address_and_a_component_at_once_is_refused() {
 }
 
 // functional: GAT-033
-/// A manifest with no component at all and no address: the node
-/// authenticates and the traffic goes elsewhere (design §11.7, §10.6).
+/// An entry with no address: the node authenticates and the traffic goes
+/// elsewhere (design §11.7, §10.6).
 #[test]
-fn a_resource_with_neither_component_nor_address_is_brokered() {
+fn a_resource_with_no_address_is_brokered() {
     let d = Dir::new("brokered");
     let m = d.put("away.manifest", "roles = [\"reader\"]\n");
     let f = d.put("hosting", host(&m));
@@ -1175,10 +1149,10 @@ fn a_directive_crosses_between_two_hosted_instances_and_a_member_cannot_speak_on
 /// **A real package whose answer is not a response reaches nobody**
 /// [found 2026-10-28].
 ///
-/// This is the case that found the gap: `echo` hands back exactly the
-/// message it was given, a conforming fixture for the sandbox's own ABI
-/// test and not a response at all — and until the gateway read what a
-/// package answered with, those bytes went to the asking client entire.
+/// This is the case that found the gap: a package that hands back exactly
+/// the message it was given answers with what is not a response at all,
+/// and until the gateway read what a package answered with, those bytes
+/// went to the asking client entire.
 /// A request arriving where a response belongs is the mildest version of
 /// `wire-format.md` §11.2's *more than one message*; the point is that
 /// the node now looks.
@@ -1188,12 +1162,9 @@ fn a_package_answering_with_something_that_is_not_a_response_is_unavailable() {
     use rhtn_node::grant::Standing;
 
     let d = Dir::new("notaresponse");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
-    let m = d.put(
-        "echo.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\n",
-    );
-    let f = d.put("hosting", host(&m));
+    let m = d.put("echo.manifest", "roles = [\"reader\"]\n");
+    let silent = rhtn_sim::sockets::standing(rhtn_sim::sockets::Answer::NoResponse);
+    let f = d.put("hosting", format!("{}address = \"{silent}\"\n", host(&m)));
     grants_for(&d, RES, "[[grant]]\nroles = [\"reader\"]\n");
     let mut g = Gateway::default();
     apply(
@@ -1217,20 +1188,20 @@ fn a_package_answering_with_something_that_is_not_a_response_is_unavailable() {
     let reply = g.serve(&owner, &table, &owner, &request, 0);
     assert_eq!(
         reply.status, 2,
-        "the package ran and answered; what it answered with is not a response, \
+        "the package was asked and answered; what it answered with is not a response, \
          so the asker is told the resource is unavailable"
     );
     assert!(reply.body.is_none(), "and none of it travels");
 
-    // the same package wrapped in a response is delivered, so this is the
+    // a package that answers with a response is delivered, so this is the
     // answer being read and not the package being rejected
     let d2 = Dir::new("isaresponse");
-    d2.put("echo.wasm", rhtn_sim::packages::replies());
-    let m2 = d2.put(
-        "echo.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\n",
+    let m2 = d2.put("echo.manifest", "roles = [\"reader\"]\n");
+    let answering = rhtn_sim::sockets::standing(rhtn_sim::sockets::Answer::Request);
+    let f2 = d2.put(
+        "hosting",
+        format!("{}address = \"{answering}\"\n", host(&m2)),
     );
-    let f2 = d2.put("hosting", host(&m2));
     grants_for(&d2, RES, "[[grant]]\nroles = [\"reader\"]\n");
     let mut g2 = Gateway::default();
     apply(
@@ -1255,22 +1226,19 @@ fn a_package_answering_with_something_that_is_not_a_response_is_unavailable() {
     );
 }
 
-/// **The manifest names the host surface it tolerates, what it asks to be
-/// bounded at, and where it may fetch from** (`resource-requirements.md`
-/// §8, `infra-client-requirements.md` §9.3): a package tolerating none of
+/// **The manifest names the host surface it tolerates and what it asks to
+/// be bounded at** (`resource-requirements.md` §8,
+/// `infra-client-requirements.md` §9.3): a package tolerating none of
 /// this host's versions is refused at installation with both lists named;
 /// a block is provisioned under the node's state directory at the budget
-/// the package declared, and the instance is to be told where; a fetch
-/// destination with a path, a wildcard or the node's own machine in it is
-/// refused.
+/// the package declared, and the instance is to be told where.
 // acceptance: DMN-35
 #[test]
-fn a_manifest_declares_its_host_version_its_budget_and_its_destinations() {
+fn a_manifest_declares_its_host_version_and_its_budget() {
     let d = Dir::new("surface");
-    d.put("echo.wasm", rhtn_sim::packages::echo());
     let future = d.put(
         "future.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\nhost = [\"rhtn/host@2\", \"rhtn/host@3\"]\n",
+        "roles = [\"reader\"]\nhost = [\"rhtn/host@2\", \"rhtn/host@3\"]\n",
     );
     let why = run(&d, &host(&future)).expect_err("refused");
     assert!(
@@ -1279,7 +1247,7 @@ fn a_manifest_declares_its_host_version_its_budget_and_its_destinations() {
     );
     let tolerant = d.put(
         "tolerant.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\nhost = [\"rhtn/host@1\", \"rhtn/host@2\"]\n",
+        "roles = [\"reader\"]\nhost = [\"rhtn/host@1\", \"rhtn/host@2\"]\n",
     );
     assert_eq!(
         run(&d, &host(&tolerant)),
@@ -1288,12 +1256,14 @@ fn a_manifest_declares_its_host_version_its_budget_and_its_destinations() {
     );
 
     // a block at the declared budget, provisioned where the node keeps state
-    d.put("noting.wasm", rhtn_sim::packages::noting());
     let noting = d.put(
         "noting.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\", \"rhtn/1:block\", \"rhtn/1:log\", \"rhtn/1:clock\", \"rhtn/1:fetch\", \"rhtn/1:jobs\"]\ncomponent = \"noting.wasm\"\nfetch = [\"https://feeds.example\"]\n[budget]\nblock_bytes = 4096\nlog_bytes = 512\n",
+        "roles = [\"reader\"]\nimports = [\"rhtn/1:block\", \"rhtn/1:log\"]\n[budget]\nblock_bytes = 4096\nlog_bytes = 512\n",
     );
-    let f = d.put("hosting", host(&noting));
+    let f = d.put(
+        "hosting",
+        format!("{}address = \"127.0.0.1:9\"\n", host(&noting)),
+    );
     let mut g = Gateway::default();
     let applied = apply(
         &mut g,
@@ -1354,57 +1324,6 @@ fn a_manifest_declares_its_host_version_its_budget_and_its_destinations() {
         .map(|e| e.to_string())
         .expect("refused");
     assert!(why.contains("state directory"), "{why}");
-
-    // destinations: exact hosts only
-    for (dest, word) in [
-        ("http://feeds.example", "https://host"),
-        ("https://feeds.example/rss", "no path"),
-        ("https://*.example", "no path"),
-        ("https://localhost:8080", "own machine"),
-        ("https://127.0.0.1", "own machine"),
-        ("https://10.0.0.5", "own machine"),
-        ("https://feeds.example:notaport", "not a port"),
-    ] {
-        let m = d.put(
-            "fetch.manifest",
-            format!(
-                "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\nfetch = [\"{dest}\"]\n"
-            ),
-        );
-        let why = run(&d, &host(&m)).expect_err(dest);
-        assert!(why.contains(word), "{dest}: {why}");
-    }
-    let ok = d.put(
-        "fetch-ok.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\nfetch = [\"https://feeds.example\", \"https://api.example:8443\"]\n",
-    );
-    assert_eq!(run(&d, &host(&ok)), Ok(1));
-}
-
-/// **A package that schedules jobs gets its table under the node's state
-/// directory, bounded as it declared; a node with none cannot host it**
-/// (`infra-client-requirements.md` §9.3).
-// acceptance: DMN-35
-#[test]
-fn a_package_that_schedules_jobs_is_given_a_table_where_the_node_keeps_state() {
-    let d = Dir::new("jobs");
-    d.put("scheduling.wasm", rhtn_sim::packages::scheduling());
-    let m = d.put(
-        "scheduling.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\", \"rhtn/1:block\", \"rhtn/1:log\", \"rhtn/1:clock\", \"rhtn/1:fetch\", \"rhtn/1:jobs\"]\ncomponent = \"scheduling.wasm\"\nfetch = [\"https://feeds.example\"]\n[budget]\njobs = 3\njob_seconds_per_day = 30\n",
-    );
-    assert_eq!(run(&d, &host(&m)), Ok(1));
-    assert!(
-        d.0.join("state").join("jobs").join(RES).is_dir(),
-        "the table exists"
-    );
-    let f = d.put("hosting", host(&m));
-    let mut g = Gateway::default();
-    let why = apply(&mut g, Path::new(&f), Limits::default(), None, None)
-        .err()
-        .map(|e| e.to_string())
-        .expect("refused");
-    assert!(why.contains("state directory"), "{why}");
 }
 
 // functional: PKG-020
@@ -1459,14 +1378,11 @@ fn a_block_the_host_mounted_is_told_as_a_path_and_nothing_is_provisioned_for_it(
     assert_eq!(get("rhtn-log").as_deref(), Some(surface.log_url().as_str()));
     assert!(get("rhtn-secret").is_some());
 
-    // and a block path on a component is a contradiction, said
-    d.put("echo.wasm", rhtn_sim::packages::echo());
-    let cm = d.put(
-        "comp.manifest",
-        "roles = [\"reader\"]\nimports = [\"rhtn/1:request\", \"rhtn/1:response\"]\ncomponent = \"echo.wasm\"\n",
-    );
+    // and a block path on a resource this node only brokers names a
+    // mount in a container its host does not run, said
+    let cm = d.put("comp.manifest", "roles = [\"reader\"]\n");
     let why = run(&d, &format!("{}block = \"/rhtn-block\"\n", host(&cm))).expect_err("refused");
-    assert!(why.contains("sandbox"), "{why}");
+    assert!(why.contains("brokered"), "{why}");
 }
 
 /// A socket package with a block and a log, sealed, under `d`.
@@ -1564,10 +1480,6 @@ fn an_open_sealed_package_keeps_its_storage_through_links_into_its_directory() {
             d.0.join("state").join("logs").join(format!("{RES}.log")),
             sealed.join("log"),
         ),
-        (
-            d.0.join("state").join("jobs").join(RES),
-            sealed.join("jobs"),
-        ),
         (d.0.join("federation").join(RES), sealed.join("federation")),
     ] {
         assert_eq!(
@@ -1622,7 +1534,7 @@ fn a_sealed_entry_is_refused_with_a_mounted_block_or_over_unsealed_storage() {
 
     // and storage provisioned unsealed is not sealed over later
     let e = Dir::new("sealed-over-plain");
-    std::fs::create_dir_all(e.0.join("state").join("jobs").join(RES)).expect("plain jobs");
+    std::fs::create_dir_all(e.0.join("state").join("blocks").join(RES)).expect("a plain block");
     let f = sealed_entry(&e, "");
     let (_, over) = apply_sealed(&e, &f);
     assert!(refused(over).contains("provisioned unsealed"));

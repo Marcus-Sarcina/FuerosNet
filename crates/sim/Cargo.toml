@@ -14,7 +14,6 @@ rhtn-transport = { path = "../transport" }
 rhtn-node = { path = "../node" }
 # the manifest a provisioned fabric is read back from (`subnets::Fabric::remote`)
 serde_json = { workspace = true }
-wat = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs", "log"] }
 
