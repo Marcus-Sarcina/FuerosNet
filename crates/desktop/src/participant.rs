@@ -108,18 +108,9 @@ impl Held {
 pub const PAIR_AGAIN: &str = "pair-again";
 
 /// **When `run` ends**: the close of its last window, in seconds; none
-/// where a delegation of it does not read.
-pub fn run_ends(run: &[Vec<u8>]) -> Option<u64> {
-    run.iter()
-        .map(|d| {
-            rhtn_crypto::verify::delegation_fields(d)
-                .ok()
-                .map(|d| d.not_after)
-        })
-        .collect::<Option<Vec<_>>>()?
-        .into_iter()
-        .max()
-}
+/// where a delegation of it does not read. The kernel's reading of a
+/// delegation, taken across the boundary.
+pub use rhtn_ffi::native::run_ends;
 
 /// **Whether this start pairs again rather than standing on the run held**
 /// [author, 2026-11-27: re-pairing is the renewal, "so long as local files

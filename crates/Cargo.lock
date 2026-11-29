@@ -4404,8 +4404,6 @@ dependencies = [
  "rhtn-reach",
  "rhtn-sim",
  "rhtn-transport",
- "rustls",
- "rustls-native-certs",
  "serde_json",
  "tokio",
  "zeroize",
@@ -4518,14 +4516,9 @@ dependencies = [
  "keyring",
  "log",
  "qrcode",
- "rhtn-cli",
- "rhtn-client",
- "rhtn-codec",
  "rhtn-crypto",
  "rhtn-ffi",
- "rhtn-launch",
  "rhtn-model",
- "rhtn-transport",
  "serde_json",
  "tao",
  "tracing",
@@ -4572,6 +4565,8 @@ name = "rhtn-launch"
 version = "0.1.0"
 dependencies = [
  "rhtn-crypto",
+ "rustls",
+ "rustls-native-certs",
  "serde_json",
 ]
 

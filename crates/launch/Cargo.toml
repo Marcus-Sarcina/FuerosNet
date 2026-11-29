@@ -5,8 +5,18 @@ edition = "2024"
 license = "Apache-2.0"
 description = "Launching an instance at a hosting provider (light-client §10, infra-client §8.3): the token, the configuration, the once-run script, and the provider adapters over an injected HTTP transport"
 
+[features]
+# **A desktop client's HTTPS to a provider** (`tls`): over the operating
+# system's own trust roots, which a phone's kernel neither has nor wants,
+# so it is off unless a client asks. The command line and a desktop shell
+# ask; the phone's library does not.
+tls = ["dep:rustls", "dep:rustls-native-certs"]
+
 [dependencies]
 serde_json = { workspace = true }
+# Apache-2.0 OR ISC OR MIT, on the aws-lc-rs backend the workspace links
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"], optional = true }
+rustls-native-certs = { version = "0.8", optional = true }
 
 [dev-dependencies]
 # the two derived ssh keys, for the script's own test

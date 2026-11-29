@@ -52,6 +52,11 @@
 /// when the answer is that the node did not start.
 pub mod silence;
 
+/// **HTTPS over the system's trust roots**: a desktop client's transport
+/// to a provider, compiled where the `tls` feature asks for it.
+#[cfg(feature = "tls")]
+pub mod tls;
+
 use serde_json::{Value, json};
 
 /// **Where a launched instance keeps what it hosts**

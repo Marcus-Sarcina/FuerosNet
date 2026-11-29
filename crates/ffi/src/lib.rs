@@ -47,6 +47,10 @@ pub mod harness;
 /// The launch across the boundary: the crate's composition and adapters
 /// over the shell's HTTP (`light-client-requirements.md` §10).
 pub mod launch;
+/// What a shell written in Rust takes from below the boundary, named in
+/// one place.
+#[cfg(feature = "native")]
+pub mod native;
 /// The session and the payload path behind the boundary, and the events
 /// a shell reads from them.
 pub mod net;

@@ -174,7 +174,7 @@ impl Random for Desk {
     fn fill(&self, n: u32) -> Vec<u8> {
         let mut out = Vec::with_capacity(n as usize);
         while out.len() < n as usize {
-            out.extend_from_slice(&rhtn_transport::tls::random_bytes::<32>());
+            out.extend_from_slice(&rhtn_ffi::native::random_bytes::<32>());
         }
         out.truncate(n as usize);
         out

@@ -31,6 +31,11 @@ cli = ["uniffi/cli"]
 # a serving node and test identities exported to a binding's round trip;
 # never in a shell's build
 harness = ["dep:rhtn-node", "dep:rhtn-codec"]
+# **what a shell written in Rust takes from below the boundary**
+# (`native.rs`): the launch's HTTPS client over the system's trust roots
+# among it, which a phone's library neither has nor wants, so it is off
+# unless such a shell asks
+native = ["rhtn-launch/tls", "dep:rhtn-codec"]
 
 [[bin]]
 name = "uniffi-bindgen"

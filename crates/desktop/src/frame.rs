@@ -62,7 +62,7 @@ pub fn origin(by: &str, resource: &str) -> Result<String, String> {
     if !keyhash(&what) {
         return Err("a resource is 64 hex digits".into());
     }
-    let digest = rhtn_codec::cose::sha256(format!("{who} {what}").as_bytes());
+    let digest = rhtn_ffi::native::sha256(format!("{who} {what}").as_bytes());
     let label: String = digest[..LABEL].iter().map(|b| format!("{b:02x}")).collect();
     Ok(format!("{SCHEME}://{label}.rhtn.invalid"))
 }

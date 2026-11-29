@@ -1,9 +1,10 @@
 //! `node launch`, `node destroy`, `node offers`: **H1 from a desktop**
 //! (`light-client-requirements.md` §10; `infra-client-requirements.md`
 //! §8.3; OPS-020).  The composition and the provider adapters are
-//! `rhtn-launch`'s; what this file adds is a desktop's HTTPS transport over
-//! the operating system's own trust roots, the wait for the machine's
-//! address and for its surface, and the hand-off to [`crate::enrol`],
+//! `rhtn-launch`'s, its HTTPS transport over the operating system's own
+//! trust roots among them (`rhtn_launch::tls`); what this file adds is the
+//! wait for the machine's address and for its surface, and the hand-off to
+//! [`crate::enrol`],
 //! which signs the run once the proof checks, exactly as a by-hand
 //! enrolment does.
 //!
@@ -14,159 +15,15 @@
 
 use crate::enrol;
 use rhtn_crypto::SigningIdentity;
+pub use rhtn_launch::tls::TlsTransport;
 use rhtn_launch::{Image, Plan, Provider, Standing, Transport};
-use std::io::{Read, Write};
-use std::net::TcpStream;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// How long one exchange with a provider may take.
-const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a machine gets to come up with an address.
 const ADDRESS_WAIT: Duration = Duration::from_secs(5 * 60);
 /// How long the instance gets to install, pull the image and open its
 /// surface.
 const SURFACE_WAIT: Duration = Duration::from_secs(8 * 60);
-
-/// **HTTPS over the operating system's trust roots**, one request per
-/// connection, HTTP/1.1 with `Connection: close` so the body ends with the
-/// stream; a chunked body is reassembled.  No bundle ships with this
-/// binary: a provider is reached the way any other server is, with what
-/// the host trusts (`infra-client-requirements.md` §8.2).
-pub struct TlsTransport {
-    config: Arc<rustls::ClientConfig>,
-}
-
-impl TlsTransport {
-    /// A transport over the roots this system trusts; refused where none
-    /// can be read, since a provider cannot be authenticated without them.
-    pub fn new() -> Result<TlsTransport, String> {
-        let certs = rustls_native_certs::load_native_certs();
-        if certs.certs.is_empty() {
-            return Err(format!(
-                "no trust roots could be read from this system ({} errors)",
-                certs.errors.len()
-            ));
-        }
-        let mut roots = rustls::RootCertStore::empty();
-        roots.add_parsable_certificates(certs.certs);
-        let config = rustls::ClientConfig::builder()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
-        Ok(TlsTransport {
-            config: Arc::new(config),
-        })
-    }
-}
-
-impl Transport for TlsTransport {
-    fn exchange(
-        &self,
-        method: &str,
-        url: &str,
-        headers: &[(&str, &str)],
-        body: Option<&str>,
-    ) -> Result<(u16, String), String> {
-        let (host, port, path) = split_url(url)?;
-        let server = rustls::pki_types::ServerName::try_from(host.clone())
-            .map_err(|_| format!("{host} is not a host name"))?;
-        let conn = rustls::ClientConnection::new(self.config.clone(), server)
-            .map_err(|e| format!("tls: {e}"))?;
-        let addr = format!("{host}:{port}");
-        let tcp = TcpStream::connect(&addr).map_err(|e| format!("connect {addr}: {e}"))?;
-        tcp.set_read_timeout(Some(TIMEOUT)).ok();
-        tcp.set_write_timeout(Some(TIMEOUT)).ok();
-        let mut stream = rustls::StreamOwned::new(conn, tcp);
-        let body_bytes = body.unwrap_or("").as_bytes();
-        let mut head = format!("{method} {path} HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\n");
-        for (k, v) in headers {
-            head.push_str(&format!("{k}: {v}\r\n"));
-        }
-        head.push_str(&format!("content-length: {}\r\n\r\n", body_bytes.len()));
-        stream
-            .write_all(head.as_bytes())
-            .and_then(|_| stream.write_all(body_bytes))
-            .map_err(|e| format!("send to {host}: {e}"))?;
-        let mut raw = Vec::new();
-        if let Err(e) = stream.read_to_end(&mut raw) {
-            // a close without close_notify is how most servers end a
-            // connection: what was read stands
-            if raw.is_empty() {
-                return Err(format!("read from {host}: {e}"));
-            }
-        }
-        parse_response(&raw)
-    }
-}
-
-/// `https://host[:port]/path` into its three parts; `http://` is taken too,
-/// for a test's server, and spoken plain.
-fn split_url(url: &str) -> Result<(String, u16, String), String> {
-    let (scheme, rest) = url
-        .split_once("://")
-        .ok_or_else(|| format!("{url} has no scheme"))?;
-    let (authority, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], &rest[i..]),
-        None => (rest, "/"),
-    };
-    let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) => {
-            (h.to_string(), p.parse::<u16>().map_err(|_| "a port")?)
-        }
-        _ => (
-            authority.to_string(),
-            if scheme == "http" { 80 } else { 443 },
-        ),
-    };
-    if scheme != "https" {
-        return Err(format!("{url}: a provider is spoken to over https"));
-    }
-    Ok((host, port, path.to_string()))
-}
-
-/// The status and the body of an HTTP/1.1 response, a chunked body
-/// reassembled.
-fn parse_response(raw: &[u8]) -> Result<(u16, String), String> {
-    let text = String::from_utf8_lossy(raw);
-    let (head, body) = text
-        .split_once("\r\n\r\n")
-        .ok_or("the answer had no header block")?;
-    let mut lines = head.lines();
-    let status_line = lines.next().unwrap_or("");
-    let status: u16 = status_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| format!("no status in {status_line:?}"))?;
-    let chunked = lines.any(|l| {
-        let l = l.to_ascii_lowercase();
-        l.starts_with("transfer-encoding:") && l.contains("chunked")
-    });
-    let body = if chunked {
-        dechunk(body)
-    } else {
-        body.to_string()
-    };
-    Ok((status, body))
-}
-
-fn dechunk(body: &str) -> String {
-    let mut out = String::new();
-    let mut rest = body;
-    while let Some((size_line, after)) = rest.split_once("\r\n") {
-        let size = usize::from_str_radix(size_line.trim().split(';').next().unwrap_or("0"), 16)
-            .unwrap_or(0);
-        if size == 0 {
-            break;
-        }
-        let Some(chunk) = after.get(..size) else {
-            break;
-        };
-        out.push_str(chunk);
-        rest = after.get(size + 2..).unwrap_or("");
-    }
-    out
-}
 
 /// What `node launch` was asked.
 pub struct Ask {
@@ -190,11 +47,7 @@ pub fn launch(me: &SigningIdentity, ask: &Ask) -> Result<String, String> {
     let provider = rhtn_launch::provider(&ask.provider)
         .ok_or_else(|| format!("{} is not a provider this build drives", ask.provider))?;
     let t = TlsTransport::new()?;
-    let mut random = [0u8; 32];
-    rustls::crypto::aws_lc_rs::default_provider()
-        .secure_random
-        .fill(&mut random)
-        .map_err(|e| format!("no randomness: {e:?}"))?;
+    let random = rhtn_transport::tls::random_bytes::<32>();
     let token_hex = rhtn_launch::token_hex(&random);
     let token = enrol::hex32(&token_hex).ok_or("the token did not read back")?;
     let material = hex(&me.public.key_material());
@@ -439,6 +292,7 @@ fn hex(b: &[u8]) -> String {
 fn write_private(path: &str, text: &str) -> Result<(), String> {
     #[cfg(unix)]
     {
+        use std::io::Write as _;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let mut f = std::fs::OpenOptions::new()
             .write(true)
@@ -456,35 +310,5 @@ fn write_private(path: &str, text: &str) -> Result<(), String> {
     #[cfg(not(unix))]
     {
         std::fs::write(path, text).map_err(|e| format!("write {path}: {e}"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_chunked_answer_is_reassembled_and_a_plain_one_read_as_is() {
-        let raw = b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
-        assert_eq!(
-            parse_response(raw).unwrap(),
-            (200, "hello world".to_string())
-        );
-        let raw = b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 2\r\n\r\n{}";
-        assert_eq!(parse_response(raw).unwrap(), (401, "{}".to_string()));
-    }
-
-    #[test]
-    fn a_url_splits_and_only_https_is_spoken() {
-        assert_eq!(
-            split_url("https://api.digitalocean.com/v2/droplets?x=1").unwrap(),
-            (
-                "api.digitalocean.com".to_string(),
-                443,
-                "/v2/droplets?x=1".to_string()
-            )
-        );
-        assert_eq!(split_url("https://h:8443").unwrap().1, 8443);
-        assert!(split_url("http://plain.example/").is_err());
     }
 }

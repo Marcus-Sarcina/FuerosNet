@@ -60,7 +60,7 @@ pub mod threads;
 #[cfg(feature = "gui")]
 pub mod window;
 
-use rhtn_launch::Transport;
+use rhtn_ffi::native::Transport;
 use std::path::PathBuf;
 
 /// What the page can ask the shell to do.  A closed set, because the page
@@ -410,7 +410,7 @@ pub fn act(message: &str) -> Result<Act, String> {
         _ => {}
     }
     let provider = s("provider")?;
-    if rhtn_launch::provider(&provider).is_none() {
+    if rhtn_ffi::native::provider(&provider).is_none() {
         return Err(format!("{provider} is not a provider this build drives"));
     }
     match s("act")?.as_str() {
@@ -451,10 +451,10 @@ pub fn node_address(typed: &str) -> Result<String, String> {
     }
     let bare = t.trim_start_matches('[').trim_end_matches(']');
     match bare.parse::<std::net::IpAddr>() {
-        Ok(ip) => Ok(std::net::SocketAddr::new(ip, rhtn_launch::QUIC_PORT).to_string()),
+        Ok(ip) => Ok(std::net::SocketAddr::new(ip, rhtn_ffi::native::QUIC_PORT).to_string()),
         Err(_) => Err(format!(
             "{t} is not an address: an IP and a port, such as 203.0.113.7:{}",
-            rhtn_launch::QUIC_PORT
+            rhtn_ffi::native::QUIC_PORT
         )),
     }
 }
@@ -481,7 +481,7 @@ pub fn directory(named: Option<&str>) -> Result<PathBuf, String> {
 /// the try: a token that cannot list them cannot launch either, and the
 /// operator hears the provider's own words now rather than at the launch.
 pub fn verify(t: &dyn Transport, provider: &str, token: &str) -> Result<String, String> {
-    let p = rhtn_launch::provider(provider)
+    let p = rhtn_ffi::native::provider(provider)
         .ok_or_else(|| format!("{provider} is not a provider this build drives"))?;
     let regions = p.regions(t, token)?;
     let sizes = p.sizes(t, token)?;
@@ -526,7 +526,7 @@ pub fn credential_of(held: Option<&[u8]>, provider: &str) -> Option<String> {
 
 /// The console a provider's steps start at.
 pub fn console_of(provider: &str) -> Option<&'static str> {
-    rhtn_launch::provider(provider).map(|p| p.token_page())
+    rhtn_ffi::native::provider(provider).map(|p| p.token_page())
 }
 
 /// **The page this client serves itself**: every provider this build
@@ -536,8 +536,8 @@ pub fn console_of(provider: &str) -> Option<&'static str> {
 /// without a second place to remember.
 pub fn page() -> String {
     let mut cards = String::new();
-    for name in rhtn_launch::provider_names() {
-        let Some(p) = rhtn_launch::provider(name) else {
+    for name in rhtn_ffi::native::provider_names() {
+        let Some(p) = rhtn_ffi::native::provider(name) else {
             continue;
         };
         let steps: String = p
@@ -668,8 +668,8 @@ mod tests {
     #[test]
     fn the_page_carries_every_provider_this_build_drives_and_its_own_steps() {
         let html = page();
-        for name in rhtn_launch::provider_names() {
-            let p = rhtn_launch::provider(name).unwrap();
+        for name in rhtn_ffi::native::provider_names() {
+            let p = rhtn_ffi::native::provider(name).unwrap();
             assert!(
                 html.contains(&format!("data-provider=\"{name}\"")),
                 "{name} is on the page"
@@ -957,6 +957,30 @@ mod tests {
             credentials_with(Some(b"not json"), "hetzner", "t"),
             br#"{"hetzner":"t"}"#
         );
+    }
+
+    /// **This shell links the boundary and the model, and nothing else
+    /// beneath them** [author, 2026-11-28] (`rhtn_ffi`'s first page): its
+    /// manifest names no other crate of the workspace as a dependency, so
+    /// what it takes from below is what `rhtn_ffi::native` names. A test
+    /// may still hold the kernel to its own derivations.
+    #[test]
+    fn the_shell_depends_on_the_boundary_and_the_model_alone() {
+        let manifest = include_str!("../Cargo.toml");
+        let mut section = "";
+        let mut linked = Vec::new();
+        for line in manifest.lines() {
+            let line = line.trim();
+            if line.starts_with('[') {
+                section = line;
+            } else if section.ends_with("dependencies]")
+                && section != "[dev-dependencies]"
+                && line.starts_with("rhtn-")
+            {
+                linked.push(line.split_whitespace().next().unwrap_or(""));
+            }
+        }
+        assert_eq!(linked, ["rhtn-ffi", "rhtn-model"]);
     }
 
     #[test]

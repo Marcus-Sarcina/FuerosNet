@@ -17,7 +17,6 @@
 //! elsewhere, except a provider's console, which is their page in a
 //! window of ours and which nothing here reads.
 
-use rhtn_cli::launch::TlsTransport;
 use rhtn_desktop::custody::Keyring;
 use rhtn_desktop::participant::{self, Device, Held, PairedIdentity, hex};
 use rhtn_desktop::platform::{self, Desk};
@@ -31,6 +30,7 @@ use rhtn_desktop::{
     verify,
 };
 use rhtn_ffi::client::{PageShape, Participant, ResourceAnswer, UtilityOutcome};
+use rhtn_ffi::native::TlsTransport;
 use rhtn_ffi::net::Event as Kernel;
 use rhtn_ffi::types::kind_application;
 use std::collections::HashMap;
@@ -1053,8 +1053,8 @@ fn restore(
 
 /// An identity's keyhash in hex, from its key material.
 fn keyhash_of(material: &[u8]) -> Result<String, String> {
-    rhtn_crypto::Identity::from_key_material(material)
-        .map(|i| hex(&i.keyhash))
+    rhtn_ffi::native::keyhash_of(material)
+        .map(|k| hex(&k))
         .ok_or_else(|| "key material that is no identity's".to_string())
 }
 
@@ -2239,7 +2239,7 @@ fn scanning(
             (media_of(&path, &bytes), bytes)
         }
     };
-    if bytes.len() > rhtn_client::utility::RESULT_BYTES {
+    if bytes.len() > rhtn_ffi::native::RESULT_BYTES {
         return declined("the scan is larger than this desktop can send".into());
     }
     if !frame::takes(&images, &media) || !frame::takes(&ask.media, &media) {
@@ -2398,7 +2398,7 @@ fn importing(
     let size = std::fs::metadata(&path)
         .map(|m| m.len())
         .unwrap_or(u64::MAX);
-    if size > rhtn_client::utility::RESULT_BYTES as u64 {
+    if size > rhtn_ffi::native::RESULT_BYTES as u64 {
         return declined("that file is larger than this desktop can send".into());
     }
     let Ok(bytes) = std::fs::read(&path) else {
@@ -2649,12 +2649,12 @@ fn open_own_page(
     Ok((w, view))
 }
 
-/// **An offering, read into the install's form** (`rhtn_client::offering`):
+/// **An offering, read into the install's form** (`rhtn_ffi::native::offering`):
 /// the resource minted here, the owner this identity, the rest the
 /// distributor's suggestions with the manifest shown in its field. It
 /// fills a form the person reads and sends; nothing is installed.
 fn offered(by: &[u8], text: &str) -> String {
-    match rhtn_client::offering::parse(text) {
+    match rhtn_ffi::native::offering::parse(text) {
         Err(r) => operate::said_script("offering", None, false, &r.say()),
         Ok(o) => {
             let mut values = vec![

@@ -63,7 +63,7 @@ pub fn seeds(typed: &str) -> Result<Zeroizing<Vec<u8>>, String> {
     }
     let byte = |at: usize| (0..8).fold(0u8, |b, k| (b << 1) | u8::from(bits[at + k]));
     let master = Zeroizing::new((0..32).map(|i| byte(i * 8)).collect::<Vec<u8>>());
-    if rhtn_codec::cose::sha256(&master)[0] != byte(256) {
+    if rhtn_ffi::native::sha256(&master)[0] != byte(256) {
         return Err("the words do not check: one of them is wrong, or two are swapped".into());
     }
     Ok(derive(&master))

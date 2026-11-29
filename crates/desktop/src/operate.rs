@@ -32,7 +32,7 @@ pub const ACT_SCHEME: &str = "rhtn-act";
 
 /// Where a launched instance's surface listens on its own machine: a
 /// socket in the node's state, and no port.
-pub use rhtn_launch::SURFACE_SOCKET;
+pub use rhtn_ffi::native::SURFACE_SOCKET;
 
 /// The scheme the instance's own page is framed under here.
 pub const PAGE_SCHEME: &str = "rhtnn";

@@ -30,11 +30,11 @@
 //! this side can keep it: a carriage that reached it another way is not
 //! taken as having crossed the local interface.
 
-use rhtn_client::local::{
-    DeviceCredential, DeviceIntroduction, DeviceNext, DeviceOffer, DeviceStart,
-};
 use rhtn_ffi::client::Participant;
 use rhtn_ffi::device::Platform;
+use rhtn_ffi::native::local::{
+    DeviceCredential, DeviceIntroduction, DeviceNext, DeviceOffer, DeviceStart,
+};
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -99,7 +99,7 @@ impl Offer {
         let reach = listener.local_addr()?.to_string();
         let device = device_key(&seed);
         let mut secret = [0u8; 32];
-        secret.copy_from_slice(&rhtn_transport::tls::random_bytes::<32>());
+        secret.copy_from_slice(&rhtn_ffi::native::random_bytes::<32>());
         Ok(Offer {
             seed,
             offer: DeviceOffer {
@@ -257,7 +257,7 @@ impl Offer {
     /// run, and the identity's encryption secrets.
     fn credential(
         &self,
-        session: &rhtn_client::local::DeviceSession,
+        session: &rhtn_ffi::native::local::DeviceSession,
         stream: &mut TcpStream,
         participant: &Participant,
     ) -> Result<DeviceCredential, String> {
@@ -274,7 +274,7 @@ impl Offer {
     /// holder's yes and this desktop takes only on its own holder's.
     fn dataset(
         &self,
-        session: &rhtn_client::local::DeviceSession,
+        session: &rhtn_ffi::native::local::DeviceSession,
         stream: &mut TcpStream,
         participant: &Participant,
     ) -> Result<bool, String> {
@@ -318,13 +318,13 @@ fn take(participant: &Participant, credential: &DeviceCredential) -> Result<(), 
 
 /// A transport seed drawn fresh, for a first pairing.
 pub fn fresh_seed() -> Zeroizing<[u8; 32]> {
-    Zeroizing::new(rhtn_transport::tls::random_bytes::<32>())
+    Zeroizing::new(rhtn_ffi::native::random_bytes::<32>())
 }
 
 /// The public transport key `seed` makes.  The keyhash a credential is
 /// built with plays no part in its key, so none is named here.
 pub fn device_key(seed: &[u8; 32]) -> [u8; 32] {
-    rhtn_transport::tls::Credential::from_seed(seed, [0u8; 32]).public()
+    rhtn_ffi::native::transport_key_of(seed)
 }
 
 /// **Whether an address is on a local network**: the private, shared and
@@ -418,7 +418,7 @@ mod tests {
 
     /// The test vectors' seeds for `name`, as the boundary test makes them.
     fn seeds(name: &str) -> Vec<u8> {
-        let h = |s: String| rhtn_codec::cose::sha256(s.as_bytes()).to_vec();
+        let h = |s: String| rhtn_ffi::native::sha256(s.as_bytes()).to_vec();
         let mut b = h(format!("rhtn-test-vectors:{name}:ed25519-seed"));
         b.extend(h(format!("rhtn-test-vectors:{name}:ml-dsa-65-seed")));
         b

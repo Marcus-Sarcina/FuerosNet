@@ -8,9 +8,7 @@ description = "rhtn: the developer command line — decode what the wire carries
 
 [features]
 # **The flavour of the two crates below it is this crate's default, not
-# theirs**, so a leaf that links this one for a piece of it (the desktop's
-# TLS client) can take its own flavour with `default-features = false`;
-# built as itself, the command line is releasable as before.
+# theirs**: built as itself, the command line is releasable.
 default = ["releasable"]
 releasable = ["rhtn-client/releasable", "rhtn-daemon/releasable"]
 
@@ -35,13 +33,12 @@ rhtn-client = { path = "../client", default-features = false }
 # the operator's end of the node's administration surface shares one
 # definition of its proof with the node's end (`enrol`)
 rhtn-daemon = { path = "../daemon", default-features = false }
-rhtn-launch = { path = "../launch" }
+# with its HTTPS transport to a hosting provider, over the operating
+# system's own trust roots: the kernel ships none by design, and a
+# desktop has them
+rhtn-launch = { path = "../launch", features = ["tls"] }
 # a machine's surface is reached over its ssh (`surface`)
 rhtn-reach = { path = "../reach" }
-# the desktop's HTTPS to a hosting provider, over the operating system's
-# own trust roots: the kernel ships none by design, and a desktop has them
-rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
-rustls-native-certs = "0.8"
 # MIT OR Apache-2.0; `diag merge` reads the field-test files' JSON lines
 serde_json = { workspace = true }
 # a runner key held only as long as the act that carries it

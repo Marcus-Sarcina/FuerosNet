@@ -13,7 +13,6 @@ description = "The operator's desktop: the provider's own console in a window be
 default = ["releasable"]
 releasable = [
     "rhtn-ffi/releasable",
-    "rhtn-cli/releasable",
     "tracing/max_level_off",
     "tracing/release_max_level_off",
     "log/max_level_off",
@@ -31,31 +30,21 @@ fieldtest = ["rhtn-ffi/fieldtest", "wry?/devtools"]
 gui = ["dep:wry", "dep:tao", "dep:keyring", "dep:gtk"]
 
 [dependencies]
-rhtn-launch = { path = "../launch" }
-# **the transport is the command line's** (`rhtn_cli::launch::TlsTransport`):
-# one TLS client over the system's roots, already written and already
-# exercised against two providers, and a second copy of it here would be a
-# second place for it to drift; taken without its flavour, which is this
-# crate's to choose
-rhtn-cli = { path = "../cli", default-features = false }
 serde_json = { workspace = true }
 # **the participant kernel, linked directly** [author, 2026-11-18]: the
 # same kernel the phone runs, with no binding between it and the window;
-# the flavour is chosen by this crate's features, never the FFI's default
-rhtn-ffi = { path = "../ffi", default-features = false }
+# the flavour is chosen by this crate's features, never the FFI's default.
+#
+# **And nothing else beneath it** [author, 2026-11-28]: what this shell
+# takes from below the boundary is named in `rhtn_ffi::native`, the
+# launch's adapters and its HTTPS client among it, so the application tier
+# has the one seam the FFI was made to be
+rhtn-ffi = { path = "../ffi", default-features = false, features = ["native"] }
 # the model the kernel answers in: which contacts are people
 rhtn-model = { path = "../model" }
-rhtn-transport = { path = "../transport" }
-# the local interface's objects (`wire-format.md` §14.3.3), so the pairing
-# composes and reads them through the kernel's own codec
-rhtn-client = { path = "../client", default-features = false }
 zeroize = { workspace = true }
-# the phrase's checksum, and the seeds' HKDF: the kernel's own SHA-256
-# and the AEAD library the kernel already links (ISC AND Apache-2.0)
-rhtn-codec = { path = "../codec" }
-# an identity's keyhash from its key material, which names where each
-# paired identity keeps its state
-rhtn-crypto = { path = "../crypto" }
+# the seeds' HKDF and the phrase's sealing: the AEAD library the kernel
+# already links (ISC AND Apache-2.0)
 aws-lc-rs = "1.18"
 # MIT OR Apache-2.0; the symbol the phone reads, drawn here as an SVG,
 # with none of the crate's image renderers

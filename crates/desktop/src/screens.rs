@@ -1614,7 +1614,7 @@ mod tests {
             name: Some("Ann <A>".into()),
             device: Device::Restored,
             colour: "Teal".into(),
-            pool: rhtn_client::board::POOL_BYTES as u64,
+            pool: rhtn_ffi::native::POOL_BYTES as u64,
             held: vec![Holder {
                 by: "ab".repeat(32),
                 name: Some("Ann <A>".into()),
