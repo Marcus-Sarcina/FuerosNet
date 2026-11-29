@@ -1041,6 +1041,21 @@ set by you and enforced beneath the package, which is what the paragraph
 above asked for. It is asked for and answered on the same act that starts
 the instance, and a removal leaves it, as it leaves the surface's.
 
+**A package on a socket of its own takes a share of your machine, and no
+figure** [author, 2026-11-28]. It runs on the machine you run on, beside
+every other package you host, and one that took all of the machine's
+memory or its processors would stop you and them. So start each under
+ceilings that are a part of what the machine has: half its memory, with no
+swap beyond it, and half its processors, read when the instance is
+started, so a larger machine gives each package more. Bound its processes
+at 1024, a figure because a machine has no count of its own to take a part
+of.
+
+**The ceilings are each package's own and are not summed.** Two packages
+at their ceilings have the machine's memory and its processors between
+them, and you have what is left; how many packages a machine holds is your
+operator's to size it for.
+
 **The terms of that surface.** It takes the block's own operations — list,
 read, write, `sync`, size and remove, under the flat names the package
 chose — and for the log a write alone, the log being outward only (above):

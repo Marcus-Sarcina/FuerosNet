@@ -741,6 +741,7 @@ The Cargo workspace has **22 crates** (`crates/Cargo.toml`). Components below fo
 | PKG-023 | C | **A package holds one media port on its host's machine, and a clash is a refused installation** [author, 2026-11-24]: a manifest's `media_port` is one UDP port, 1024 or above, declared by a package on a socket of its own; a host refuses a manifest declaring the port it serves its own sessions on, one a package it already hosts declared (naming that package), one below 1024, and one from a package it runs in its sandbox or brokers; it assigns none. The instance is told `rhtn-media` on the relationships exchange: its port at each address the host's endpoint record names, each address once and in the record's order, as `address:port` space-separated, and nothing where the host holds no record. Test: each refusal; two packages at two ports are both bound; the fact as told for an IPv4 and an IPv6 address; a record naming one address at two ports yields that address once. | I §9.3; R §3, §3.3, §8 |
 | PKG-024 | C | **A manifest says where a package's pages stream, and a host checks the saying and nothing more** [author, 2026-11-25]: beside `media_port`, `media_endpoints` names the endpoints elsewhere, each `host:port` with the host a name or a public address, at most 16, and `media_members` says its pages stream between its members' own devices. A host refuses a manifest whose endpoint carries a scheme, a path, no port or port 0, the host's own machine or a private network, or that names more than 16; it takes a well-formed one from any package, holding a port or not, and holds the package to none of it. Test: each refusal by its reason; a manifest declaring two endpoints and its members is bound, from a package on a socket of its own and from one that holds no port. | I §9.3; R §3, §8 |
 | PKG-025 | C | **A package's icon is a file its installation delivers, read out of its image unstarted** [author, 2026-11-25] (R §§7.4, 8; I §9.4). An image carries it at `/rhtn/icon.png`, `/rhtn/icon.jpg` or `/rhtn/icon.webp`, the name saying the type; at installation the node asks its host for it after the image is fetched, the host makes a container of the image, never starts it, copies out the first of the three it finds and removes the container, and the node keeps the file beside the manifest in the place of any earlier one. A file that is not plain, is empty or is past 64 KiB is no icon; a host that cannot give one leaves the package without; a removal takes the file; an icon file outside the bound beside a manifest is a refused configuration naming it. Test: the runner's `icon` verb against an engine holding one file asks it to create, copy and remove and nothing else, answers `icon image/png 4` and the file as one line of base64url, names a JPEG and a WebP by their extensions, says `icon none` for no file, an empty one and one of 65,537 bytes, takes one of 65,536, and refuses a second word or a flag; an install asks the host to pull, then for the icon, then to start, reports the icon in its answer and writes it beside the manifest, and a removal deletes it; the test package's image is built with its icon at that path. | R §§7.4, 8; I §9.4 |
+| PKG-026 | C | **A socket-backed package is started under a share of its host's machine** [author, 2026-11-28]. The host's runner starts each package's container under ceilings that are a part of what the machine has, read at the start: half its memory with no swap beyond it, half its processors, and 1024 processes. A machine that does not say its memory or its processors is bounded in what it does say, and the start is not refused. The ceilings are each package's own and are not summed. Test the runner against an engine that prints what it is asked: a machine of 2000000 kB and three processors gives 1000000 kB of memory, the same of memory and swap together, and 1.5 processors, ahead of the image; one processor gives 0.5; a machine saying neither gives the count of processes alone. | I §9.3; R §8 |
 
 ## 3.7 Application boundary, mobile product, storage and operator tools
 
@@ -1145,7 +1146,7 @@ Open local parameters are not all specification defects: cache TTLs, queue cap, 
 
 ## 10. Document baseline and coverage totals
 
-This specification contains **642 numbered requirement/test families** across **27 ID prefixes**, in addition to the dispatch, boundary, retention and source-coverage matrices. They specify work to verify; they do not report executed passes.
+This specification contains **643 numbered requirement/test families** across **27 ID prefixes**, in addition to the dispatch, boundary, retention and source-coverage matrices. They specify work to verify; they do not report executed passes.
 
 | Prefix | Families |
 |---|---:|
@@ -1167,7 +1168,7 @@ This specification contains **642 numbered requirement/test families** across **
 | POL | 22 |
 | CAT | 35 |
 | GAT | 43 |
-| PKG | 25 |
+| PKG | 26 |
 | APP | 21 |
 | UX | 34 |
 | OPS | 39 |

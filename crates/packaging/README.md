@@ -500,6 +500,7 @@ and so what an image must keep:
 | **The secret** | read the node's `rhtn-*` headers only on a request presenting it as `rhtn-secret`, and present it on yours to the host's surface (`resource-requirements.md` §3.1, §3.3). It is the same across restarts and reinstalls |
 | **Filesystem** | the root is read-only; `/tmp` is a tmpfs, lost on every restart; `/rhtn-block` is yours to write where your manifest asked for a block (`[budget] block_bytes`, or importing `rhtn/1:block`, 64 MiB unasked) and the host could bound one by its filesystem. Where it could not, your block is a surface of the host's instead, and the relationships exchange says which (§3.3) |
 | **User** | the image's own `USER`. No capabilities (`--cap-drop=all`) and no privilege gained (`no-new-privileges`), so running as root buys nothing; run as a user of your own |
+| **Share of the machine** | half its memory with no swap beyond it, half its processors and 1024 processes, as the machine stood when you were started; past the memory you are killed and started again |
 | **Lifetime** | `--restart=always`, with the arguments it was started with |
 | **Output** | standard output and error are kept by the engine and read with `node logs`; what your operator should read as your log goes through the host's log binding instead |
 | **Icon** | `/rhtn/icon.png`, `.jpg` or `.webp` in the image, read out without starting it (`resource-requirements.md` §8) |

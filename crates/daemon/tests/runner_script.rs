@@ -36,6 +36,8 @@ fn feed(child: &mut Child, input: &[u8]) {
 struct Host {
     dir: PathBuf,
     engine: PathBuf,
+    /// How many processors the machine says it has.
+    processors: String,
 }
 
 impl Host {
@@ -54,7 +56,17 @@ impl Host {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        Host { dir, engine }
+        // a machine of 2000000 kB and three processors
+        std::fs::write(
+            dir.join("meminfo"),
+            "MemTotal:        2000000 kB\nMemFree:          100000 kB\n",
+        )
+        .unwrap();
+        Host {
+            dir,
+            engine,
+            processors: "3".into(),
+        }
     }
 
     /// One request, as the restricted key would carry it: exit status,
@@ -76,6 +88,8 @@ impl Host {
             .env("SSH_ORIGINAL_COMMAND", request)
             .env("RHTN_ENGINE", &self.engine)
             .env("RHTN_BLOCKS", self.dir.join("blocks"))
+            .env("RHTN_MEMINFO", self.dir.join("meminfo"))
+            .env("RHTN_PROCESSORS", &self.processors)
             .env("RHTN_RUNNER_SELF", &me)
             .env("RHTN_AUTHORIZED_KEYS", self.dir.join("authorized_keys"))
             .stdin(std::process::Stdio::piped())
@@ -167,6 +181,53 @@ fn a_block_is_asked_for_after_the_image_and_said_rather_than_failed_where_the_ho
         assert!(!out.contains("engine:"), "{bad}: nothing ran: {out}");
         assert!(err.contains("rhtn-package-runner:"), "{bad}: {err}");
     }
+}
+
+// functional: PKG-026
+/// **A package is started under a share of the machine** [author,
+/// 2026-11-28]: half its memory with no swap beyond it, half its
+/// processors and 1024 processes, as flags of the engine's ahead of the
+/// image; and a machine that does not say its size is bounded in what it
+/// can be.
+#[test]
+fn a_package_is_started_under_a_share_of_the_machine() {
+    let mut h = Host::new("share");
+    let (code, out, err) = h.ask("start demo reg.io/x@sha256:abc --listen 127.0.0.1:1");
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(
+            "[--security-opt=no-new-privileges] [--pids-limit=1024] [--memory=1000000k] \
+             [--memory-swap=1000000k] [--cpus=1.5] [reg.io/x@sha256:abc]"
+        ),
+        "{out}"
+    );
+
+    // one processor is half of one, and a machine of another size is read
+    // at the start and not remembered
+    h.processors = "1".into();
+    std::fs::write(h.dir.join("meminfo"), "MemTotal:         990564 kB\n").unwrap();
+    let (_, out, _) = h.ask("start demo reg.io/x@sha256:abc");
+    assert!(
+        out.contains("[--memory=495282k] [--memory-swap=495282k] [--cpus=0.5]"),
+        "{out}"
+    );
+
+    // a machine that does not say its size: the processes are still
+    // bounded, the start is not refused, and no flag is made of nothing
+    h.processors = "many".into();
+    std::fs::remove_file(h.dir.join("meminfo")).unwrap();
+    let (code, out, err) = h.ask("start demo reg.io/x@sha256:abc");
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains(
+            "[--security-opt=no-new-privileges] [--pids-limit=1024] [reg.io/x@sha256:abc]"
+        ),
+        "{out}"
+    );
+    assert!(
+        !out.contains("--memory") && !out.contains("--cpus"),
+        "{out}"
+    );
 }
 
 // functional: PKG-025

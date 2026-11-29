@@ -98,6 +98,15 @@
 #  stop leaves the directory: the block is destroyed by an operator and
 #  never by a restart or a reinstall.
 #
+#  **A package takes a share of the machine, and no figure** [author,
+#  2026-11-28].  One package must not be able to starve the node or the
+#  others on the machine they share, and what a machine has is its
+#  operator's to choose, so the ceilings are a part of it: half its memory,
+#  with no swap beyond that, and half its processors, read when the package
+#  is started, so a bigger machine gives each package more.  The count of
+#  processes is bounded too, at 1024, and that one is a figure because a
+#  machine has no count of its own to take a part of.
+#
 #  **A package's icon is a file in its image, read out at installation**
 #  [author, 2026-11-25]: "The resource can deliver an icon image to the
 #  node during installation in the same way a desktop application creates
@@ -114,7 +123,7 @@ set -eu
 
 # **which runner this is**: a client compares it with the one it carries
 # and tells its operator when a newer one is available
-RUNNER_VERSION=6
+RUNNER_VERSION=7
 RUNNER_SELF="${RHTN_RUNNER_SELF:-/usr/local/bin/rhtn-package-runner}"
 AUTHORIZED="${RHTN_AUTHORIZED_KEYS:-/root/.ssh/authorized_keys}"
 NAMESPACE=rhtn-runner@1
@@ -128,6 +137,11 @@ BLOCKS="${RHTN_BLOCKS:-/var/lib/rhtn-blocks}"
 # headers and the padding a tar is rounded to
 ICON_STREAM=81920
 MOUNT_AT=/rhtn-block
+# **one package's share of the machine** (above): the part of its memory
+# and of its processors, and the most processes
+SHARE=2
+PROCESSES=1024
+MEMINFO="${RHTN_MEMINFO:-/proc/meminfo}"
 
 # **a host that will not take the log is not a failure**: the redirection
 # itself is what fails where the file cannot be made, so the whole of it is
@@ -231,6 +245,23 @@ block_for() {
   return 0
 }
 
+# **the ceilings one package is started under** (above), as the engine's
+# flags in LIMITS.  A machine that does not say its size bounds what it can
+# and the log says which it could not: a start is not refused for it.
+limits_for() {
+  LIMITS="--pids-limit=$PROCESSES"
+  mem="$(awk -v s="$SHARE" '$1=="MemTotal:"{print int($2/s)}' "$MEMINFO" 2>/dev/null || true)"
+  case "$mem" in
+    ''|*[!0-9]*|0) say "no memory ceiling: $MEMINFO does not say this machine's" ;;
+    *) LIMITS="$LIMITS --memory=${mem}k --memory-swap=${mem}k" ;;
+  esac
+  n="${RHTN_PROCESSORS:-$(nproc 2>/dev/null || true)}"
+  case "$n" in
+    ''|*[!0-9]*|0) say "no processor ceiling: this machine does not say how many it has" ;;
+    *) tenths=$(( n * 10 / SHARE )); LIMITS="$LIMITS --cpus=$(( tenths / 10 )).$(( tenths % 10 ))" ;;
+  esac
+}
+
 case "$verb" in
   start)
     name="$(name_of "${1:-}")"; shift
@@ -249,11 +280,13 @@ case "$verb" in
         *[!A-Za-z0-9./:=,_@-]* ) refuse "an argument carries unexpected characters: $a" ;;
       esac
     done
-    say "start $name $image $*"
+    limits_for
+    say "start $name $image $LIMITS $*"
     "$ENGINE" rm -f "$name" > /dev/null 2>&1 || true
     # shellcheck disable=SC2086
     "$ENGINE" run -d --name "$name" --restart=always --network=host \
       --read-only --tmpfs /tmp --cap-drop=all --security-opt=no-new-privileges \
+      $LIMITS \
       ${BLOCK_VOLUME:+-v "$BLOCK_VOLUME"} \
       "$image" "$@"
     ;;

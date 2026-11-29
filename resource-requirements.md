@@ -970,6 +970,12 @@ Declaring it here makes the mismatch visible before installation instead of at f
 request, which is packaging hygiene rather than something the protocol enforces. The
 operator's side of the same fact is `infra-client-requirements.md` §9.
 
+**A package on a socket of its own runs under a share of its host's machine** [author,
+2026-11-28]: half the machine's memory, half its processors and 1024 processes
+(`infra-client-requirements.md` §9.3). What that comes to depends on the machine your
+operator chose and is no figure a manifest declares; past the memory you are stopped and
+started again.
+
 **Carry your icon in your image, at `/rhtn/icon.png`, `/rhtn/icon.jpg` or
 `/rhtn/icon.webp`** [author, 2026-11-25]. Your host reads the first of the
 three it finds out of the image at installation, without starting you, and

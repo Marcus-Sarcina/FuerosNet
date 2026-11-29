@@ -435,3 +435,145 @@ its port is reached, as `rhtn-media` tells a media port's addresses.
 several (XMPP between servers uses 5269, Matrix 8448); and whether ports below
 1024 may be declared, which the media port refuses and an ActivityPub server
 in practice wants (443).
+
+---
+
+## 9. Storage growth is watched, per resource, against what is expected [author, 2026-11-28]
+
+**Asked for as a future release feature**, in place of a ceiling on the count
+of files a package's block may hold (review F04): *"I think the proper rule is
+to monitor storage and file growth periodically and establish an expected
+baseline of proportional growth across resources. Some packages will be more
+data-intensive than others and some will be more used than others in a
+particular team. The thing to trigger on is when either one of the resources
+is growing far faster than expected (a possible attack) per unit time or when
+the projected growth is likely to run up against instance limits (normal
+growth, but necessitating an upgrade)."*
+
+**So two triggers, and they mean different things.**
+
+| Trigger | What it suggests | Who needs to know |
+|---|---|---|
+| one resource growing far faster than its baseline, per unit time | a possible attack, or a fault | the operator, as something to look at |
+| projected growth meeting the instance's limit | ordinary growth | the operator, as an upgrade coming; or section 10, which makes it nobody's act |
+
+**What exists today.** Nothing measures. No code in the node, the runner or
+the launch reads how full a filesystem is or how many files it holds (searched
+2026-11-28). What bounds storage is a ceiling and not a reading: a block's
+bytes (`infra-client-requirements.md` §9.3, the manifest's `block_bytes`, 64
+MiB unasked), enforced by the node on its block surface or by an ext4 project
+quota where the runner could mount a path (PKG-020); and a log's bytes. The
+byte ceiling stays [author, 2026-11-28: "Only the file-count ceiling for
+now"]. A package's memory, processors and processes are bounded as a share of
+the machine (PKG-026).
+
+**What it would take.**
+
+- **A reading, taken periodically, per resource**: bytes and files, for each
+  package's block and log, and for the node's own state; and the filesystem's
+  own free bytes and free files, which is the instance limit the second
+  trigger projects against. Where a block is a path under a project quota the
+  kernel already keeps both counts per project (`repquota -P`); where it is
+  the node's surface the node writes every byte and can count.
+- **A kept series**, long enough to say what is usual for this resource on
+  this node. The baseline is per resource and per node: his point is that
+  packages differ and teams differ, so no figure ships.
+- **The two tests** over the series, and what is said when either trips.
+- **Somewhere it is said.** The operator's surface, and a notice to the
+  operator's client the way other things that wait for a person arrive.
+
+**Open when it is taken up**, each his: how often a reading is taken; what
+"far faster than expected" is (a multiple of the baseline, and over what
+window); how far ahead the projection looks; what a resource with no history
+yet is compared against; and whether the first trigger only tells the
+operator or also does something, such as stopping the package.
+
+---
+
+## 10. A node's storage grows by itself [author, 2026-11-28]
+
+**Asked for as a future release feature**: *"Auto-scaling storage seems like a
+better approach than upgrading nodes since it reduces operator admin actions,
+incrementally ramps cost with use rather than impose cliffs, and allows the
+user to use an appropriately sized CPU/GPU/memory instance for their
+(relatively low) traffic even if their team accumulates a lot of media and
+records over time."* And the constraint on it: *"there would need to be no
+operator action in the auto-scaling solution, just a notification ot the
+operator that their storage pool had grown."*
+
+**The providers do not do this for us** (their documentation, read
+2026-11-28). DigitalOcean's volumes are resized by an API call or in its
+control panel, growth only, 1 GiB to 16 TiB, $0.10 per GiB a month, billed
+whether attached or not; the filesystem is then expanded on the machine. Its
+"autoscale" is of the count of Droplets in a pool, and of the storage of a
+managed database. Hetzner's volumes are the same shape: resized by API up to
+10 TB, the filesystem expanded by hand (its FAQ). So this is section 9's
+second trigger, a provider's resize call, and a filesystem grown on the
+machine, joined up.
+
+**What exists to build on.** The launch drives two providers through one
+trait (`rhtn_launch::Provider`: `launch`, `standing`, `destroy`); a machine's
+first boot is a script that reports itself (`packaging/first-boot.sh`); the
+runner is the one program an instance may ask its host for
+(`packaging/package-runner.sh`), with verbs added by a signed refresh; and an
+operator's client already visits its instances with nobody asked whenever the
+identity attaches (`Upkeep.kt`, OPS-038).
+
+**What it would take.**
+
+- **Section 11 first**: the storage that grows is a volume attached at launch.
+- **A provider call that resizes it**, on the trait, for each provider.
+- **A runner verb that grows the filesystem** to the volume's new size.
+  DigitalOcean's how-to says to unmount first and its features page says a
+  resize needs no power-off; ext4 ordinarily grows mounted. **Not tested**:
+  try a mounted grow on a bench machine before relying on it, since the other
+  answer is a short stop of the node and its packages at every growth.
+- **Section 9's projection** to say when, and by how much.
+- **The notice** to the operator that the pool grew, and what it now costs.
+
+**The question inside it, which is his.** Buying storage needs the provider's
+credential, and today that is held by the operator's client and by nothing
+else: the node is given no way to reach its host or its provider, so that a
+seized instance cannot. "No operator action" can be met two ways.
+
+| | How | What it costs |
+|---|---|---|
+| the operator's client, on attach | the visit OPS-038 already makes reads the projection, resizes, asks the runner to grow, and says so afterwards | growth waits for the operator's identity to attach; a node whose operator is away for the whole of the margin fills |
+| the node itself | the node, or its host, holds a provider credential and resizes with no client present | a credential on the machine; not checked whether either provider can limit one to resizing a single volume |
+
+**Also open, each his**: the step a growth takes (a fixed amount, or a
+proportion); a ceiling on what may be bought with nobody asked, and what
+happens at it; and that neither provider shrinks a volume, so deleting data
+never lowers the bill.
+
+---
+
+## 11. A volume of a fixed size, attached at launch [author, 2026-11-28]
+
+**Asked for as a lesser future release feature**, on its own or as section
+10's first step: *"We will benchmark real world use after release and possibly
+add a fixed volume at launch even without monitoring or autoscaling if the
+vendor-provided proportions of compoute to storage prove to be inappropriate
+to our project."*
+
+**What it would take**, the same on both providers:
+
+- **Create the volume and attach it as the machine is made**: one more call
+  to the provider, and the volume named on the call that creates the machine.
+  `rhtn_launch::Plan` gains a size for it and the launch screen a way to
+  choose one.
+- **Mount it at first boot**, before the node starts, where the node's state
+  and the packages' blocks live. A volume this project formats can be mounted
+  with project quotas, which is what the runner needs to give a package a
+  block as a path (PKG-020).
+- **The token.** DigitalOcean's walkthrough names custom scopes for the
+  droplet, image, regions and sizes (`DIGITALOCEAN_TOKEN_STEPS`); a volume
+  needs the block-storage scopes beside them, and a token already made lacks
+  them. Hetzner's tokens are read and write for a project and need nothing.
+- **Destroy.** A volume outlives its machine and is billed unattached, so
+  destroying a machine must say what becomes of its volume.
+- **A move.** `node-send` and `node-receive` copy the state and the blocks to
+  another machine, and would go on working unchanged.
+
+**Open when it is taken up**, each his: the size, and whether the operator
+chooses it; and whether destroying a machine deletes the volume or keeps it.
