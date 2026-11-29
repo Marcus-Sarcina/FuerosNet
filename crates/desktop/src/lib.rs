@@ -61,7 +61,7 @@ pub mod threads;
 pub mod window;
 
 use rhtn_launch::Transport;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// What the page can ask the shell to do.  A closed set, because the page
 /// is this crate's own and a message that is not one of these is a
@@ -459,13 +459,6 @@ pub fn node_address(typed: &str) -> Result<String, String> {
     }
 }
 
-/// Where a provider's token is kept: one file a provider, under the
-/// directory [`directory`] names, and the same shape the command line
-/// reads with `--credential-file`.
-pub fn credential_file(dir: &Path, provider: &str) -> PathBuf {
-    dir.join(format!("{}.token", provider.to_ascii_lowercase()))
-}
-
 /// **Where this client keeps what it is given**: the directory named on
 /// the command line, else `$XDG_CONFIG_HOME/rhtn`, else `~/.config/rhtn`.
 /// Nothing is written until an operator pastes something.
@@ -482,61 +475,53 @@ pub fn directory(named: Option<&str>) -> Result<PathBuf, String> {
     Ok(PathBuf::from(home).join(".config/rhtn"))
 }
 
-/// **Try a token at its provider, and keep it only if it answers.**
+/// **Try a token at its provider**, before it is kept.
 ///
 /// The one read-only call every adapter has is the regions, so that is
 /// the try: a token that cannot list them cannot launch either, and the
 /// operator hears the provider's own words now rather than at the launch.
-/// What is kept is kept readable by its owner alone — a provider's token
-/// is a key, and `keys mint` writes an identity the same way.
-pub fn verify_and_keep(
-    t: &dyn Transport,
-    dir: &Path,
-    provider: &str,
-    token: &str,
-) -> Result<String, String> {
+pub fn verify(t: &dyn Transport, provider: &str, token: &str) -> Result<String, String> {
     let p = rhtn_launch::provider(provider)
         .ok_or_else(|| format!("{provider} is not a provider this build drives"))?;
     let regions = p.regions(t, token)?;
     let sizes = p.sizes(t, token)?;
-    let at = credential_file(dir, provider);
-    if let Some(d) = at.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
-    }
-    write_private(&at, token)?;
     Ok(format!(
-        "the token answers at {}: {} regions and {} sizes offered. Kept in {} — the launch reads \
-         it from there, and `rhtn node launch --credential-file {}` does too.",
+        "the token answers at {}: {} regions and {} sizes offered.",
         p.name(),
         regions.len(),
-        sizes.len(),
-        at.display(),
-        at.display()
+        sizes.len()
     ))
 }
 
-/// Write a token readable by its owner alone.
-fn write_private(at: &Path, text: &str) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::io::Write as _;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(at)
-            .map_err(|e| format!("{}: {e}", at.display()))?;
-        f.write_all(text.as_bytes())
-            .map_err(|e| format!("{}: {e}", at.display()))?;
-        std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("{}: {e}", at.display()))
-    }
-    #[cfg(not(unix))]
-    {
-        std::fs::write(at, text).map_err(|e| format!("{}: {e}", at.display()))
-    }
+/// **The provider credentials with `provider`'s token set**, as the kernel
+/// keeps them [author, 2026-11-28] (`light-client-requirements.md` §§2,
+/// 10): identity state, sealed with the rest of it under the key the
+/// keyring holds, and carried in the backup. No file is written.
+///
+/// One JSON document, providers by name in lower case, which is the shape
+/// the phone writes: an identity restored on either reads what the other
+/// kept. Whatever else `held` carries is kept; where it does not read, the
+/// document starts again.
+#[must_use]
+pub fn credentials_with(held: Option<&[u8]>, provider: &str, token: &str) -> Vec<u8> {
+    let mut all = held
+        .and_then(|b| serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(b).ok())
+        .unwrap_or_default();
+    all.insert(
+        provider.to_ascii_lowercase(),
+        serde_json::Value::String(token.to_string()),
+    );
+    serde_json::Value::Object(all).to_string().into_bytes()
+}
+
+/// The token `held` carries for `provider`.
+#[must_use]
+pub fn credential_of(held: Option<&[u8]>, provider: &str) -> Option<String> {
+    serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(held?)
+        .ok()?
+        .get(&provider.to_ascii_lowercase())?
+        .as_str()
+        .map(str::to_string)
 }
 
 /// The console a provider's steps start at.
@@ -915,23 +900,16 @@ mod tests {
         }
     }
 
+    // functional: OPS-020
     #[test]
-    fn a_token_that_answers_is_kept_owner_only_and_one_that_does_not_is_not_kept() {
-        let dir = std::env::temp_dir().join(format!("rhtn-desktop-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-
+    fn a_token_is_tried_before_it_is_kept_and_kept_as_the_kernels_document() {
         let refusing = scripted(vec![(
             401,
             r#"{"error":{"code":"unauthorized","message":"the token you have provided is invalid"}}"#,
         )]);
-        let e = verify_and_keep(&refusing, &dir, "hetzner", "nope").unwrap_err();
         assert_eq!(
-            e,
+            verify(&refusing, "hetzner", "nope").unwrap_err(),
             "Hetzner answered 401: the token you have provided is invalid"
-        );
-        assert!(
-            !credential_file(&dir, "hetzner").exists(),
-            "a token that does not answer is not kept"
         );
 
         let answering = scripted(vec![
@@ -944,17 +922,41 @@ mod tests {
                 r#"{"server_types":[{"name":"cx22","cores":2,"memory":4.0,"architecture":"x86","prices":[{"location":"fsn1","price_monthly":{"net":"4.59"}}],"locations":[{"name":"fsn1","available":true}]}]}"#,
             ),
         ]);
-        let said = verify_and_keep(&answering, &dir, "hetzner", "good-token").unwrap();
+        let said = verify(&answering, "hetzner", "good-token").unwrap();
         assert!(said.contains("1 regions and 1 sizes"), "{said}");
-        let at = credential_file(&dir, "hetzner");
-        assert_eq!(std::fs::read_to_string(&at).unwrap(), "good-token");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&at).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600, "a provider's token is a key");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            !said.contains("credential-file") && !said.contains(".token"),
+            "no file is written, so none is named: {said}"
+        );
+
+        // **the document the kernel keeps**: the phone's shape, one
+        // provider set and another's kept
+        let first = credentials_with(None, "Hetzner", "good-token");
+        assert_eq!(first, br#"{"hetzner":"good-token"}"#);
+        let phone = br#"{"digitalocean":"dop_v1_abc"}"#;
+        let both = credentials_with(Some(phone), "hetzner", "good-token");
+        assert_eq!(
+            credential_of(Some(&both), "digitalocean").as_deref(),
+            Some("dop_v1_abc"),
+            "what the phone kept is still there"
+        );
+        assert_eq!(
+            credential_of(Some(&both), "HETZNER").as_deref(),
+            Some("good-token")
+        );
+        // a token replaced, and one never held
+        let again = credentials_with(Some(&both), "hetzner", "newer");
+        assert_eq!(
+            credential_of(Some(&again), "hetzner").as_deref(),
+            Some("newer")
+        );
+        assert_eq!(credential_of(Some(&again), "aws"), None);
+        assert_eq!(credential_of(None, "hetzner"), None);
+        // a document that does not read starts again rather than failing
+        assert_eq!(
+            credentials_with(Some(b"not json"), "hetzner", "t"),
+            br#"{"hetzner":"t"}"#
+        );
     }
 
     #[test]

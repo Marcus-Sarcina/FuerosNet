@@ -27,7 +27,8 @@ use rhtn_desktop::screens::{
 };
 use rhtn_desktop::threads::{Delivery, Record, Sealer, Threads};
 use rhtn_desktop::{
-    Act, Change, act, code, directory, frame, operate, pairing, phrase, said, verify_and_keep,
+    Act, Change, act, code, credentials_with, directory, frame, operate, pairing, phrase, said,
+    verify,
 };
 use rhtn_ffi::client::{PageShape, Participant, ResourceAnswer, UtilityOutcome};
 use rhtn_ffi::net::Event as Kernel;
@@ -299,7 +300,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut operators: Vec<OperatorWindow> = Vec::new();
     let worker = event_loop.create_proxy();
     let root = dir.clone();
-    let tokens = Arc::new(dir);
 
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -796,10 +796,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     // **off the drawing thread**: a TLS round trip to a
                     // provider is seconds, and the window must stay alive
                     // while it happens
-                    let (back, dir) = (worker.clone(), tokens.clone());
+                    //
+                    // **kept by the kernel, as the phone keeps it**
+                    // [author, 2026-11-28]: identity state, sealed under
+                    // the key the keyring holds and carried in the
+                    // backup, and in no file
+                    let Some(ident) = up.focused() else {
+                        let _ = ours.evaluate_script(&said(
+                            false,
+                            "This desktop holds no identity yet to keep a token under: pair it \
+                             with your phone, or restore from your phrase, and paste it again.",
+                        ));
+                        return;
+                    };
+                    let back = worker.clone();
                     std::thread::spawn(move || {
                         let out = TlsTransport::new()
-                            .and_then(|t| verify_and_keep(&t, &dir, &provider, &token));
+                            .and_then(|t| verify(&t, &provider, &token))
+                            .and_then(|line| {
+                                let doc = credentials_with(
+                                    ident.p.provider_credentials().as_deref(),
+                                    &provider,
+                                    &token,
+                                );
+                                ident
+                                    .p
+                                    .hold_provider_credentials(doc)
+                                    .map_err(|e| e.to_string())?;
+                                Ok(format!(
+                                    "{line} It is kept sealed with this identity, and its backup \
+                                     carries it."
+                                ))
+                            });
                         let _ = back.send_event(match out {
                             Ok(line) => Said::ToPage(true, line),
                             Err(why) => Said::ToPage(false, why),

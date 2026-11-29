@@ -28,7 +28,7 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev
 and then:
 
 ```sh
-cargo run -p rhtn-desktop --features gui            # tokens under $XDG_CONFIG_HOME/rhtn
+cargo run -p rhtn-desktop --features gui            # state under $XDG_CONFIG_HOME/rhtn
 cargo run -p rhtn-desktop --features gui -- /a/dir  # or where you say
 ```
 
@@ -78,9 +78,10 @@ whose digest the script pins.
 - **A pasted token is tried once before it is kept** — the regions call
   every adapter has — so a bad token is refused in the provider's own
   words now rather than at the launch.
-- **What is kept is kept owner-only**, one file per provider under the
-  directory named on the command line, in the shape
-  `rhtn node launch --credential-file` reads.
+- **What is kept is kept by the kernel**, as the phone keeps it: with
+  the identity in focus, sealed under the key the keyring holds, and
+  carried in its backup. No file is written, so `rhtn node launch
+  --credential-file` reads a file its operator makes and names.
 - **No credential of this project's is involved.** Nothing is registered
   with any provider on the project's behalf (an authorisation flow was
   built and withdrawn on 2026-10-25: a secret shipped in a client is
