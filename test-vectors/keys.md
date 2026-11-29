@@ -1,6 +1,6 @@
 # Test identities
 
-Generated against `wire-format.md` `3d817794df5257ad…`, `network-design.md` `0d308d65d26d69bd…` and `light-client-requirements.md` `b29784e2d374a12d…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `3d817794df5257ad…`, `network-design.md` `62a146c0ac6ed1bf…` and `light-client-requirements.md` `b29784e2d374a12d…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** Derivation rules and
 status are in [README.md](README.md); regenerate with `tools/generate.py`.

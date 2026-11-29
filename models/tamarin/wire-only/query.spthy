@@ -200,6 +200,15 @@ lemma an_answer_names_the_query_it_answers:
      ==> Ex Sx Qx pc profile tplv.
            qid = h(<'query', Sx, Qx, pc, profile, tplv, V>)"
 
+// NOT PREVENTED, and the reachability is the finding: a verifier answers
+// a query its named querier never carried.  Field 2 names a querier and
+// nothing in the bytes proves the sender is it; §5.6 puts that on what
+// attributed the message, which is outside this theory by construction.
+lemma a_querier_the_bytes_do_not_authenticate_can_ask:
+  exists-trace
+  "Ex V qid S Q #i. Answered(V, qid, S, Q) @ #i
+                  & not (Ex #j. Sent(Q, V, qid) @ #j)"
+
 // NOT PREVENTED, and the reachability is the finding: the same query
 // arrives twice at its own verifier and is answered twice.  The refusal is
 // the verifier's own answered-set (design §7.4.1), local state no third

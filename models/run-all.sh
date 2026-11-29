@@ -323,6 +323,11 @@ MUTATIONS=(
   # adversary's choosing, and the recipient attributes to the sender a
   # message the sender did not seal in those ciphertexts.
   'wire-only/seal-tag|an_attributed_message_was_sealed_by_its_sender_to_this_recipient|tag    = h(<'"'"'tag'"'"', tk, ctR, ctN, fields>)|tag    = h(<'"'"'tag'"'"', tk, fields>)'
+  # wire-only/recovery, last so that the mutants before it keep their
+  # numbers -- drop the comparison of the former patron with the
+  # node being moved (wire-format.md 4.1): a statement the node signed for
+  # itself is then accepted as a former patron's.
+  'wire-only/recovery|a_node_does_not_vouch_for_its_own_move|Distinct(khOldT, adoptNode)  |Distinct($Old, $New)         '
 )
 
 echo "=== 3c. Theory mutations: each must FALSIFY ==="

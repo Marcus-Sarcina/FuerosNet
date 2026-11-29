@@ -392,7 +392,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-13-wire-only-seal-a_message_is_read_only_with_both_halves_lost.spthy
 
-  processing time: 51.81s
+  processing time: 52.03s
   
   a_half_the_node_opens_was_made_by_a_sender_or_known (all-traces): analysis incomplete (1 steps)
   a_sealed_message_is_opened (exists-trace): analysis incomplete (1 steps)

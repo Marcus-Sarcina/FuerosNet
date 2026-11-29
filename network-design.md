@@ -6700,6 +6700,11 @@ what cannot be checked is a stranger's, and a stranger is not answered.
   node's retention, not the provider's**: a snapshot below the guest holds
   ciphertext and the node's half together, and with the identity reads what it
   caught, the same boundary §14.1.6 states.
+- **The signing key alone is enough for what is sealed afterwards** [author,
+  2026-11-29]. Whoever holds it publishes an encryption key of their own under
+  it (§14.2.3) and opens the session the node hands its half over, so they read
+  a message sealed from then on with neither the encryption key nor the node's
+  key taken; the rotation below is what ends it.
 - **Rotation of the identity still cuts the thief off.** A node logged by someone
   holding a stolen identity keeps handing over its halves, but after the
   identity rotates (§9.0) senders seal to the new key and the old one opens

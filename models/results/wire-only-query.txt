@@ -217,6 +217,34 @@ guarded formula characterizing all counter-examples:
 simplify
 by contradiction /* from formulas */
 
+lemma a_querier_the_bytes_do_not_authenticate_can_ask:
+  exists-trace
+  "∃ V qid S Q #i.
+    (Answered( V, qid, S, Q ) @ #i) ∧ (¬(∃ #j. Sent( Q, V, qid ) @ #j))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ V qid S Q #i.
+  (Answered( V, qid, S, Q ) @ #i) ∧ ∀ #j. (Sent( Q, V, qid ) @ #j) ⇒ ⊥"
+*/
+simplify
+solve( !Pk( S, pk(x) ) ▶₁ #i )
+  case Register_Identity
+  solve( !Ltk( $V, ~skV ) ▶₂ #i )
+    case Register_Identity
+    solve( !KU( sign(h(<'query', $X, Q, pc, profile, tplv, $V>), ~sk)
+           ) @ #vk.15 )
+      case Subject_Consents
+      solve( !KU( ~pc ) @ #vk.9 )
+        case Subject_Consents
+        solve( !KU( ~profile ) @ #vk.12 )
+          case Subject_Consents
+          SOLVED // trace found
+        qed
+      qed
+    qed
+  qed
+qed
+
 lemma a_query_can_be_replayed_to_its_own_verifier:
   exists-trace
   "∃ V qid S Q #i #j.
@@ -278,11 +306,12 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/query.spthy
 
-  processing time: 2.34s
+  processing time: 2.21s
   
   a_query_is_answered (exists-trace): verified (7 steps)
   an_answer_had_the_subjects_consent_for_this_verifier (all-traces): verified (8 steps)
   an_answer_names_the_query_it_answers (all-traces): verified (2 steps)
+  a_querier_the_bytes_do_not_authenticate_can_ask (exists-trace): verified (7 steps)
   a_query_can_be_replayed_to_its_own_verifier (exists-trace): verified (11 steps)
 
 ==============================================================================

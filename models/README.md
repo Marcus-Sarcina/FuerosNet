@@ -16,7 +16,7 @@ verification result comes from the tool." Re-run everything with
 
 Current status: 3 Python assertion families, 5 TLA+ models (invariants +
 temporal properties), and **12 Tamarin theories in three trees** —
-`wire-only/` (50 lemmas), `compliant/` (33) and `local/` (7). Counted from
+`wire-only/` (52 lemmas), `compliant/` (33) and `local/` (7). Counted from
 what the tool reported in `results/`, not from the source: the
 `compliant/` figure had stood at 29 since before `attach.spthy` and
 `recovery.spthy` grew, and is corrected here [2026-09-29]; `local/` had
@@ -325,7 +325,7 @@ the honest protocol and so proves every security lemma vacuously.
   queued messages"*. The authenticated identity and the claimed identity are
   separate terms in the model, which is what lets the attack be expressed at
   all; delete the equality check and that lemma falsifies while
-  `client_authentication` stays verified. Seven lemmas.
+  `client_authentication` stays verified. Eleven lemmas.
 
   `client_commit_is_injective` is named that rather than `no_replay`, because
   it follows from linear-fact consumption rather than from the signature —
@@ -390,7 +390,7 @@ the honest protocol and so proves every security lemma vacuously.
   relying party's own records authorise** for that subject in that role.
   `!Authorised` is indexed by the relying party, because trust is per-observer
   (§16.1) and no topology is shared — a party outside the horizon holds no
-  such record and accepts nothing on this ground. Six lemmas; both new ones
+  such record and accepts nothing on this ground. Seven lemmas; both new ones
   mutation-tested.
 
   **Known limitation, stated in the file:** there is no notion of a *current*
@@ -410,14 +410,21 @@ the honest protocol and so proves every security lemma vacuously.
   (`recognition_binds_the_successor`) — without which "one observed proof
   would authorise an unlimited number of competing successors". A recognition
   with no key authorisation never recovers
-  (`recognition_alone_insufficient`). Six lemmas.
+  (`recognition_alone_insufficient`). Fifteen lemmas.
 
   It also models the **other** evidence route an adoption may carry (design
   §6.1.1): a former patron's countersignature, with
   `transfer_statement_binds_the_destination` checking that the signed
   `TransferStatement` names *this* destination. Drop the destination and only
   that lemma falsifies — the same replay primitive the successor statement
-  closes, one field over.
+  closes, one field over. **A node does not vouch for its own move**
+  (`a_node_does_not_vouch_for_its_own_move`, added 2026-11-29): the former
+  patron's key differs from the adoption's field 1 as well as from its field
+  2 (`wire-format.md` §4.1), a comparison the theory had lacked since it was
+  written, and dropping it falsifies the lemma. **What this covers of a
+  transfer is the former patron's statement and no more**: the new patron's
+  and the node's own signatures on the adoption, and the three people's
+  agreement that brings it about (`wire-format.md` §7.10.4), are outside it.
 
   **What it deliberately does not claim** is that a recovery happened at a
   meeting. `wire-format.md` §4.1 says a verifier *"can be mistaken or lying

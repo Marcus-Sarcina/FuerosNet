@@ -196,6 +196,17 @@ guarded formula characterizing all counter-examples:
 */
 by sorry
 
+lemma a_querier_the_bytes_do_not_authenticate_can_ask:
+  exists-trace
+  "∃ V qid S Q #i.
+    (Answered( V, qid, S, Q ) @ #i) ∧ (¬(∃ #j. Sent( Q, V, qid ) @ #j))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ V qid S Q #i.
+  (Answered( V, qid, S, Q ) @ #i) ∧ ∀ #j. (Sent( Q, V, qid ) @ #j) ⇒ ⊥"
+*/
+by sorry
+
 lemma a_query_can_be_replayed_to_its_own_verifier:
   exists-trace
   "∃ V qid S Q #i #j.
@@ -227,11 +238,12 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-12-wire-only-query-an_answer_had_the_subjects_consent_for_this_verifier.spthy
 
-  processing time: 2.37s
+  processing time: 2.22s
   
   a_query_is_answered (exists-trace): analysis incomplete (1 steps)
   an_answer_had_the_subjects_consent_for_this_verifier (all-traces): falsified - found trace (7 steps)
   an_answer_names_the_query_it_answers (all-traces): analysis incomplete (1 steps)
+  a_querier_the_bytes_do_not_authenticate_can_ask (exists-trace): analysis incomplete (1 steps)
   a_query_can_be_replayed_to_its_own_verifier (exists-trace): analysis incomplete (1 steps)
 
 ==============================================================================

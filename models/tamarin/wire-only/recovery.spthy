@@ -496,6 +496,11 @@ rule Patron_Accept_Transfer:
       // transfer evidence gate after CLASSICAL-ONLY compromise of the former
       // patron -- weaker than the durable evidence it represents.
     , Distinct($Old, $New)                      // identical keys = no transfer
+    , Distinct(khOldT, adoptNode)               // `wire-format.md` 4.1: "and
+                                                //   MUST differ from field 1,
+                                                //   since a node does not
+                                                //   vouch for its own move"
+    , TransferVouchedBy(khOldT, adoptNode)
     , PatronAcceptedTransferEvidence($New, $Old, adoptNode) ]->
     [ Out(sign(<'adopted', adoptNode, $New>, ~nsk)) ]
 
@@ -996,5 +1001,13 @@ lemma transfer_statement_binds_the_destination:
      ==> ( (Ex #a. CountersignedFor(Old, nodekey, New) @ #a & #a < #i)
          | ( (Ex #x. CompromisedClassical(Old) @ #x & #x < #i)
              & (Ex #y. CompromisedPQ(Old) @ #y & #y < #i) ) )"
+
+// A NODE DOES NOT VOUCH FOR ITS OWN MOVE.  `wire-format.md` 4.1 has the
+// former patron's key differ from the adoption's field 1 as well as from
+// its field 2: a statement signed by the moving node itself is a node
+// vouching for itself, and no patron accepts one.  Drop the comparison and
+// this falsifies, the adversary naming the former patron as the node.
+lemma a_node_does_not_vouch_for_its_own_move:
+  "not (Ex k #i. TransferVouchedBy(k, k) @ #i)"
 
 end
