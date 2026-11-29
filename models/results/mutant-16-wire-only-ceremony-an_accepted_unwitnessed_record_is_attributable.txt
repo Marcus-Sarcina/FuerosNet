@@ -4666,7 +4666,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-16-wire-only-ceremony-an_accepted_unwitnessed_record_is_attributable.spthy
 
-  processing time: 15.85s
+  processing time: 15.83s
   
   ceremony_is_executable (exists-trace): analysis incomplete (1 steps)
   honest_ceremony_completes (exists-trace): analysis incomplete (1 steps)

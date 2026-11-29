@@ -627,7 +627,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/local/device-session.spthy
 
-  processing time: 3.63s
+  processing time: 3.80s
   
   a_device_is_paired (exists-trace): verified (10 steps)
   a_further_identity_is_paired (exists-trace): verified (15 steps)

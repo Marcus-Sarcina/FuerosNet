@@ -85,7 +85,11 @@ done
 # instance is too small to exercise.
 #   CycleDetection_FourNodes -- a cycle node with a child NOT on the cycle,
 #                               so which subordinate repair cuts is a choice.
-for pair in "CycleDetection:CycleDetection_FourNodes"; do
+#   PartitionMerge_FourEvents -- a member adopted, departed, adopted again
+#                               under the same patron and departed again,
+#                               which three events cannot hold.
+for pair in "CycleDetection:CycleDetection_FourNodes" \
+            "PartitionMerge:PartitionMerge_FourEvents"; do
   m="${pair%%:*}"; cfg="${pair##*:}"
   out="$RESULTS/$cfg.txt"
   stamp "$out" "$HERE/tla/$m.tla" "$HERE/tla/$cfg.cfg"
@@ -137,13 +141,18 @@ echo "=== 2b. Mutations: each must FAIL ==="
 #   CycleDetection_Mutation              -- lets repair cut any direct
 #                                           subordinate rather than the one
 #                                           that handed the memo over.
+#   PartitionMerge_Mutation              -- drops wire 4.2's "the series
+#                                           names which binding ends", so a
+#                                           departure ends a re-adoption
+#                                           made after it.
 # Each entry is module:configuration:what TLC must report -- an invariant
 # name, an action property name, or "Temporal" for a temporal property.
 for mut in "SupersessionDiscipline:SupersessionDiscipline_Mutation:NeverIssuedForASupersededKey" \
            "SupersessionDiscipline:SupersessionDiscipline_OrderMutation:NeverIssuedForASupersededKey" \
            "IssuerAuthorisation:IssuerAuthorisation_Mutation:NeverAcceptedOnALapsedAuthorisation" \
            "CurrencyEscalation:CurrencyEscalation_Mutation:FreshOnly" \
-           "CycleDetection:CycleDetection_Mutation:Temporal"; do
+           "CycleDetection:CycleDetection_Mutation:Temporal" \
+           "PartitionMerge:PartitionMerge_Mutation:SelfTruth"; do
   IFS=: read -r mm cfg inv <<< "$mut"
   mout="$RESULTS/$cfg.txt"
   stamp "$mout" "$HERE/tla/$mm.tla" "$HERE/tla/$cfg.cfg"

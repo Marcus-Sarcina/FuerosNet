@@ -61,6 +61,31 @@ THE DELEGATED BIND (added 2026-09-22)
   and strengthens the all-traces lemmas.  One transport key per run, and the
   run itself, are not represented.
 
+WHAT SECTION 9.1 HAS SINCE ADDED, AND HOW MUCH OF IT IS HERE
+  A fourth bind [author, 2026-10-30]: "on the direct path, the peer presents
+  its introduction (§2.3) first on the connection and the recipient's policy
+  admits a cold call".  The recipient there holds no pin beforehand; it takes
+  the material from the connection, and the key the handshake proved is that
+  material's classical member.  That is the check `Server_Bind` already
+  makes -- the peer's KeyMaterial arrives with the attach and is compared
+  with the keyhash it claims -- so `client_authentication` is the claim for
+  it.  Whether a cold call is admitted is the recipient's own policy and is
+  not modelled.
+
+  An exception [author, 2026-11-19]: "a connection to a node under a
+  transport key minted for it, which binds to no keyhash, carries a node-key
+  fetch or a relay submission and nothing else".  No identity is claimed on
+  it, so there is nothing for an authentication lemma to say, and it is not
+  here.
+
+  NOT CARRIED.  `AttachAck` field 7, the adoption that placed the identity,
+  which the device checks from its own bytes (both signatures): nothing in
+  the session's authentication rests on it.  `Reopen` (control frame 8,
+  wire Section 8.2), by which an operator's client gives its node a sealed
+  package's key "On this session and nowhere else": a secret that rides on
+  the delegated bind and on the transport's confidentiality, and this
+  theory, having no channel, states no secrecy lemma of anything.
+
 HOW TO READ A TAMARIN THEORY (for a first-time reader)
   Tamarin proves properties of protocols in the SYMBOLIC (Dolev-Yao) model:
   cryptography is perfect (the only way to produce a signature is to hold

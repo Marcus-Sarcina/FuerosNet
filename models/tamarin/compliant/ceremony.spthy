@@ -234,8 +234,8 @@ lemma misattribution_is_possible_without_the_check:
   live in `wire-only/ceremony.spthy`, and a review was right that they did not
   belong: they hold only of participants who follow the signing discipline,
   and the wire cannot check that anyone did.  design 7 is explicit --
-  "bilateral collusion is unpreventable" -- and design 15.4 that presence "is
-  not an unforgeable primitive, and bilateral collusion defeats it
+  "Bilateral collusion is unpreventable" -- and design 7.6.3 that presence is
+  "a cost, not an unforgeable primitive, and bilateral collusion defeats it
   regardless".
 
   The tell was that the old model let a `CoPresent` token gate the USE OF A

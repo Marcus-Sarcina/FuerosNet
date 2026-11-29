@@ -23,8 +23,12 @@ begin
       verified superseded ... Fail-open is for staleness you cannot resolve,
       never for knowledge you hold."
 
-    `light-client-requirements.md` -- "On a sibling, trust-bearing operations
-      are unavailable."
+    `light-client-requirements.md` -- "On a sibling or the node above, the
+      subnet-scoped transactions the patron countersigns wait for the
+      patron."  The role 'sibling' below is that of ANY degraded session:
+      design 14.1.2 has "Siblings first, then the node above" [author,
+      2026-11-17], and neither countersigns.  The name is kept from when a
+      sibling was the only failover target.
 
   THE ONE SENTENCE THAT SHAPES THE MODEL.  design 12.6.5 says the rule
   "bites on SESSIONS AND QUEUES ALREADY RUNNING rather than on future
@@ -80,9 +84,9 @@ rule Client_Credential:
     fact per binding and added a restriction that a binding is OPENED once in
     the trace's whole history -- which did end every session at once, and
     also forbade the ordinary lifecycle outright.  design 14.1.2 has a client
-    stay "on the sibling until that session ends, and the next fresh attach
-    tries its actual" patron: reconnection is normal, and that model could
-    not write it down.  Worse, it made the property under test true by fiat:
+    stay "where it landed until that session ends, and the next fresh attach
+    tries its actual serving node first": reconnection is normal, and that
+    model could not write it down.  Worse, it made the property under test true by fiat:
     a node that terminated every session and then FORGOT the credential was
     superseded would serve a reconnect, and no trace could show it because
     no reconnect was allowed.  A cross-family review found it.  Now the
@@ -169,9 +173,10 @@ rule Deliver:
     [ Session($N, $C, k, role, s), Binding($N, $C, k) ]
 
 /*  A TRUST-BEARING operation -- a patron countersignature, the thing a
-    sibling cannot do.  The guard is the serving state's own role, which is
-    what `light-client-requirements.md` describes from the other end: "on a
-    sibling, trust-bearing operations are unavailable".                     */
+    sibling cannot do, nor the node above.  The guard is the serving state's
+    own role, which is what `light-client-requirements.md` describes from
+    the other end: "On a sibling or the node above, the subnet-scoped
+    transactions the patron countersigns wait for the patron".              */
 rule Trust_Bearing_Operation:
     [ Session($N, $C, k, 'primary', s), Binding($N, $C, k) ]
   --[ TrustBearing($N, $C, k, s), ServedUnder($N, $C, k), ServedAs($N, $C, k, 'primary', s) ]->

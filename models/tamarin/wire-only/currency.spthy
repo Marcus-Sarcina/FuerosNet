@@ -174,8 +174,9 @@ rule Expire_Epoch:
   WHO MAY ISSUE -- `wire-format.md`'s CurrencyAttestation fields 5 and 6
 --------------------------------------------------------------------------------
   The attestation names its ISSUER (field 6) and the ROLE that issuer claims
-  (field 5: 0 patron, 1 sibling/secondhand, 2 grandpatron, 3 down-line
-  threshold).  Both sit inside the signature.
+  (field 5: 0 patron, 1 sibling/secondhand, 2 grandpatron, 3 a down-line
+  member attesting its own root's key, with no threshold carried).  Both sit
+  inside the signature.
 
   NOTHING STOPS A KEYHOLDER ISSUING.  The rule below takes the role from the
   network, because field 5 is a CLAIM: any party holding a key can sign an

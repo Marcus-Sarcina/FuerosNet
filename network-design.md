@@ -2980,7 +2980,9 @@ PresenceRecord {
   # --- witnesses ---
   witnesses[] {
     identity        : keyhash
-    nominated_by    : keyhash          # MUST be the counterparty, §7.1
+    nominated_by    : keyhash          # one of the two participants: the
+                                       #   side whose own contacts the
+                                       #   witness came from, §7.1.1
     attests         : { protocol_ran, both_responsive, latency_bound }
     signature       : COSE_Sign1
   }
@@ -5273,8 +5275,9 @@ CurrencyAttestation {
   current_key: keyhash        # which key is live
   issued_at  : timestamp
   expires_at : timestamp      # ~10 h default (§21); hours, not days
-  issuer_role: uint           # patron, sibling (secondhand), grandpatron,
-                              #   down-line — the ladder of §12.6.5.1
+  issuer_role: uint           # patron, sibling (secondhand), grandpatron:
+                              #   the ladder of §12.6.5.1; or a down-line
+                              #   member attesting its root's key (§12.7.2)
   issuer     : keyhash        # the party whose signature follows
   signature  : COSE_Sign1     # BY THE ISSUER (`wire-format.md` §7.1)
 }

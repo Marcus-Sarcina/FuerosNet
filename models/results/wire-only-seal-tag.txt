@@ -326,7 +326,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/seal-tag.spthy
 
-  processing time: 5.12s
+  processing time: 5.03s
   
   a_sealed_message_is_attributed (exists-trace): verified (10 steps)
   an_attributed_message_was_sealed_by_its_sender_to_this_recipient (all-traces): verified (17 steps)

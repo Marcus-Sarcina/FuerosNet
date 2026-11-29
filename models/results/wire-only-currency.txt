@@ -7,9 +7,6 @@ maude tool: 'maude'
 [Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
 [Theory RHTNCurrency] Derivation checks ended
 [Theory RHTNCurrency] Theory closed
-[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
-[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
-[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
 [Saturating Sources] Step 1 (Max 5)
 [Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
 [Saturating Sources] Step 2 (Max 5)
@@ -1927,7 +1924,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/currency.spthy
 
-  processing time: 84.66s
+  processing time: 87.81s
   
   currency_is_usable (exists-trace): verified (14 steps)
   currency_is_usable_honestly (exists-trace): verified (19 steps)

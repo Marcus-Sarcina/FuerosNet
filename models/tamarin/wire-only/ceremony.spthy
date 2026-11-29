@@ -14,9 +14,9 @@ WHAT THIS FILE IS
   stolen.
 
   WHAT IT DOES NOT PROVE, AND WHY NOT.  Not that anybody met.  design Section
-  7 says "bilateral collusion is unpreventable" and Section 15.4 that proof of
-  presence "is not an unforgeable primitive, and bilateral collusion defeats
-  it regardless".  Two people with their own uncompromised keys can sign a
+  7 says "Bilateral collusion is unpreventable" and Section 7.6.3 that proof
+  of presence is "a cost, not an unforgeable primitive, and bilateral
+  collusion defeats it regardless".  Two people with their own uncompromised keys can sign a
   record for a meeting that never happened, and no validator can tell.  So
   this theory carries `Participant_Sign_Without_Meeting`, and any property
   resting on client conformity falsifies here by construction.
@@ -95,8 +95,9 @@ rule Compromise_PostQuantum:
 --------------------------------------------------------------------------------
   THE CO-PRESENCE AXIOM
 --------------------------------------------------------------------------------
-  A ceremony is identified by a fresh ceremony token ~cid (design Section
-  7.4.1's pre-commitment plays this role: a unique per-ceremony value).
+  A ceremony is identified by a fresh ceremony token ~cid (the ceremony
+  pre-commitment of design Section 7.5.2.6 and wire Section 14.3.1 plays
+  this role: a unique per-ceremony value).
   The Meet rule mints CoPresent facts for the two participants and one
   witness, all sharing the same ~cid, and stamps a MeetHappened action
   recording exactly WHO was physically together.
@@ -132,7 +133,7 @@ rule Meet:
 
 /*
   THE WITNESS GETS NO CO-PRESENCE TOKEN, and this is the design's rule, not
-  a simplification.  design Section 7.6: "Witnesses notarise; they do not
+  a simplification.  design Section 7.6.3: "Witnesses notarise; they do not
   verify proximity ... the co-presence evidence that matters is generated
   between the two devices and merely reported to witnesses" -- and that
   section goes on to say "the record format must not imply otherwise".  An
@@ -194,11 +195,11 @@ rule Participant_Sign:
 // A witness signs the ceremony it observed.
 /*
   A WITNESS NOTARISES WHAT IT IS SHOWN, and takes the roster FROM THE NETWORK
-  rather than from a ground-truth fact.  design Section 7.6: "Witnesses
+  rather than from a ground-truth fact.  design Section 7.6.3: "Witnesses
   notarise; they do not verify proximity ... the co-presence evidence that
   matters is generated between the two devices and merely reported to
-  witnesses" -- and design Section 7.6 also says two colluding parties can
-  simulate the whole exchange and NO WITNESS CAN TELL.
+  witnesses" -- and design Section 7 says two parties who both want to fake
+  a meeting "can simulate every step, and no witness can distinguish that".
 
   An earlier version premised this rule on !Ceremony, which only the physical
   Meet rule creates, so an honest witness could sign only a meeting that had
@@ -214,9 +215,9 @@ rule Participant_Sign:
     remotely actually looks like.
 
     THIS RULE IS WHY THE THEORY IS HONEST ABOUT ITS TREE.  design 7 says
-    "bilateral collusion is unpreventable", and design 15.4 that proof of
-    presence "is not an unforgeable primitive, and bilateral collusion
-    defeats it regardless".  A wire theory that forbids a key owner from
+    "Bilateral collusion is unpreventable", and design 7.6.3 that proof of
+    presence is "a cost, not an unforgeable primitive, and bilateral
+    collusion defeats it regardless".  A wire theory that forbids a key owner from
     signing what it likes is assuming CLIENT CONFORMITY, and conformity is
     not something a validator can check.
 

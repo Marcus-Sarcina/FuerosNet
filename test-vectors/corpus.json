@@ -1,8 +1,8 @@
 {
  "format": "rhtn-test-corpus/1",
  "pins": {
-  "wire-format.md": "a61e519ba6c83d764b789eabd586538d7cfd49580e22933f8500391cc47e3bb3",
-  "network-design.md": "62a146c0ac6ed1bf40bdb3658ab3976519124e37cf9601e93cc175a7c2109863",
+  "wire-format.md": "25513602cc8343192e27337babd31933a303188f65e0c4d288232dcae1d50ad5",
+  "network-design.md": "782fb43fdada8704657fd9c1179cae7e176267775eafd079bf712db233f36750",
   "light-client-requirements.md": "b29784e2d374a12dfdd9fcc302282adbc7edb5e9541338ae93492fa11e91d001"
  },
  "classes": {

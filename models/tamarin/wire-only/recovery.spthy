@@ -9,8 +9,8 @@ WHAT THIS FILE IS
   requires BOTH (a) a proof from the predecessor key -- the old identity
   authorising a change to itself -- AND (b) recognition by a prior
   counterparty (a verifier who has met the subject).  Neither alone
-  suffices -- wire Section 4.1 states it: "Key alone is not recovery",
-  because a thief holds the key too, and "presence alone is not recovery".
+  suffices -- wire Section 4.1 states it: "Key alone is not a rotation",
+  because a thief holds the key too, and "presence alone is not a rotation".
 
   The review plan's Stage 1.1 target: "A thief holding the key cannot
   produce a rotation that OUTWEIGHS the legitimate holder's."
@@ -333,10 +333,11 @@ rule Recognise:
 --------------------------------------------------------------------------------
   THE OTHER EVIDENCE ROUTE -- A TRANSFER
 --------------------------------------------------------------------------------
-  design §6.1.1 gives an adoption two ways to carry evidence: a proof of
-  presence between the two parties, or the FORMER PATRON's countersignature.
-  This theory models adoptions that carry embedded evidence, so the second
-  route belongs here beside the first.
+  design §6.1.1 gives an adoption three ways to carry evidence: a proof of
+  presence between the two parties, the FORMER PATRON's countersignature, or
+  a rotation's own.  This theory models adoptions that carry embedded
+  evidence, which the second and third are, so the transfer belongs here
+  beside the rotation.
 
   `wire-format.md` §4.1 binds the countersignature to a TransferStatement of
   [node, former_patron, new_patron], for the reason the SuccessorStatement
@@ -894,7 +895,7 @@ lemma a_recovery_never_installs_the_prior_identity:
     evidence.
 
     THE REQUIREMENT STANDS AND IS ASSUMED HERE.  `wire-format.md` requires the
-    role tag on all thirteen signing contexts and says why: "unproven
+    role tag on all seventeen signing contexts and says why: "unproven
     non-confusability is precisely what domain separation exists to replace."
     That is a refinement obligation this theory OBSERVES -- every signature
     carries its role -- and does not prove.                                */

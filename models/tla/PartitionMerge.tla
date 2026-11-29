@@ -43,9 +43,16 @@ EXTENDS Naturals, FiniteSets
 CONSTANTS
   Nodes,      \* the set of participating nodes, e.g. {"a","b","c","d"}
   None,       \* a sentinel meaning "no patron"; not a member of Nodes
-  MaxEvents   \* bound on topology events, so the state space is finite
+  MaxEvents,  \* bound on topology events, so the state space is finite
+  DepartureNamesSeries
+              \* TRUE is the design: a departure ends the binding whose
+              \* series it names and no other (wire Section 4.2).  FALSE
+              \* is the mutation, a departure that ends whatever the
+              \* member holds under that patron, under which a departure
+              \* heard after a re-adoption ends the re-adoption too.
 
 ASSUME None \notin Nodes
+ASSUME DepartureNamesSeries \in BOOLEAN
 
 (***************************************************************************)
 (* TRANSACTIONS.                                                           *)
@@ -56,22 +63,38 @@ ASSUME None \notin Nodes
 (*          Section 10.1's storage rule ("a node stores a topology-class   *)
 (*          transaction when its subject falls within its h_store")        *)
 (*   pat  : the patron named by the transaction                            *)
-(*   n    : an ordinal, COMPARED ONLY WITHIN ONE RELATIONSHIP.  wire      *)
-(*          Section 2.3: "One series per patron relationship is the        *)
-(*          expected shape -- a node bound under two patrons keeps two",   *)
-(*          and design Section 19.4's P36 makes within-series the only     *)
-(*          comparison and cross-series unrankable.  A single counter is   *)
-(*          therefore admissible as the value: nothing here ever compares  *)
-(*          two ordinals from different relationships.  An earlier version *)
-(*          ordered every transaction about a subject on one scale, which  *)
-(*          ranked records the design says cannot be ranked.               *)
+(*   ser  : THE SERIES OF THE BINDING THE RECORD IS ABOUT.  wire Section   *)
+(*          2.3: "a new adoption establishes its relationship's series",   *)
+(*          and Section 4.2 of a departure: "Nothing ranks a departure by  *)
+(*          its counter [author, 2026-09-15] ... the series names which    *)
+(*          binding ends, so a departure carrying an old series leaves a   *)
+(*          later re-adoption under the same patron untouched".  So an     *)
+(*          adoption mints a series and a departure names the series it    *)
+(*          ends, and NOTHING HERE COMPARES TWO OF THEM: wire Section 2.3, *)
+(*          "two records in different series cannot be ranked".  The value *)
+(*          is the count of events at the adoption, which makes it unique  *)
+(*          and is used for nothing else.                                  *)
+(*                                                                         *)
+(*          Until 2026-11-29 this field was an ordinal and a node's view   *)
+(*          of a relationship was its highest-numbered record.  That       *)
+(*          ranked a departure by its counter, which Section 4.2 forbids,  *)
+(*          and the two rules part at four events: a node holding the      *)
+(*          first adoption of a pair and the departure of the SECOND has,  *)
+(*          by the ordinal, a member who left, and by the series a member  *)
+(*          still bound, since the departure it holds ends a binding it    *)
+(*          has not heard of.                                              *)
 (***************************************************************************)
 
-Tx == [kind : {"adopt","depart"}, subj : Nodes, pat : Nodes, n : 1..MaxEvents]
+Tx == [kind : {"adopt","depart"}, subj : Nodes, pat : Nodes, ser : 1..MaxEvents]
+
+\* A binding c itself acknowledges: the patron, and the series its adoption
+\* established.
+Binding == [pat : Nodes, ser : 1..MaxEvents]
 
 VARIABLES
-  bindings, \* bindings[c] : the SET of patrons c ITSELF currently
-            \* acknowledges.  This is c's own ground truth -- the design
+  bindings, \* bindings[c] : the SET of bindings c ITSELF currently
+            \* acknowledges, each a patron and the series of the adoption
+            \* that made it.  This is c's own ground truth -- the design
             \* has no shared state, and everything any OTHER node believes
             \* about c is derived from transactions in that node's own
             \* store.
@@ -104,21 +127,24 @@ vars == <<bindings, store, events, severed>>
 (* DERIVED NOTIONS.                                                        *)
 (***************************************************************************)
 
-\* The latest transaction u's store holds about ONE RELATIONSHIP (c under
-\* p), if any.  "Latest" = highest ordinal within that relationship, which
-\* is the only comparison the design permits (see Tx above).
-LatestRel(u, c, p) ==
-  LET about == {t \in store[u] : t.subj = c /\ t.pat = p}
-  IN IF about = {} THEN None
-     ELSE CHOOSE t \in about : \A s \in about : s.n <= t.n
+\* The bindings of c under p that u holds an adoption for and no departure
+\* of: an adoption stands until a departure NAMING ITS SERIES is held, and
+\* no record is compared with another (see Tx above).
+Standing(u, c, p) ==
+  {t \in store[u] :
+     /\ t.kind = "adopt" /\ t.subj = c /\ t.pat = p
+     /\ ~ \E d \in store[u] :
+            /\ d.kind = "depart" /\ d.subj = c /\ d.pat = p
+            /\ (DepartureNamesSeries => d.ser = t.ser)}
 
 \* u's VIEW of who c's patrons are: what u would answer if asked, from
-\* u's own store alone -- the relationships whose latest record u holds is
-\* an adoption.  This is the per-observer view the design insists on;
+\* u's own store alone -- the relationships u holds a standing adoption
+\* of.  This is the per-observer view the design insists on;
 \* there is no global topology variable anywhere in this specification.
-ViewPatrons(u, c) ==
-  {p \in Nodes : LET t == LatestRel(u, c, p)
-                 IN t # None /\ t.kind = "adopt"}
+ViewPatrons(u, c) == {p \in Nodes : Standing(u, c, p) # {}}
+
+\* The patrons c itself acknowledges.
+OwnPatrons(c) == {b.pat : b \in bindings[c]}
 
 \* Communication is possible between u and v when their link is not
 \* severed.  In the real system adjacency is the sessions a node holds
@@ -166,19 +192,20 @@ Init ==
 (* adoption transactions for one subject in flight across a partition at   *)
 (* once is exactly the case worth checking here.                           *)
 (*                                                                         *)
-(* Supersession is per relationship: LatestRel picks the highest ordinal   *)
-(* WITHIN one relationship, so a later record about (c under p) supersedes *)
-(* an earlier one about (c under p) in every store that holds both, and no *)
-(* record about (c under q) is ranked against either.                      *)
+(* Nothing is ranked.  An adoption mints a series, and a departure names   *)
+(* the series it ends, so a store that holds both reads that one binding   *)
+(* as ended whichever arrived first, and no record about (c under q), nor  *)
+(* a later adoption of c under p in a series of its own, is touched by it. *)
 (***************************************************************************)
 
 Adopt(c, p) ==
   /\ events < MaxEvents
-  /\ p \notin bindings[c]
+  /\ p \notin OwnPatrons(c)
   /\ c # p
   /\ CanTalk(c, p)
-  /\ LET t == [kind |-> "adopt", subj |-> c, pat |-> p, n |-> events + 1]
-     IN /\ bindings' = [bindings EXCEPT ![c] = @ \cup {p}]
+  /\ LET t == [kind |-> "adopt", subj |-> c, pat |-> p, ser |-> events + 1]
+     IN /\ bindings' = [bindings EXCEPT
+                         ![c] = @ \cup {[pat |-> p, ser |-> events + 1]}]
         /\ store'  = [store  EXCEPT ![c] = @ \cup {t},
                                     ![p] = @ \cup {t}]
         /\ events' = events + 1
@@ -199,12 +226,13 @@ Adopt(c, p) ==
 
 Depart(c, p) ==
   /\ events < MaxEvents
-  /\ p \in bindings[c]
-  /\ LET t == [kind |-> "depart", subj |-> c, pat |-> p, n |-> events + 1]
-     IN /\ bindings' = [bindings EXCEPT ![c] = @ \ {p}]
-        /\ store'  = [store EXCEPT ![c] = @ \cup {t}]
-        /\ events' = events + 1
-        /\ UNCHANGED severed
+  /\ \E b \in bindings[c] :
+       /\ b.pat = p
+       /\ LET t == [kind |-> "depart", subj |-> c, pat |-> p, ser |-> b.ser]
+          IN /\ bindings' = [bindings EXCEPT ![c] = @ \ {b}]
+             /\ store'  = [store EXCEPT ![c] = @ \cup {t}]
+  /\ events' = events + 1
+  /\ UNCHANGED severed
 
 (***************************************************************************)
 (* ACTION: Gossip(u, v).  One transaction crosses one live link.  This is  *)
@@ -277,7 +305,7 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 \* Type correctness -- the everything-is-what-it-claims invariant that
 \* catches modelling typos before they masquerade as protocol results.
 TypeOK ==
-  /\ bindings \in [Nodes -> SUBSET Nodes]
+  /\ bindings \in [Nodes -> SUBSET Binding]
   /\ store \in [Nodes -> SUBSET Tx]
   /\ events \in 0..MaxEvents
   /\ severed \subseteq {{u,v} : u \in Nodes, v \in Nodes}
@@ -288,7 +316,7 @@ TypeOK ==
 \* starts with the node's view of itself being
 \* right.  If this ever failed the model (or the design reading) would be
 \* broken at the root.
-SelfTruth == \A c \in Nodes : ViewPatrons(c, c) = bindings[c]
+SelfTruth == \A c \in Nodes : ViewPatrons(c, c) = OwnPatrons(c)
 
 \* SAFETY 2: views never invent.  Every transaction a node holds
 \* genuinely occurred -- it is in its subject's own store.  Gossip copies,

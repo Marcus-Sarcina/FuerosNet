@@ -178,7 +178,11 @@ adversary and a classical one, which the design rests the split of
 confidentiality from authentication on (design §14.2.4.2). Also unmodelled:
 archive mechanics (the chain,
 merge and prune), sibling replication consistency, competing-successor forks,
-the memo's ancillary rules, and decay. Social and economic claims are out of
+the memo's ancillary rules, and decay; and, of topology, what a node keeps
+of a relationship and can still hand on (`infra-client-requirements.md`
+§4.3's record in force), a disavowal, and a removal without a transaction
+(`wire-format.md` §10.2.4), `tla/PartitionMerge` having adoptions and
+departures that every holder can replay. Social and economic claims are out of
 scope by design, not by omission.
 
 ## What each model checks, and against what
@@ -252,11 +256,25 @@ constants and lists the invariants and temporal properties.
   bindings"*, so adopting adds one and ends none, and a departure names the
   relationship it ends. That is what makes the adopt-first transfer order
   complete — adopt at the destination, then depart the origin — which an
-  earlier scalar version could not do, having overwritten the origin. Records
-  are ordered only within one relationship, since `wire-format.md` §2.3 gives
-  each its own series and P36 makes cross-series unrankable. The quiescence
+  earlier scalar version could not do, having overwritten the origin.
+  **No record is ranked against another.** An adoption mints a series and a
+  departure names the series it ends (`wire-format.md` §4.2: *"Nothing ranks a
+  departure by its counter"*, *"the series names which binding ends"*), so a
+  node's view of a relationship is the adoptions it holds with no departure
+  of their series held, whichever arrived first. Until 2026-11-29 the model
+  ranked every record of a relationship by one ordinal and read the highest,
+  which is the comparison §4.2 forbids. A second instance,
+  `PartitionMerge_FourEvents.cfg`, has four events, the fewest that hold a
+  member adopted, departed, adopted again under the same patron and departed
+  again: 316,328 distinct states, no error. `PartitionMerge_Mutation.cfg`
+  switches the series rule off, so that a departure ends whatever the member
+  holds under that patron, and `SelfTruth` is violated: a member re-adopted
+  after a departure reads its own store as holding no patron. The quiescence
   half of the convergence antecedent is now stated rather than supplied by the
-  event budget in silence.
+  event budget in silence. **What a node hands on is everything it stored**,
+  which is the rule of `wire-format.md` §10.1.3 as written before
+  `infra-client-requirements.md` §4.3's *"the record in force and nothing
+  behind it"* [author, 2026-11-25]; that rule is not modelled here.
 
 - **`CurrencyEscalation`** — the patron→sibling→grandpatron ladder (design
   §12.6.5.1) under outage. The table's **fourth** rung (re-adopt at a new
@@ -311,7 +329,13 @@ three series and chains up to length three — 108 distinct states, exhaustive.
 What a node holds is a prefix of the subject's **chain** (`wire-format.md`
 §4.6.1), ordered by length; an earlier version held a generation per node
 and could take a series it had never seen as current after the chain had
-already left it.
+already left it. **A node that keeps no reissue** (`infra-client-requirements.md`
+§4.3, *"A series reissue is not kept"* [author, 2026-11-25]) holds the tip
+alone and follows a reissue only from the series it names as left: each such
+step is the arrival of the prefix one longer, so it is among the behaviours
+checked, and the longer jumps are the chain presented to a node that lost
+its table (`wire-format.md` §4.6.1). What orders two rotations, the other
+kind of supersession evidence §12.6.5 names, is not modelled.
 
 **What makes the invariants non-vacuous.** `Issue` and `Serve` are *unguarded*:
 a node issues for whatever its record holds and serves whatever its session
@@ -368,7 +392,7 @@ the honest protocol and so proves every security lemma vacuously.
   confinement is claimed to hold on the bytes alone. **Two things it does
   not establish, both `exists-trace` lemmas that verify because the
   reachability is the finding**: the same query replayed to its own verifier
-  is answered twice, refused only by the verifier's own answered-set and
+  is answered twice, bounded only by the verifier's own
   counters (design §7.4.1), which are local state no third party reads; and
   a sender the bytes do not authenticate can present a query naming somebody
   else as querier, which §5.6 puts on the transport and whose consequence it

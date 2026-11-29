@@ -792,9 +792,9 @@ Rules a validator checks from the record alone. All were previously unstated.
   embedded response, and those are different objects. **The envelope bound is 2 + 16
   = 18** (§1); verifier responses are embedded evidence and do not count toward it.
 - **A witness's `nominated_by` MUST be one of the two participants.** Whether that
-  witness actually belongs to the nominator's counterparty's neighbourhood is not
-  checkable from the record and requires topology state, the schema records the
-  claim, evaluation is the reader's.
+  witness came from the nominator's own contacts and survived the counterparty's
+  keep (§4.5) is not checkable from the record: the schema records the claim,
+  evaluation is the reader's.
 
 ### 3.3 Timestamps and monotonicity
 
@@ -5301,7 +5301,7 @@ prices. **A serving node runs the cycle check for its attached clients as well a
 for itself**; it holds its whole light-client subtree (design §12.6.1), so it
 checks field 1 against itself and every attached client, and a hit for an attached
 client is handed to that client at contact: the records that confirm it and the
-disavowal that answers it are that client's (design §6.2.2), not the serving
+removal that answers it are that client's (design §6.2.2), not the serving
 node's.
 
 **A node holding that slot at or after the memo's timestamp does not forward it.**

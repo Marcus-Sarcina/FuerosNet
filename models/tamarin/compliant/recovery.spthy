@@ -243,7 +243,7 @@ lemma thief_wins_against_a_chainless_counterparty:
   capability and the theorem read stronger than it was.  Here it is
   `SkippedTheMeeting`, named for what it is.
 
-  design 19 already registers the composition -- a stolen device plus a
+  design 18.3 already registers the composition -- a stolen device plus a
   colluding counterparty producing false recovery evidence -- as an accepted
   residual, so nothing below is a new weakness.  It is the same residual,
   stated where it can be seen.
@@ -323,7 +323,7 @@ lemma a_conforming_recovery_completes:
 
 /*  THE RESIDUAL, KEPT REACHABLE.  A thief with the old key plus one prior
     counterparty willing to lie completes a recovery with no meeting behind
-    it, using nothing but their own keys.  design 19 accepts this; a model in
+    it, using nothing but their own keys.  design 18.3 accepts this; a model in
     which it became unreachable would claim more than the design does.     */
 lemma a_lying_verifier_completes_a_recovery_without_a_meeting:
   exists-trace

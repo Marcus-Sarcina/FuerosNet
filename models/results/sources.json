@@ -10,59 +10,67 @@
     },
     "CycleDetection.txt": {
       "tla/CycleDetection.cfg": "c862fc45661dd58f7de166162a550ac8583ff76eb7631daf1333a2afc8b811f9",
-      "tla/CycleDetection.tla": "2139a0edbad79b94b136c3352301476e0371cd6c6e521eee1bfe506d89d5a446"
+      "tla/CycleDetection.tla": "cc96e5f1c1aea5a8a5cf3310d6ade78c66ea167969a6c6dac8e1dd97cbd5f2b6"
     },
     "CycleDetection_FourNodes.txt": {
-      "tla/CycleDetection.tla": "2139a0edbad79b94b136c3352301476e0371cd6c6e521eee1bfe506d89d5a446",
+      "tla/CycleDetection.tla": "cc96e5f1c1aea5a8a5cf3310d6ade78c66ea167969a6c6dac8e1dd97cbd5f2b6",
       "tla/CycleDetection_FourNodes.cfg": "2461201339f71df752201e2dc9657ed65459551ee9b95d396024b302e143865d"
     },
     "CycleDetection_Mutation.txt": {
-      "tla/CycleDetection.tla": "2139a0edbad79b94b136c3352301476e0371cd6c6e521eee1bfe506d89d5a446",
+      "tla/CycleDetection.tla": "cc96e5f1c1aea5a8a5cf3310d6ade78c66ea167969a6c6dac8e1dd97cbd5f2b6",
       "tla/CycleDetection_Mutation.cfg": "3f2cde0594cd73091de5c467b1c623741500d2ce631f5f3d248ff3d47a48b0af"
     },
     "IssuerAuthorisation.txt": {
       "tla/IssuerAuthorisation.cfg": "470536c73cd9512048cfc109fc7443c74af2c7993d28266f3d77663074bc6580",
-      "tla/IssuerAuthorisation.tla": "122acdaabdadc1fb145f61bae7cacc84d181f4e3074751c0825214d9611b9594"
+      "tla/IssuerAuthorisation.tla": "09cd45e8d9e064b75fdb2c23d50bc807f53cdef3bbb7efd795a607c02b26082b"
     },
     "IssuerAuthorisation_Mutation.txt": {
-      "tla/IssuerAuthorisation.tla": "122acdaabdadc1fb145f61bae7cacc84d181f4e3074751c0825214d9611b9594",
+      "tla/IssuerAuthorisation.tla": "09cd45e8d9e064b75fdb2c23d50bc807f53cdef3bbb7efd795a607c02b26082b",
       "tla/IssuerAuthorisation_Mutation.cfg": "1397333cd3189a229a91cc63c39d145c99c7f4ce4a8027d668ab34bc921b44d2"
     },
     "PartitionMerge.txt": {
-      "tla/PartitionMerge.cfg": "44836c36f03578d3cfa60a51bd63abe326877483e3aa8caa61ad82547e82d9f1",
-      "tla/PartitionMerge.tla": "3158c1fc83286b01b24254772f9b02c6f4a465212b9e46b31d914cbcb2954627"
+      "tla/PartitionMerge.cfg": "64227e1091341a606d0c45f321366e10d3d65b4fefdad3aad3b69e0bdfe158ee",
+      "tla/PartitionMerge.tla": "8106d88ed2c0a068227d0ac3d5472065003c0a06f06420c3d4e94470173fe3b9"
+    },
+    "PartitionMerge_FourEvents.txt": {
+      "tla/PartitionMerge.tla": "8106d88ed2c0a068227d0ac3d5472065003c0a06f06420c3d4e94470173fe3b9",
+      "tla/PartitionMerge_FourEvents.cfg": "1b3303e1fc52b8b2d2d07ad58caccc1460554bf68c8517aa5115a3d54b5451f8"
+    },
+    "PartitionMerge_Mutation.txt": {
+      "tla/PartitionMerge.tla": "8106d88ed2c0a068227d0ac3d5472065003c0a06f06420c3d4e94470173fe3b9",
+      "tla/PartitionMerge_Mutation.cfg": "04b940cb15cfed38d8b2ea31d22797ed2adf52072e876b015580aa8f52390e36"
     },
     "SupersessionDiscipline.txt": {
       "tla/SupersessionDiscipline.cfg": "304c3f6bd6b63ae23c227f52451e65ee7122cf201fca0916aa51de03bb0676e0",
-      "tla/SupersessionDiscipline.tla": "56ea6fe82bb51db20ce9b8c68b525b1ac6c57132099f2d76902242c0f7d4b49c"
+      "tla/SupersessionDiscipline.tla": "2849a156bc904462f5cb98857e93627d743830dc507672303e0f227211e34d46"
     },
     "SupersessionDiscipline_Mutation.txt": {
-      "tla/SupersessionDiscipline.tla": "56ea6fe82bb51db20ce9b8c68b525b1ac6c57132099f2d76902242c0f7d4b49c",
+      "tla/SupersessionDiscipline.tla": "2849a156bc904462f5cb98857e93627d743830dc507672303e0f227211e34d46",
       "tla/SupersessionDiscipline_Mutation.cfg": "28248c65b2d582cde0f79edba633f5acfb3300e75408d21ad1163ab3b3f20ad7"
     },
     "SupersessionDiscipline_OrderMutation.txt": {
-      "tla/SupersessionDiscipline.tla": "56ea6fe82bb51db20ce9b8c68b525b1ac6c57132099f2d76902242c0f7d4b49c",
+      "tla/SupersessionDiscipline.tla": "2849a156bc904462f5cb98857e93627d743830dc507672303e0f227211e34d46",
       "tla/SupersessionDiscipline_OrderMutation.cfg": "111d0b7d1f33b4c847c7ebcc493d206a5b43d19c62170b7ef2b6f2d330d5db48"
     },
     "bounded-attach.txt": {
       "tamarin/compliant/attach.bounded": "6d236277e02ad0e56d8652a6545fdbed8356c8cfcfcc2f934a1cb1aa38b4a237",
-      "tamarin/compliant/attach.spthy": "75692136e7432485b647775e2cb9ced3aed033b3299dc4fa227ff2f8ccffa7f1"
+      "tamarin/compliant/attach.spthy": "823bb058bf7c17dd217613356c4a82f571c3d437bb782f2a439ad12ab57cd1bd"
     },
     "bounded-currency.txt": {
       "tamarin/compliant/currency.bounded": "6c0eaf78981886b35601de49e63c1b026bfa784f9f40e97b45055e102d809aef",
       "tamarin/compliant/currency.spthy": "dc6bfa57dc6ef6495a12c8a93e0476931551f4eb2c681b850d9de71507cc46ff"
     },
     "compliant-attach.txt": {
-      "tamarin/compliant/attach.spthy": "75692136e7432485b647775e2cb9ced3aed033b3299dc4fa227ff2f8ccffa7f1"
+      "tamarin/compliant/attach.spthy": "823bb058bf7c17dd217613356c4a82f571c3d437bb782f2a439ad12ab57cd1bd"
     },
     "compliant-ceremony.txt": {
-      "tamarin/compliant/ceremony.spthy": "709b112e6387af11d74b3747cf4315ce7892076c59a26a44a340b17cbfe9ebd6"
+      "tamarin/compliant/ceremony.spthy": "76243b57182726617f005d0d27b699fa8ea4db0b06c3728c299f31e927fa20c0"
     },
     "compliant-currency.txt": {
       "tamarin/compliant/currency.spthy": "dc6bfa57dc6ef6495a12c8a93e0476931551f4eb2c681b850d9de71507cc46ff"
     },
     "compliant-recovery.txt": {
-      "tamarin/compliant/recovery.spthy": "3f2d1bd4c27768c0196ca2766923da897b98269371ea8930c7f755b2fbf39e8c"
+      "tamarin/compliant/recovery.spthy": "e5090c0c491b82cfa40c7b2146e24fa8aa1ab0f4bc78b2ebe4f91282b1ba771d"
     },
     "flow_metric.txt": {
       "simulation/flow_metric.py": "88c1d05f946aa6cd2f9d69da3fa73c19e543eba3779266a9939ac64116632a5a"
@@ -74,16 +82,16 @@
       "tamarin/local/exchange.spthy": "28c6af099e3189af01dc74a4586c4f41708884480951403e979003ddba57a773"
     },
     "mutant-1-wire-only-recovery-successor_statement_binds_the_patron.txt": {
-      "tamarin/wire-only/recovery.spthy": "7c662d835787a27f6bdee5da0030cba98cfb7fb52ea9f10f3f7a8ea8f046ead8"
+      "tamarin/wire-only/recovery.spthy": "361181ba17ebea2f0e9d56358230aa67e75856fb674e077dff23df47a576b949"
     },
     "mutant-10-wire-only-attach-a_delegated_bind_names_a_key_the_identity_delegated.txt": {
-      "tamarin/wire-only/attach.spthy": "4dee963df4af6726f85e40119538dbcedc2de8d5952d6aef38afb37866f7e0fc"
+      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
     },
     "mutant-11-local-exchange-an_accepted_anchor_was_derived_by_both.txt": {
       "tamarin/local/exchange.spthy": "28c6af099e3189af01dc74a4586c4f41708884480951403e979003ddba57a773"
     },
     "mutant-12-wire-only-query-an_answer_had_the_subjects_consent_for_this_verifier.txt": {
-      "tamarin/wire-only/query.spthy": "ea6847b94f3fe8b91ebac9d9db7ba58ef89a4326b838588c91633af79873c481"
+      "tamarin/wire-only/query.spthy": "91248520ef49714f416cbc5321fa7230970e4ff14b9ec33fd9322c0f1737c787"
     },
     "mutant-13-wire-only-seal-a_message_is_read_only_with_both_halves_lost.txt": {
       "tamarin/wire-only/seal.spthy": "d689f9fdc24a36c8cec5e9a018be8e1c8cb3a6c954e56e5e7aaae83403d291c1"
@@ -92,55 +100,55 @@
       "tamarin/wire-only/seal-tag.spthy": "653d4ff7a90ce4d2b97a90226b0f7635406580c383a2eda993635cfc7f7ab69a"
     },
     "mutant-15-wire-only-recovery-a_node_does_not_vouch_for_its_own_move.txt": {
-      "tamarin/wire-only/recovery.spthy": "7c662d835787a27f6bdee5da0030cba98cfb7fb52ea9f10f3f7a8ea8f046ead8"
+      "tamarin/wire-only/recovery.spthy": "361181ba17ebea2f0e9d56358230aa67e75856fb674e077dff23df47a576b949"
     },
     "mutant-16-wire-only-ceremony-an_accepted_unwitnessed_record_is_attributable.txt": {
-      "tamarin/wire-only/ceremony.spthy": "04df6c6576da1f2a2cc286ac7237bcac18108b8af86448ba861ad01f147e4173"
+      "tamarin/wire-only/ceremony.spthy": "e5fa0414e11d3bcd19c439493de694464710bc030b98c22eed6ef7356e609066"
     },
     "mutant-17-wire-only-currency-a_delegated_attestation_names_a_key_the_issuer_delegated.txt": {
-      "tamarin/wire-only/currency.spthy": "4bafb397e6515730605ae2d9890f31d146da0f1942aa737ac1347681273473c4"
+      "tamarin/wire-only/currency.spthy": "da7e8dd81fb30fba09d97be7878957187550c8b94744725bb6778165746bee43"
     },
     "mutant-18-local-device-session-the_secrets_are_read_only_by_one_who_read_the_screen.txt": {
       "tamarin/local/device-session.spthy": "42db05b591c6e79b9830b15fd5e2064ba1edc0214693cbf4678a2bf60108d6d4"
     },
     "mutant-2-wire-only-recovery-recognition_binds_the_successor.txt": {
-      "tamarin/wire-only/recovery.spthy": "7c662d835787a27f6bdee5da0030cba98cfb7fb52ea9f10f3f7a8ea8f046ead8"
+      "tamarin/wire-only/recovery.spthy": "361181ba17ebea2f0e9d56358230aa67e75856fb674e077dff23df47a576b949"
     },
     "mutant-3-wire-only-recovery-transfer_statement_binds_the_destination.txt": {
-      "tamarin/wire-only/recovery.spthy": "7c662d835787a27f6bdee5da0030cba98cfb7fb52ea9f10f3f7a8ea8f046ead8"
+      "tamarin/wire-only/recovery.spthy": "361181ba17ebea2f0e9d56358230aa67e75856fb674e077dff23df47a576b949"
     },
     "mutant-4-compliant-attach-a_conforming_server_binds_only_after_the_handshake.txt": {
-      "tamarin/compliant/attach.spthy": "75692136e7432485b647775e2cb9ced3aed033b3299dc4fa227ff2f8ccffa7f1"
+      "tamarin/compliant/attach.spthy": "823bb058bf7c17dd217613356c4a82f571c3d437bb782f2a439ad12ab57cd1bd"
     },
     "mutant-5-compliant-attach-delivery_is_to_the_credential_it_was_queued_for.txt": {
-      "tamarin/compliant/attach.spthy": "75692136e7432485b647775e2cb9ced3aed033b3299dc4fa227ff2f8ccffa7f1"
+      "tamarin/compliant/attach.spthy": "823bb058bf7c17dd217613356c4a82f571c3d437bb782f2a439ad12ab57cd1bd"
     },
     "mutant-6-compliant-attach-no_attach_after_supersession.txt": {
-      "tamarin/compliant/attach.spthy": "75692136e7432485b647775e2cb9ced3aed033b3299dc4fa227ff2f8ccffa7f1"
+      "tamarin/compliant/attach.spthy": "823bb058bf7c17dd217613356c4a82f571c3d437bb782f2a439ad12ab57cd1bd"
     },
     "mutant-7-compliant-ceremony-no_signature_over_a_misattributed_nominee.txt": {
-      "tamarin/compliant/ceremony.spthy": "709b112e6387af11d74b3747cf4315ce7892076c59a26a44a340b17cbfe9ebd6"
+      "tamarin/compliant/ceremony.spthy": "76243b57182726617f005d0d27b699fa8ea4db0b06c3728c299f31e927fa20c0"
     },
     "mutant-8-wire-only-attach-a_delegated_bind_names_a_key_the_identity_delegated.txt": {
-      "tamarin/wire-only/attach.spthy": "4dee963df4af6726f85e40119538dbcedc2de8d5952d6aef38afb37866f7e0fc"
+      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
     },
     "mutant-9-wire-only-attach-a_delegated_bind_names_a_key_the_identity_delegated.txt": {
-      "tamarin/wire-only/attach.spthy": "4dee963df4af6726f85e40119538dbcedc2de8d5952d6aef38afb37866f7e0fc"
+      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
     },
     "wire-only-attach.txt": {
-      "tamarin/wire-only/attach.spthy": "4dee963df4af6726f85e40119538dbcedc2de8d5952d6aef38afb37866f7e0fc"
+      "tamarin/wire-only/attach.spthy": "db28fa1bec8335c5c1d979b77faec701b8ebece2e8dfe09d70f445befb4c44b7"
     },
     "wire-only-ceremony.txt": {
-      "tamarin/wire-only/ceremony.spthy": "04df6c6576da1f2a2cc286ac7237bcac18108b8af86448ba861ad01f147e4173"
+      "tamarin/wire-only/ceremony.spthy": "e5fa0414e11d3bcd19c439493de694464710bc030b98c22eed6ef7356e609066"
     },
     "wire-only-currency.txt": {
-      "tamarin/wire-only/currency.spthy": "4bafb397e6515730605ae2d9890f31d146da0f1942aa737ac1347681273473c4"
+      "tamarin/wire-only/currency.spthy": "da7e8dd81fb30fba09d97be7878957187550c8b94744725bb6778165746bee43"
     },
     "wire-only-query.txt": {
-      "tamarin/wire-only/query.spthy": "ea6847b94f3fe8b91ebac9d9db7ba58ef89a4326b838588c91633af79873c481"
+      "tamarin/wire-only/query.spthy": "91248520ef49714f416cbc5321fa7230970e4ff14b9ec33fd9322c0f1737c787"
     },
     "wire-only-recovery.txt": {
-      "tamarin/wire-only/recovery.spthy": "7c662d835787a27f6bdee5da0030cba98cfb7fb52ea9f10f3f7a8ea8f046ead8"
+      "tamarin/wire-only/recovery.spthy": "361181ba17ebea2f0e9d56358230aa67e75856fb674e077dff23df47a576b949"
     },
     "wire-only-seal-tag.txt": {
       "tamarin/wire-only/seal-tag.spthy": "653d4ff7a90ce4d2b97a90226b0f7635406580c383a2eda993635cfc7f7ab69a"

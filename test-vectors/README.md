@@ -12,7 +12,7 @@ their purpose: **a disagreement between a vector and the specification is a
 finding against one of them**, and either answer is progress. Review rounds
 have produced specification fixes.
 
-**Pinned**: wire-format.md `a61e519ba6c83d764b789eabd586538d7cfd49580e22933f8500391cc47e3bb3` · network-design.md `62a146c0ac6ed1bf40bdb3658ab3976519124e37cf9601e93cc175a7c2109863`
+**Pinned**: wire-format.md `25513602cc8343192e27337babd31933a303188f65e0c4d288232dcae1d50ad5` · network-design.md `782fb43fdada8704657fd9c1179cae7e176267775eafd079bf712db233f36750`
 
 **Scope**: wire-format/protocol **interoperability** vectors.
 `light-client-requirements.md` is pinned alongside the two protocol documents

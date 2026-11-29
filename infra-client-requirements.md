@@ -126,8 +126,8 @@ documents. Where a requirement leaves a visible artifact, that is noted in place
 
 ## 3. Currency
 
-- **Issue currency attestations for subordinates**, and accept the sibling,
-  grandpatron and down-line issuance paths when the patron is unavailable (design
+- **Issue currency attestations for subordinates**, and accept the sibling
+  and grandpatron issuance paths when the patron is unavailable (design
   §12.6.5.1).
 - **Issue fresh, never extend stale.**
 - **Issue only for the key you currently record.** A rotation adoption you

@@ -55,10 +55,10 @@ because the reachability is the finding:
 
   `a_query_can_be_replayed_to_its_own_verifier` -- the same bytes arrive
   twice and are accepted twice.  Nothing on the wire stops it: the consent
-  is over the query and the query does not change.  What stops it is the
-  verifier's own answered-set and its per-requester counters (design
-  §7.4.1), which are local state a third party cannot check and this tree
-  does not model.
+  is over the query and the query does not change.  What bounds it is the
+  counters the verifier keeps of its own, per requester and per subject
+  (design §7.4.1), which are local state a third party cannot check and
+  this tree does not model.
 
   `a_querier_the_bytes_do_not_authenticate_can_ask` -- field 2 names a
   querier and nothing in the bytes proves the sender is it.  §5.6 puts that
@@ -210,8 +210,8 @@ lemma a_querier_the_bytes_do_not_authenticate_can_ask:
                   & not (Ex #j. Sent(Q, V, qid) @ #j)"
 
 // NOT PREVENTED, and the reachability is the finding: the same query
-// arrives twice at its own verifier and is answered twice.  The refusal is
-// the verifier's own answered-set (design §7.4.1), local state no third
+// arrives twice at its own verifier and is answered twice.  The bound is
+// the verifier's own counters (design §7.4.1), local state no third
 // party reads.
 lemma a_query_can_be_replayed_to_its_own_verifier:
   exists-trace

@@ -1,6 +1,6 @@
 # Transaction bodies, txids, and one full envelope
 
-Generated against `wire-format.md` `a61e519ba6c83d76…`, `network-design.md` `62a146c0ac6ed1bf…` and `light-client-requirements.md` `b29784e2d374a12d…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `25513602cc834319…`, `network-design.md` `782fb43fdada8704…` and `light-client-requirements.md` `b29784e2d374a12d…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** See
 [README.md](README.md).
