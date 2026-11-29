@@ -715,6 +715,8 @@ object Attachments {
         // runs, because it is what drives the ceremony; only the attach
         // is skipped [author, 2026-10-07].
         val nodeHex = provision?.optString("node", "") ?: ""
+        // whether any node took this identity's attach, for [Upkeep] below
+        var reached = false
         if (nodeHex.isEmpty()) {
             if (provision != null) {
                 Gateway.front.note("· no node in the provision: this device stays detached,")
@@ -747,6 +749,7 @@ object Attachments {
                 Gateway.front.note("  the bearer alone (design §6.4).")
                 show(p, Connection.Detached)
             } else {
+                reached = true
                 show(p, Connection.Attached(node, a.primary))
             }
         }
@@ -763,9 +766,14 @@ object Attachments {
                 val a = Gateway.call("attach", { e -> Gateway.front.note("· tab ${hex.take(8)}… refused: ${e.reason}"); null }) {
                     p.attach(t.serving, t.addresses, listOfNotNull(to))
                 }
-                if (a == null) missed += 1
+                if (a == null) missed += 1 else reached = true
                 Diag.event("identity.attach", "who" to up.take(8), "node" to hex.take(8), "attached" to (a != null), "tab" to true)
             }
+            // **the identity in focus looks after the instances it runs as
+            // every other does** ([attachTabs]) [bench, 2026-11-28: the
+            // operator's own identity is the one in focus, and its attach
+            // went by here and visited nothing]
+            if (reached) Gateway.appContext?.let { Upkeep.attached(it, up) }
             // **and tried again where one did not answer** [bench, 2026-11-13:
             // the focused identity's attach timed out at start and nothing
             // retried it — the held identities' path did]

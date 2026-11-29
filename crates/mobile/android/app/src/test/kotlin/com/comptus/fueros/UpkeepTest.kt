@@ -49,6 +49,12 @@ class UpkeepTest {
             "an identity that attached looks after its instances",
             attach.contains("if (missed < tabs.size) Gateway.appContext?.let { Upkeep.attached(it, id) }"),
         )
+        // **the identity in focus attaches on a path of its own, and is
+        // the operator's as a rule** [bench, 2026-11-28]
+        assertTrue(
+            "the identity in focus looks after its instances too",
+            attach.contains("if (reached) Gateway.appContext?.let { Upkeep.attached(it, up) }"),
+        )
         val screen = File("$src/OperatorActivity.kt").readText()
         assertTrue("the screen asks for the same visit", screen.contains("Upkeep.now(this, by)"))
         for (gone in listOf("Renew its run", "readdressIfMoved", "Gateway.renew(")) {
