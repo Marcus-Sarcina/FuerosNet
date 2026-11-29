@@ -9,6 +9,12 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import uniffi.rhtn_shell.Going
+import uniffi.rhtn_shell.Offered
+import uniffi.rhtn_shell.offeringInstall
+import uniffi.rhtn_shell.offeringPasting
+import uniffi.rhtn_shell.offeringShown
+import uniffi.rhtn_shell.offeringUnread
 
 /**
  * **A package offered for installation, read from a link or a code**
@@ -97,21 +103,25 @@ class OfferingActivity : Activity() {
         val link = intent.data?.toString()
             ?: intent.getStringExtra("offering")
             ?: ""
+        // **what this screen says and what its fields start as are
+        // `rhtn_shell::offering`'s** [author, 2026-11-29], so every shell
+        // shows an offering the same way; the widgets are this screen's
         if (link.isEmpty()) {
             // **opened with nothing in hand**, which is an operator who
             // has an offering somewhere else: a field to put it in, since
             // a link that arrives by some route this client has no
             // handler for is still a link they can paste
-            narration.text = "Paste a package offering. One begins `fueros://install`."
+            val pasting = offeringPasting()
+            narration.text = pasting.prompt
             val pasted = EditText(this).apply {
                 textSize = 13f
                 typeface = Type.mono
-                hint = "fueros://install?v=1&…"
+                hint = pasting.hint
             }
             body.addView(pasted)
             body.addView(
                 Button(this).apply {
-                    this.text = "Read it"
+                    this.text = pasting.read
                     setOnClickListener {
                         startActivity(
                             Intent(this@OfferingActivity, OfferingActivity::class.java).putExtra("by", by)
@@ -124,38 +134,21 @@ class OfferingActivity : Activity() {
             return
         }
         val o = runCatching { uniffi.rhtn_ffi.packageOfferingRead(link) }.getOrElse {
-            narration.text = "That is not a package offering this client reads.\n\n${it.message}"
+            // the kernel's own sentence, and not the binding's name for it
+            narration.text = offeringUnread((it as? uniffi.rhtn_ffi.Refused.Reason)?.reason ?: "${it.message}")
             return
         }
-
-        narration.text = buildString {
-            append("A package is offered for installation on an instance you run.\n\n")
-            append("Its distributor calls it:\n  ")
-            append(o.name)
-            append("\n\nThat name is their claim and nothing this client has checked.\n\n")
-            append("image      ")
-            append(o.image)
-            append("\nauthority  ")
-            append(o.authority)
-            append("\nport       ")
-            append(o.port?.toString() ?: "none suggested")
-            append("\n\nWhat the package declares it needs — this is what you would be ")
-            append("admitting:\n\n")
-            append(o.manifest.trimEnd())
-        }
+        val offered = Offered(o.name, o.image, o.authority, o.port, o.manifest)
+        val shown = offeringShown(offered)
+        narration.text = shown.narration
 
         val instances = instances()
         if (instances.isEmpty()) {
-            body.addView(
-                label(
-                    "You run no instance this client knows of, so there is nowhere to install " +
-                        "it. Launch or enrol one from the Operator screen first.",
-                ),
-            )
+            body.addView(label(shown.nowhere))
             return
         }
         // **what the offering could not say, asked for here**
-        body.addView(label("Which of your instances"))
+        body.addView(label(shown.which))
         val instanceAt = EditText(this).apply {
             textSize = 13f
             typeface = Type.mono
@@ -163,32 +156,27 @@ class OfferingActivity : Activity() {
             hint = instances.joinToString(", ")
         }
         body.addView(instanceAt)
-        body.addView(label("The authority it answers under, which is yours to change"))
+        body.addView(label(shown.authorityLabel))
         val authority = EditText(this).apply {
             textSize = 13f
             typeface = Type.mono
-            setText(o.authority)
+            setText(shown.authority)
         }
         body.addView(authority)
-        body.addView(label("Where it listens on that machine's loopback"))
+        body.addView(label(shown.portLabel))
         val port = EditText(this).apply {
             textSize = 13f
             typeface = Type.mono
-            setText((o.port ?: 7460u).toString())
+            setText(shown.port)
         }
         body.addView(port)
-        body.addView(
-            label(
-                "The resource's identity is minted here and its owner is you. Nothing of " +
-                    "either was in the link.",
-            ),
-        )
+        body.addView(label(shown.minted))
         body.addView(
             Button(this).apply {
-                this.text = "Install it"
+                this.text = shown.install
                 setOnClickListener {
                     go(
-                        o,
+                        offered,
                         instanceAt.text.toString().trim(),
                         authority.text.toString().trim(),
                         port.text.toString().trim(),
@@ -230,44 +218,24 @@ class OfferingActivity : Activity() {
      * version.
      */
     private fun go(
-        o: uniffi.rhtn_ffi.PackageOffering,
+        o: Offered,
         at: String,
         authority: String,
         port: String,
     ) {
-        if (at.isEmpty()) {
-            answer.text = "name one of your instances"
-            return
-        }
-        val owner = Gateway.keyhash(by)
-        if (owner == null) {
-            answer.text = "this device holds no identity, so there is no owner to install under"
-            return
-        }
-        val resource = Gateway.mintResource()
-        if (resource == null) {
-            answer.text = "this device could not mint an identity for the resource"
-            return
-        }
         // **the act, pre-filled and not made**: every value goes into a
         // field on the act's own screen, where the person confirms it
-        val query = listOf(
-            "resource" to resource,
-            "owner" to owner,
-            "authority" to authority,
-            "image" to o.image,
-            "port" to port,
-            "manifest" to o.manifest,
-            // the name members see it by, the distributor's until the
-            // operator changes it on the act's screen
-            "name" to o.name,
-        ).joinToString("&") { (k, v) -> "$k=${Provision.escape(v)}" }
-        startActivity(
-            Intent(this, ActActivity::class.java).putExtra("by", by)
-                .putExtra("at", at)
-                .putExtra("act", "install")
-                .putExtra("query", query),
-        )
-        finish()
+        when (val going = offeringInstall(o, at, Gateway.keyhash(by), Gateway.mintResource(), authority, port)) {
+            is Going.Refused -> answer.text = going.words
+            is Going.Install -> {
+                startActivity(
+                    Intent(this, ActActivity::class.java).putExtra("by", by)
+                        .putExtra("at", at)
+                        .putExtra("act", going.act)
+                        .putExtra("query", going.query),
+                )
+                finish()
+            }
+        }
     }
 }

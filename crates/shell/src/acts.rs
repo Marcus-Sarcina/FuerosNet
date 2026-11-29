@@ -563,7 +563,7 @@ pub fn people(me: Option<&Person>, contacts: &[Person], hinted: &str) -> Vec<Per
 /// and the line it opens on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
-pub struct Offered {
+pub struct Listed {
     /// The lines, in order.
     pub names: Vec<String>,
     /// What each line answers with, line for line.
@@ -578,7 +578,7 @@ pub const NOBODY: &str = "nobody chosen";
 /// **A member field's list**: nobody, then [`people`], opened on whoever
 /// the answer already names.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "act_members"))]
-pub fn members(me: Option<Person>, contacts: Vec<Person>, held: String) -> Offered {
+pub fn members(me: Option<Person>, contacts: Vec<Person>, held: String) -> Listed {
     let offered = people(me.as_ref(), &contacts, &held);
     let start = offered
         .iter()
@@ -590,7 +590,7 @@ pub fn members(me: Option<Person>, contacts: Vec<Person>, held: String) -> Offer
         names.push(p.name);
         answers.push(p.hex);
     }
-    Offered {
+    Listed {
         names,
         answers,
         start: start as u32,
@@ -622,7 +622,7 @@ pub enum Lapsing {
 /// suggested where it suggested a time, on which the list then opens.
 /// `held_day` is that time as the platform writes a day.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "act_expiry"))]
-pub fn expiry(held: String, held_day: Option<String>) -> Offered {
+pub fn expiry(held: String, held_day: Option<String>) -> Listed {
     let mut names = vec!["never".to_string()];
     names.extend(SPANS.iter().map(|d| format!("in {d} days")));
     names.push("on a date…".into());
@@ -631,7 +631,7 @@ pub fn expiry(held: String, held_day: Option<String>) -> Offered {
         names.push(format!("as suggested: {}", held_day.unwrap_or_default()));
     }
     let start = if suggested { names.len() - 1 } else { 0 };
-    Offered {
+    Listed {
         answers: vec![String::new(); names.len()],
         names,
         start: start as u32,

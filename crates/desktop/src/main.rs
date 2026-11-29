@@ -2629,23 +2629,32 @@ fn open_own_page(
 /// distributor's suggestions with the manifest shown in its field. It
 /// fills a form the person reads and sends; nothing is installed.
 fn offered(by: &[u8], text: &str) -> String {
+    use rhtn_ffi::shell::offering;
     match rhtn_ffi::native::offering::parse(text) {
-        Err(r) => operate::said_script("offering", None, false, &r.say()),
+        Err(r) => operate::said_script("offering", None, false, &offering::unread(r.say())),
         Ok(o) => {
-            let mut values = vec![
-                (
-                    "resource".to_string(),
-                    rhtn_ffi::client::fresh_resource_keyhash(),
-                ),
-                ("owner".to_string(), hex(by)),
-                ("authority".to_string(), o.authority.clone()),
-                ("image".to_string(), o.image.clone()),
-                ("manifest".to_string(), o.manifest.clone()),
-                ("name".to_string(), o.name.clone()),
-            ];
-            if let Some(port) = o.port {
-                values.push(("port".to_string(), port.to_string()));
-            }
+            // **shown and filled as the phone shows and fills it** [author,
+            // 2026-11-29: "Android wins"]: the name as a claim and the
+            // whole of what the package declares, and a port where the
+            // offering suggests none
+            let o = offering::Offered {
+                name: o.name,
+                image: o.image,
+                authority: o.authority,
+                port: o.port,
+                manifest: o.manifest,
+            };
+            let shown = offering::shown(o.clone());
+            let values: Vec<(String, String)> = offering::fields(
+                &o,
+                &rhtn_ffi::client::fresh_resource_keyhash(),
+                &hex(by),
+                &shown.authority,
+                &shown.port,
+            )
+            .into_iter()
+            .map(|g| (g.name, g.value))
+            .collect();
             format!(
                 "{}{}",
                 operate::fill_script("install", None, &values),
@@ -2653,12 +2662,7 @@ fn offered(by: &[u8], text: &str) -> String {
                     "offering",
                     None,
                     true,
-                    &format!(
-                        "{}: the install below is filled, a resource minted for it and you its \
-                         owner. What it declares is its manifest, in the form: read it before \
-                         you send.",
-                        o.name
-                    ),
+                    &format!("{}\n\n{}", shown.narration, shown.minted),
                 )
             )
         }
