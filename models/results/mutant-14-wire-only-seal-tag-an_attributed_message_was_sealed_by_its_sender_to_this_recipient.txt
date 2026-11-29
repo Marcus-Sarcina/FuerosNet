@@ -1,0 +1,247 @@
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory RHTNSealTag] Theory loaded
+[Theory RHTNSealTag] Theory translated
+[Theory RHTNSealTag] Derivation checks started
+[Theory RHTNSealTag] Derivation checks ended
+[Theory RHTNSealTag] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Done
+theory RHTNSealTag
+
+begin
+
+// Function signature and definition of the equational theory E
+
+builtins: diffie-hellman
+functions: fst/1, h/1, pair/2, snd/1
+equations: fst(<x.1, x.2>) = x.1, snd(<x.1, x.2>) = x.2
+
+rule (modulo E) Register_Identity:
+   [ Fr( ~sk ), Fr( ~a ) ]
+  --[ Registered( $X ) ]->
+   [ !Ltk( $X, ~sk ), !Auth( $X, ~a ), !AuthRec( $X, 'g'^~a ), Out( 'g'^~a )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_Ltk:
+   [ !Ltk( $X, ~sk ) ] --[ Compromised( $X ) ]-> [ Out( ~sk ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_Auth:
+   [ !Auth( $X, ~a ) ] --[ RevealedAuth( $X ) ]-> [ Out( ~a ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Publish_A_Key_Under_A_Taken_Key:
+   [ !Ltk( $X, ~sk ), In( ~sk ), In( ax ) ]
+  --[ FalseKey( $X ) ]->
+   [ !AuthRec( $X, 'g'^ax ) ]
+
+  /*
+  rule (modulo AC) Publish_A_Key_Under_A_Taken_Key:
+     [ !Ltk( $X, ~sk ), In( ~sk ), In( ax ) ]
+    --[ FalseKey( $X ) ]->
+     [ !AuthRec( $X, z ) ]
+    variants (modulo AC)
+    1. ax    = ax.5
+       z     = 'g'^ax.5
+    
+    2. ax    = one
+       z     = 'g'
+  */
+
+rule (modulo E) Sender_Seals:
+   [
+   Fr( ~m ), Fr( ~encR ), Fr( ~encN ), !Auth( $S, ~a ), !AuthRec( $R, akR )
+   ]
+  --[ Sealed( $S, $R, ~m, ~encR, ~encN ) ]->
+   [
+   Out( <~encR, ~encN, <$S, ~m>, 
+         h(<'tag', h(<'seal-auth', akR^~a, $S, $R>), $S, ~m>)>
+   )
+   ]
+
+  /*
+  rule (modulo AC) Sender_Seals:
+     [
+     Fr( ~m ), Fr( ~encR ), Fr( ~encN ), !Auth( $S, ~a ), !AuthRec( $R, akR )
+     ]
+    --[ Sealed( $S, $R, ~m, ~encR, ~encN ) ]->
+     [
+     Out( <~encR, ~encN, <$S, ~m>, 
+           h(<'tag', h(<'seal-auth', z, $S, $R>), $S, ~m>)>
+     )
+     ]
+    variants (modulo AC)
+    1. ~a    = ~a.16
+       akR   = akR.20
+       z     = akR.20^~a.16
+    
+    2. ~a    = ~a.19
+       akR   = z.26^inv(~a.19)
+       z     = z.26
+    
+    3. ~a    = ~a.21
+       akR   = x.37^x.38
+       z     = x.37^(~a.21*x.38)
+    
+    4. ~a    = ~a.25
+       akR   = x.45^inv((~a.25*x.46))
+       z     = x.45^inv(x.46)
+    
+    5. ~a    = ~a.25
+       akR   = x.45^(x.46*inv(~a.25))
+       z     = x.45^x.46
+    
+    6. ~a    = ~a.26
+       akR   = x.46^(x.47*inv((~a.26*x.48)))
+       z     = x.46^(x.47*inv(x.48))
+    
+    7. akR   = DH_neutral
+       z     = DH_neutral
+  */
+
+rule (modulo E) Recipient_Attributes:
+   [
+   In( <ctR, ctN, <S, m>, h(<'tag', h(<'seal-auth', akS^~b, S, $R>), S, m>)>
+   ),
+   !Auth( $R, ~b ), !AuthRec( S, akS )
+   ]
+  --[ Attributed( $R, S, m, ctR, ctN ) ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Recipient_Attributes:
+     [
+     In( <ctR, ctN, <S, m>, h(<'tag', h(<'seal-auth', z, S, $R>), S, m>)> ),
+     !Auth( $R, ~b ), !AuthRec( S, akS )
+     ]
+    --[ Attributed( $R, S, m, ctR, ctN ) ]->
+     [ ]
+    variants (modulo AC)
+    1. ~b    = ~b.14
+       akS   = akS.16
+       z     = akS.16^~b.14
+    
+    2. ~b    = ~b.20
+       akS   = z.28^inv(~b.20)
+       z     = z.28
+    
+    3. ~b    = ~b.22
+       akS   = x.40^x.41
+       z     = x.40^(~b.22*x.41)
+    
+    4. ~b    = ~b.24
+       akS   = x.44^inv((~b.24*x.45))
+       z     = x.44^inv(x.45)
+    
+    5. ~b    = ~b.24
+       akS   = x.44^(x.45*inv(~b.24))
+       z     = x.44^x.45
+    
+    6. ~b    = ~b.25
+       akS   = x.45^(x.46*inv((~b.25*x.47)))
+       z     = x.45^(x.46*inv(x.47))
+    
+    7. akS   = DH_neutral
+       z     = DH_neutral
+  */
+
+lemma a_sealed_message_is_attributed:
+  exists-trace
+  "∃ R S m ctR ctN #i #j.
+    (((Sealed( S, R, m, ctR, ctN ) @ #i) ∧
+      (Attributed( R, S, m, ctR, ctN ) @ #j)) ∧
+     (¬(∃ X #k. Compromised( X ) @ #k))) ∧
+    (¬(∃ X #k. RevealedAuth( X ) @ #k))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ R S m ctR ctN #i #j.
+  (Sealed( S, R, m, ctR, ctN ) @ #i) ∧
+  (Attributed( R, S, m, ctR, ctN ) @ #j)
+ ∧
+  (∀ X #k. (Compromised( X ) @ #k) ⇒ ⊥) ∧
+  (∀ X #k. (RevealedAuth( X ) @ #k) ⇒ ⊥)"
+*/
+by sorry
+
+lemma an_attributed_message_was_sealed_by_its_sender_to_this_recipient:
+  all-traces
+  "∀ R S m ctR ctN #i.
+    (Attributed( R, S, m, ctR, ctN ) @ #i) ⇒
+    ((((∃ #j. (Sealed( S, R, m, ctR, ctN ) @ #j) ∧ (#j < #i)) ∨
+       (∃ #k. RevealedAuth( S ) @ #k)) ∨
+      (∃ #k. RevealedAuth( R ) @ #k)) ∨
+     (∃ #k. Compromised( S ) @ #k))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R S m ctR ctN #i.
+  (Attributed( R, S, m, ctR, ctN ) @ #i)
+ ∧
+  (∀ #j. (Sealed( S, R, m, ctR, ctN ) @ #j) ⇒ ¬(#j < #i)) ∧
+  (∀ #k. (RevealedAuth( S ) @ #k) ⇒ ⊥) ∧
+  (∀ #k. (RevealedAuth( R ) @ #k) ⇒ ⊥) ∧
+  (∀ #k. (Compromised( S ) @ #k) ⇒ ⊥)"
+*/
+simplify
+solve( !Auth( $R, ~b ) ▶₁ #i )
+  case Register_Identity
+  solve( !AuthRec( S, akS ) ▶₂ #i )
+    case Register_Identity
+    solve( !KU( h(<'tag', h(<'seal-auth', 'g'^(~a*~b), $X, $R>), $X, m>)
+           ) @ #vk.8 )
+      case Sender_Seals_case_1
+      solve( !KU( ~m ) @ #vk.8 )
+        case Sender_Seals
+        SOLVED // trace found
+      qed
+    qed
+  qed
+qed
+
+lemma the_recipient_can_make_a_tag_it_would_accept:
+  exists-trace
+  "∃ R S m ctR ctN #i #k.
+    ((((Attributed( R, S, m, ctR, ctN ) @ #i) ∧ (RevealedAuth( R ) @ #k)) ∧
+      (¬(∃ #j. Sealed( S, R, m, ctR, ctN ) @ #j))) ∧
+     (¬(∃ #x. RevealedAuth( S ) @ #x))) ∧
+    (¬(∃ #x. Compromised( S ) @ #x))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ R S m ctR ctN #i #k.
+  (Attributed( R, S, m, ctR, ctN ) @ #i) ∧ (RevealedAuth( R ) @ #k)
+ ∧
+  (∀ #j. (Sealed( S, R, m, ctR, ctN ) @ #j) ⇒ ⊥) ∧
+  (∀ #x. (RevealedAuth( S ) @ #x) ⇒ ⊥) ∧
+  (∀ #x. (Compromised( S ) @ #x) ⇒ ⊥)"
+*/
+by sorry
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.12.0
+Maude version 3.5.1
+Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
+Compiled at: 2026-03-07 14:22:39.174278293 UTC
+*/
+
+end
+
+==============================================================================
+summary of summaries:
+
+analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-14-wire-only-seal-tag-an_attributed_message_was_sealed_by_its_sender_to_this_recipient.spthy
+
+  processing time: 2.58s
+  
+  a_sealed_message_is_attributed (exists-trace): analysis incomplete (1 steps)
+  an_attributed_message_was_sealed_by_its_sender_to_this_recipient (all-traces): falsified - found trace (6 steps)
+  the_recipient_can_make_a_tag_it_would_accept (exists-trace): analysis incomplete (1 steps)
+
+==============================================================================

@@ -67,7 +67,9 @@ Two more, added 2026-10-05, which are the two halves of what the session
 encryption buys and are stated as what they are -- properties conditioned on
 an action, not claims that the adversary is weaker.
 `a_payload_is_secret_unless_a_screen_was_read`: nobody who did not look can
-READ a carriage, which is what the prekey share rests on.
+READ a carriage, which is what a secret handed across this channel rests
+on: the encryption secrets a device credential carries (`wire-format.md`
+§14.3.3).
 `a_payload_accepted_with_no_screen_read_was_sent`: nobody who did not look
 can INJECT one.  **Exclusivity of the local channel is these two together**,
 derived from the key rather than assumed; the bearer itself stays `Out` and
@@ -324,13 +326,15 @@ lemma a_contribution_is_secret_unless_a_screen_was_read [reuse]:
      & K(c) @ #k
      ==> (Ex X Y kind #o. Observed(X, Y, kind, c) @ #o)"
 
-/*  THE CONFIDENTIALITY HALF, which is what the prekey share rests on
-    [author, 2026-10-05]: the share is *"protected in flight by the classical
-    encryption of this local direct channel and visible only to the
-    participants who need it."*  A payload sent over the bearer is secret
+/*  THE CONFIDENTIALITY HALF, which is what a secret handed across this
+    channel rests on [author, 2026-10-05]: *"protected in flight by the
+    classical encryption of this local direct channel and visible only to
+    the participants who need it."*  Said then of a prekey share; what
+    crosses now is a device credential's encryption secrets
+    (`wire-format.md` §14.3.3).  A payload sent over the bearer is secret
     unless a screen was read.  Without this lemma the theory would establish
     that nobody else can INJECT into the channel while saying nothing about
-    whether anybody else can READ it, and reading is the direction a prekey
+    whether anybody else can READ it, and reading is the direction a secret
     cares about.
 
     MUTATION-TESTED 2026-10-05: restoring `Out` to BOTH contribution rules

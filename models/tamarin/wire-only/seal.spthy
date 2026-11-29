@@ -1,0 +1,294 @@
+theory RHTNSplitSeal
+/*
+================================================================================
+  RHTN split seal -- symbolic analysis (Tamarin)
+================================================================================
+
+WHICH TREE THIS IS.  `wire-only/`: what a recipient can rely on from the
+bytes that reach it, its own keys, and the one secret its node hands it.
+
+WHY THIS CONSTRUCTION.  The payload is sealed by a construction of this
+project's own (design §14.2.4, `wire-format.md` §7.8.1) [author,
+2026-11-19], and a construction designed here is one nobody else has
+analysed.  Two sentences of the design carry its claims, and each is
+checkable:
+
+  "the message key needs both shared secrets and breaking either half
+   leaves nothing"                                          (design §14.2.4)
+  "It knows who sealed the message and can prove it to nobody, because it
+   could have computed the same tag itself."              (design §14.2.4.2)
+
+WHAT IS MODELLED.  `wire-format.md` §7.8.1, one message:
+
+  1. a sender encapsulates to the recipient's encryption key (`ctR`, `ssR`)
+     and to the key the recipient's node keeps for that recipient (`ctN`,
+     `ssN`), each key read from a record its owner signed (§2.5; design
+     §14.2.4.3);
+  2. the message key is derived from BOTH secrets with the recipient, the
+     node, the node key's number and both ciphertexts;
+  3. the tag is keyed by the X25519 exchange between the sender's
+     sealing-authentication key and the recipient's, with both keyhashes,
+     and covers `ctR`, `ctN` and the body's fields;
+  4. the node opens its half and hands `ssN` to the recipient over the
+     recipient's session (§7.10); the recipient opens its own half, derives
+     the key, opens the body, and attributes it by the tag under the
+     sender's key, read from a record the sender signed.
+
+THE ABSTRACTIONS, each standard.  X-Wing is a KEM: a fresh secret under
+public-key encryption.  HKDF and HMAC are a hash over their inputs.
+AES-256-GCM is symmetric encryption.  X25519 is the Diffie-Hellman
+builtin.  A signed key record is a fact only its owner writes, and the
+holder of a taken signing key writes it too, with keys of their own.  The session a node hands `ssN` over is a private channel to
+whoever holds the recipient's signing key, since that key is what a
+session is opened under (`wire-format.md` §4.1).
+
+WHAT IS ESTABLISHED HERE.  The first sentence: confidentiality.  The
+second, attribution, is `seal-tag.spthy`, which hands the adversary every
+body in the clear and so shows that attribution rests on nothing this
+theory establishes.
+
+  `a_message_is_read_only_with_both_halves_lost` -- the plaintext reaches
+  the adversary only where the recipient's half AND the node's half are
+  both lost: the recipient's encapsulation key taken, and the node's key
+  for that recipient taken or its signing key (under which a false node key
+  is published).  Mutation-tested: derive the key from `ssR` alone and it
+  falsifies, the recipient's key by itself then opening the message.
+
+WHAT IS NOT, recorded as `exists-trace` lemmas that VERIFY, because the
+reachability is the finding:
+
+  `both_halves_lost_is_a_message_read` -- the bound in the first lemma is
+  tight: with the two halves taken and no signing key, the plaintext is
+  read.
+
+  `a_signing_key_taken_is_the_identity_taken` -- the recipient's SIGNING
+  key alone reads a message sealed afterwards, with neither encryption half
+  stolen: a false encryption key is published under it, and a session
+  opened under it is handed the node's half.  The split protects against
+  the theft of an encryption secret or of a node key; an identity whose
+  signing key is gone is outside what it defends.
+
+LIMITS.
+  - **One message, no ordering.**  Replay is the recipient's own memory of
+    what it opened (§7.8.1), local state no third party checks; lost and
+    reordered messages are the payload path's (§7.10).
+  - **The two encryption secrets are taken separately here** and derive
+    from one root on a device (`wire-format.md` §2.5): a device taken whole
+    loses the recipient's half and its authentication key together.  The
+    lemmas say which secret each property rests on, which is the finer
+    statement.
+  - **A key of low order** (§7.8.1's refused exchange) has no symbolic
+    counterpart: the Diffie-Hellman builtin has no such element.
+  - **Post-quantum confidentiality and classical authentication** (design
+    §14.2.4.2) are one adversary here; a symbolic model has no quantum one.
+  - **The card inside the seal** is the sender's signed key record, taken
+    by the recipient from the adversary's hands and checked: whether it
+    arrived inside the body or was held already is not distinguished.
+================================================================================
+*/
+
+begin
+
+builtins: hashing, symmetric-encryption, asymmetric-encryption, diffie-hellman
+
+/*
+--------------------------------------------------------------------------------
+  IDENTITIES, AND THE RECORDS THEIR KEYS ARE READ FROM
+--------------------------------------------------------------------------------
+  An identity signs, and publishes under its signature the two public keys
+  a sender seals and authenticates against (`wire-format.md` §2.5): an
+  encapsulation key and a sealing-authentication key.  The signed record is
+  a fact only its owner writes, `!EncKey`, and the second rule is its owner
+  being somebody else: whoever holds an identity's signing key publishes
+  keys of their own under it.  Each of the three secrets can be taken by
+  itself, so a lemma says which it rests on.
+*/
+
+rule Register_Identity:
+    [ Fr(~sk), Fr(~kem), Fr(~a) ]
+  --[ Registered($X) ]->
+    [ !Ltk($X, ~sk), !Kem($X, ~kem), !Auth($X, ~a)
+    , !EncKey($X, pk(~kem), 'g'^~a)
+    , Out(<pk(~kem), 'g'^~a>) ]
+
+rule Reveal_Ltk:
+    [ !Ltk($X, ~sk) ]
+  --[ Compromised($X) ]->
+    [ Out(~sk) ]
+
+rule Reveal_Kem:
+    [ !Kem($X, ~kem) ]
+  --[ RevealedKem($X) ]->
+    [ Out(~kem) ]
+
+rule Reveal_Auth:
+    [ !Auth($X, ~a) ]
+  --[ RevealedAuth($X) ]->
+    [ Out(~a) ]
+
+rule Publish_Keys_Under_A_Taken_Key:
+    [ !Ltk($X, ~sk), In(~sk), In(kemx), In(ax) ]
+  --[ FalseKeys($X) ]->
+    [ !EncKey($X, pk(kemx), 'g'^ax) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE NODE'S KEY, ONE PER RECIPIENT (design §14.2.4.3)
+--------------------------------------------------------------------------------
+  A serving node keeps a key for each identity it serves, numbers it, and
+  signs its public half: `!NodeKeyRec`, which whoever holds the node's
+  signing key writes too.  The number is public.
+*/
+
+rule Node_Mints_Key:
+    [ Fr(~nk), Fr(~num) ]
+  --[ NodeKey($N, $R, ~num) ]->
+    [ !NodeSecret($N, $R, ~num, ~nk)
+    , !NodeKeyRec($N, $R, ~num, pk(~nk))
+    , Out(<~num, pk(~nk)>) ]
+
+rule Reveal_NodeKey:
+    [ !NodeSecret($N, $R, num, ~nk) ]
+  --[ RevealedNodeKey($N, $R, num) ]->
+    [ Out(~nk) ]
+
+rule Publish_A_Node_Key_Under_A_Taken_Key:
+    [ !Ltk($N, ~sk), In(~sk), In(nkx), Fr(~num) ]
+  --[ FalseNodeKey($N, $R, ~num) ]->
+    [ !NodeKeyRec($N, $R, ~num, pk(nkx)), Out(~num) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE SENDER SEALS (§7.8.1)
+--------------------------------------------------------------------------------
+  Both keys are read from their owners' records.  The body's fields are the
+  sender and the bytes; the alias, the card and the kind ride with them and
+  change nothing here.
+*/
+
+rule Sender_Seals:
+    let ctR    = aenc(~ssR, ekR)
+        ctN    = aenc(~ssN, nkpub)
+        key    = h(<'seal', ~ssR, ~ssN, $R, $N, num, ctR, ctN>)
+        tk     = h(<'seal-auth', akR^~a, $S, $R>)
+        fields = <$S, ~m>
+        tag    = h(<'tag', tk, ctR, ctN, fields>)
+    in
+    [ Fr(~ssR), Fr(~ssN), Fr(~m)
+    , !Auth($S, ~a)
+    , !EncKey($R, ekR, akR)
+    , !NodeKeyRec($N, $R, num, nkpub) ]
+  --[ Sealed($S, $R, $N, num, ~m, ctR, ctN), HalfMade(~ssR), HalfMade(~ssN) ]->
+    [ Out(<'sealed', $R, $N, num, ctR, ctN, senc(<fields, tag>, key)>) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE NODE OPENS ITS HALF AND HANDS IT ON (§7.10)
+--------------------------------------------------------------------------------
+  What the node learns is `ssN` and nothing else.  It goes to the recipient
+  over the recipient's session, which is private to whoever holds the
+  recipient's signing key: the second rule is that holder being somebody
+  else.
+*/
+
+rule Node_Relays:
+    [ In(<'sealed', $R, $N, num, ctR, aenc(ssN, pk(~nk)), body>)
+    , !NodeSecret($N, $R, num, ~nk) ]
+  --[ Relayed($N, $R, num), HalfOpened(ssN) ]->
+    [ RelayedTo($R, $N, num, ctR, aenc(ssN, pk(~nk)), body, ssN) ]
+
+rule Session_Opened_Under_A_Taken_Key:
+    [ RelayedTo($R, $N, num, ctR, ctN, body, ssN)
+    , !Ltk($R, ~sk), In(~sk) ]
+  --[ SessionTaken($R) ]->
+    [ Out(ssN) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE RECIPIENT OPENS AND ATTRIBUTES (§7.8.1)
+--------------------------------------------------------------------------------
+  Its own half decapsulated, the key derived from both, the body opened,
+  and the tag recomputed under the key of the sender the body names, read
+  from that sender's record.
+*/
+
+rule Recipient_Opens:
+    let ctR    = aenc(ssR, pk(~kem))
+        key    = h(<'seal', ssR, ssN, $R, $N, num, ctR, ctN>)
+        tk     = h(<'seal-auth', akS^~b, S, $R>)
+        fields = <S, m>
+        tag    = h(<'tag', tk, ctR, ctN, fields>)
+    in
+    [ RelayedTo($R, $N, num, ctR, ctN, senc(<fields, tag>, key), ssN)
+    , !Kem($R, ~kem), !Auth($R, ~b)
+    , !EncKey(S, ekS, akS) ]
+  --[ Opened($R, S, m, ctR, ctN) ]->
+    [ ]
+
+/*
+--------------------------------------------------------------------------------
+  LEMMAS
+--------------------------------------------------------------------------------
+*/
+
+// WHERE A HALF THE NODE OPENS CAME FROM.  The node opens whatever is
+// encapsulated to its key, and a session opened under a taken signing key
+// is handed the result, so the prover has to be told that such a secret is
+// either one a sender made, for either half, or one the adversary already
+// had.  Either half, because a recipient's key published falsely may be
+// the node's own, and the sender's first encapsulation is then one the
+// node opens.
+lemma a_half_the_node_opens_was_made_by_a_sender_or_known [sources]:
+  all-traces
+  "All ss #i. HalfOpened(ss) @ #i
+     ==> (Ex #j. HalfMade(ss) @ #j & #j < #i)
+       | (Ex #j. KU(ss) @ #j & #j < #i)"
+
+// The construction runs at all, with nothing taken.
+lemma a_sealed_message_is_opened:
+  exists-trace
+  "Ex R S N num m ctR ctN #i #j.
+       Sealed(S, R, N, num, m, ctR, ctN) @ #i
+     & Opened(R, S, m, ctR, ctN) @ #j
+     & not (Ex X #k. Compromised(X) @ #k)
+     & not (Ex X #k. RevealedKem(X) @ #k)
+     & not (Ex X #k. RevealedAuth(X) @ #k)
+     & not (Ex A B c #k. RevealedNodeKey(A, B, c) @ #k)"
+
+// THE FIRST PROPERTY.  Breaking either half leaves nothing: the plaintext
+// is read only where the recipient's half and the node's half are both
+// lost.  The recipient's signing key is the identity itself, and is the
+// last lemma below.  Mutation: derive the key from `ssR` alone and this
+// falsifies.
+lemma a_message_is_read_only_with_both_halves_lost:
+  all-traces
+  "All S R N num m ctR ctN #i #j.
+       Sealed(S, R, N, num, m, ctR, ctN) @ #i & K(m) @ #j
+     ==> ( (Ex #a. RevealedKem(R) @ #a)
+         & ( (Ex #b. RevealedNodeKey(N, R, num) @ #b)
+           | (Ex #b. Compromised(N) @ #b) ) )
+       | (Ex #c. Compromised(R) @ #c)"
+
+// THE BOUND IS TIGHT.  Both halves taken, no signing key, and the message
+// is read.
+lemma both_halves_lost_is_a_message_read:
+  exists-trace
+  "Ex S R N num m ctR ctN #i #j #a #b.
+       Sealed(S, R, N, num, m, ctR, ctN) @ #i & K(m) @ #j
+     & RevealedKem(R) @ #a & RevealedNodeKey(N, R, num) @ #b
+     & not (Ex X #k. Compromised(X) @ #k)"
+
+// A SIGNING KEY TAKEN IS THE IDENTITY TAKEN.  The recipient's signing key
+// alone reads a message sealed afterwards: neither encryption half is
+// stolen.
+lemma a_signing_key_taken_is_the_identity_taken:
+  exists-trace
+  "Ex S R N num m ctR ctN #i #j #c.
+       Sealed(S, R, N, num, m, ctR, ctN) @ #i & K(m) @ #j
+     & Compromised(R) @ #c
+     & not (Ex X #k. RevealedKem(X) @ #k)
+     & not (Ex A B c2 #k. RevealedNodeKey(A, B, c2) @ #k)
+     & not (Ex #k. Compromised(N) @ #k)
+     & not (Ex #k. Compromised(S) @ #k)"
+
+end

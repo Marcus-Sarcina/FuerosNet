@@ -8,12 +8,10 @@ WHICH TREE THIS IS.  `wire-only/`: a property a third party checks from the
 bytes it receives.  A verifier is handed a query by a party it has no prior
 relationship with, and everything it can rely on is in what arrived.
 
-WHY THIS LEG AND NOT PQXDH.  The models README declares PQXDH unmodelled,
-and it stays that way deliberately: it is adopted rather than designed here
-(design §14.2.4), and analysing it would duplicate its authors' own work at
-high cost.  The query leg is the opposite case -- this project's own
-construction, landed 2026-09-30, carrying a confusion property stated in one
-sentence and checkable from bytes.
+WHY THIS LEG.  It is this project's own construction, landed 2026-09-30,
+carrying a confusion property stated in one sentence and checkable from
+bytes: what nobody else designed, nobody else has analysed.  The payload's
+seal is the other such construction, and `seal.spthy` is its theory.
 
 WHAT IS MODELLED.  `wire-format.md` §5.6's query, to the point where a
 verifier answers:

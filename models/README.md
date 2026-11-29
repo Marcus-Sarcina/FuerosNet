@@ -15,8 +15,8 @@ verification result comes from the tool." Re-run everything with
 ```
 
 Current status: 3 Python assertion families, 5 TLA+ models (invariants +
-temporal properties), and **10 Tamarin theories in three trees** —
-`wire-only/` (42 lemmas), `compliant/` (33) and `local/` (7). Counted from
+temporal properties), and **12 Tamarin theories in three trees** —
+`wire-only/` (50 lemmas), `compliant/` (33) and `local/` (7). Counted from
 what the tool reported in `results/`, not from the source: the
 `compliant/` figure had stood at 29 since before `attach.spthy` and
 `recovery.spthy` grew, and is corrected here [2026-09-29]; `local/` had
@@ -139,13 +139,19 @@ which does not run the models and would fail on a machine that has not.
 
 ## What is not modelled
 
-Named so the green results are read at their size. **The PQXDH payload
-session and the ratchet beneath it** have no symbolic model — the most
-conspicuous gap, the construction being checked byte-for-byte against
-Signal's rather than proved, and one we are **not** closing by preference
-[2026-09-30]: analysing an adopted construction duplicates its authors'
-work, and the reviewer who named the gap recommended this project's own
-constructions ahead of it. `wire-only/query` is the first of those. Also unmodelled: archive mechanics (the chain,
+Named so the green results are read at their size. **The payload's seal is
+this project's own construction** (design §14.2.4, `wire-format.md` §7.8.1)
+[author, 2026-11-19], and a construction designed here is one nobody else has
+analysed, so it is modelled: `wire-only/seal` and `wire-only/seal-tag`
+[author, 2026-11-29], beside `wire-only/query`, the first of the project's
+own to be. **What of the
+payload is still unmodelled**: the recipient's memory of what it opened,
+which is what stops a replay and is local state; loss and reordering on the
+payload path; the refusal of a key of low order, which a symbolic
+Diffie-Hellman has no element for; and the difference between a quantum
+adversary and a classical one, which the design rests the split of
+confidentiality from authentication on (design §14.2.4.2). Also unmodelled:
+archive mechanics (the chain,
 merge and prune), sibling replication consistency, competing-successor forks,
 the memo's ancillary rules, and decay. Social and economic claims are out of
 scope by design, not by omission.
@@ -343,6 +349,36 @@ the honest protocol and so proves every security lemma vacuously.
   else as querier, which §5.6 puts on the transport and whose consequence it
   bounds — a mis-attributed query chooses its own rate-limit bucket, and the
   profile still reaches only the verifier the subject named.
+
+- **`wire-only/seal`** (`wire-format.md` §7.8.1, §7.10; design §14.2.4)
+  — the split seal's confidentiality, added 2026-11-29. One message: two
+  encapsulations, to the recipient's key and to its node's key for it, a
+  message key over both, the node opening its half and handing it on over
+  the recipient's session. **The plaintext is read only where the
+  recipient's half and the node's half are both lost**, and the mutation
+  that derives the key from the recipient's half alone falsifies it. **Two
+  things recorded as `exists-trace` lemmas that verify, because the
+  reachability is the finding**: both halves lost is a message read, so
+  the bound is tight; and the recipient's signing key alone reads a
+  message sealed afterwards with neither half stolen, a false key
+  published under it and a session opened under it, so the split defends
+  an encryption secret and a node key and not an identity whose signing
+  key is gone. A sources lemma says where a half the node opens came from,
+  which the prover needs since the node opens whatever is encapsulated to
+  its key.
+
+- **`wire-only/seal-tag`** (`wire-format.md` §7.8.1; design §14.2.4.2)
+  — the seal's tag, added 2026-11-29, as a theory of its own with **every
+  body handed to the adversary in the clear**, so that attribution is shown
+  to rest on the tag and on nothing the encapsulations do. **What a
+  recipient attributes to a sender, that sender sealed, to that recipient,
+  in those ciphertexts**, and the mutation that takes the ciphertexts out of
+  the tag falsifies it. **One thing recorded as an `exists-trace` lemma that
+  verifies**: the recipient's own authentication secret makes a tag it
+  would accept from a sender who sealed nothing, which is the design's "can
+  prove it to nobody" as far as a symbolic model says it. The two were one
+  theory first, and the attribution lemma did not terminate there: the
+  prover searched for the tag inside the sealed body at every step.
 
 - **`wire-only/currency`** (design §12.6.5) — currency attestation + stapling.
   A relying party takes a key as current only on an unexpired issuance for

@@ -171,7 +171,7 @@ echo "=== 3. Tamarin symbolic protocol models ==="
 #                  physical premise.  Neither tree above fits: there is no
 #                  third party checking bytes, and no single-party obligation.
 for spec in wire-only/attach wire-only/currency wire-only/recovery wire-only/ceremony \
-            wire-only/query \
+            wire-only/query wire-only/seal wire-only/seal-tag \
             compliant/currency compliant/attach compliant/ceremony compliant/recovery \
             local/exchange; do
   t="${spec%%/*}-${spec##*/}"
@@ -313,6 +313,16 @@ MUTATIONS=(
   # one consented query then reaches every verifier the selector cares to
   # try, which is the attack that sentence names.
   'wire-only/query|an_answer_had_the_subjects_consent_for_this_verifier|Eq(addressed, $V)                  // (a) addressed to this verifier|Eq($V, $V)                          // (a) addressed to this verifier'
+  # wire-only/seal -- derive the message key from the recipient's half alone,
+  # at the sender: the recipient's encapsulation key by itself then opens
+  # the message, which is what "breaking either half leaves nothing"
+  # (design s14.2.4) says cannot happen.
+  'wire-only/seal|a_message_is_read_only_with_both_halves_lost|key    = h(<'"'"'seal'"'"', ~ssR, ~ssN, $R, $N, num, ctR, ctN>)|key    = h(<'"'"'seal'"'"', ~ssR, $R, $N, num, ctR, ctN>)'
+  # wire-only/seal-tag -- take the two ciphertexts out of the tag, at both
+  # ends: the sender's own words and tag are carried under ciphertexts of the
+  # adversary's choosing, and the recipient attributes to the sender a
+  # message the sender did not seal in those ciphertexts.
+  'wire-only/seal-tag|an_attributed_message_was_sealed_by_its_sender_to_this_recipient|tag    = h(<'"'"'tag'"'"', tk, ctR, ctN, fields>)|tag    = h(<'"'"'tag'"'"', tk, fields>)'
 )
 
 echo "=== 3c. Theory mutations: each must FALSIFY ==="

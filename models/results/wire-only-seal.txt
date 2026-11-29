@@ -1,0 +1,962 @@
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory RHTNSplitSeal] Theory loaded
+[Theory RHTNSplitSeal] Theory translated
+[Theory RHTNSplitSeal] Derivation checks started
+[Theory RHTNSplitSeal] Derivation checks ended
+[Theory RHTNSplitSeal] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Done
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Done
+theory RHTNSplitSeal
+
+begin
+
+// Function signature and definition of the equational theory E
+
+builtins: diffie-hellman
+functions: adec/2, aenc/2, fst/1, h/1, pair/2, pk/1, sdec/2, senc/2,
+           snd/1
+equations:
+    adec(aenc(x.1, pk(x.2)), x.2) = x.1,
+    fst(<x.1, x.2>) = x.1,
+    sdec(senc(x.1, x.2), x.2) = x.1,
+    snd(<x.1, x.2>) = x.2
+
+rule (modulo E) Register_Identity:
+   [ Fr( ~sk ), Fr( ~kem ), Fr( ~a ) ]
+  --[ Registered( $X ) ]->
+   [
+   !Ltk( $X, ~sk ), !Kem( $X, ~kem ), !Auth( $X, ~a ),
+   !EncKey( $X, pk(~kem), 'g'^~a ), Out( <pk(~kem), 'g'^~a> )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_Ltk:
+   [ !Ltk( $X, ~sk ) ] --[ Compromised( $X ) ]-> [ Out( ~sk ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_Kem:
+   [ !Kem( $X, ~kem ) ] --[ RevealedKem( $X ) ]-> [ Out( ~kem ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_Auth:
+   [ !Auth( $X, ~a ) ] --[ RevealedAuth( $X ) ]-> [ Out( ~a ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Publish_Keys_Under_A_Taken_Key:
+   [ !Ltk( $X, ~sk ), In( ~sk ), In( kemx ), In( ax ) ]
+  --[ FalseKeys( $X ) ]->
+   [ !EncKey( $X, pk(kemx), 'g'^ax ) ]
+
+  /*
+  rule (modulo AC) Publish_Keys_Under_A_Taken_Key:
+     [ !Ltk( $X, ~sk ), In( ~sk ), In( kemx ), In( ax ) ]
+    --[ FalseKeys( $X ) ]->
+     [ !EncKey( $X, pk(kemx), z ) ]
+    variants (modulo AC)
+    1. ax    = ax.6
+       z     = 'g'^ax.6
+    
+    2. ax    = one
+       z     = 'g'
+  */
+
+rule (modulo E) Node_Mints_Key:
+   [ Fr( ~nk ), Fr( ~num ) ]
+  --[ NodeKey( $N, $R, ~num ) ]->
+   [
+   !NodeSecret( $N, $R, ~num, ~nk ), !NodeKeyRec( $N, $R, ~num, pk(~nk) ),
+   Out( <~num, pk(~nk)> )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Reveal_NodeKey:
+   [ !NodeSecret( $N, $R, num, ~nk ) ]
+  --[ RevealedNodeKey( $N, $R, num ) ]->
+   [ Out( ~nk ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Publish_A_Node_Key_Under_A_Taken_Key:
+   [ !Ltk( $N, ~sk ), In( ~sk ), In( nkx ), Fr( ~num ) ]
+  --[ FalseNodeKey( $N, $R, ~num ) ]->
+   [ !NodeKeyRec( $N, $R, ~num, pk(nkx) ), Out( ~num ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Sender_Seals:
+   [
+   Fr( ~ssR ), Fr( ~ssN ), Fr( ~m ), !Auth( $S, ~a ),
+   !EncKey( $R, ekR, akR ), !NodeKeyRec( $N, $R, num, nkpub )
+   ]
+  --[
+  Sealed( $S, $R, $N, num, ~m, aenc(~ssR, ekR), aenc(~ssN, nkpub) ),
+  HalfMade( ~ssR ), HalfMade( ~ssN )
+  ]->
+   [
+   Out( <'sealed', $R, $N, num, aenc(~ssR, ekR), aenc(~ssN, nkpub), 
+         senc(<<$S, ~m>, 
+               h(<'tag', h(<'seal-auth', akR^~a, $S, $R>), aenc(~ssR, ekR), 
+                  aenc(~ssN, nkpub), $S, ~m>)
+              >,
+              h(<'seal', ~ssR, ~ssN, $R, $N, num, aenc(~ssR, ekR), aenc(~ssN, nkpub)>))
+        >
+   )
+   ]
+
+  /*
+  rule (modulo AC) Sender_Seals:
+     [
+     Fr( ~ssR ), Fr( ~ssN ), Fr( ~m ), !Auth( $S, ~a ),
+     !EncKey( $R, ekR, akR ), !NodeKeyRec( $N, $R, num, nkpub )
+     ]
+    --[
+    Sealed( $S, $R, $N, num, ~m, aenc(~ssR, ekR), aenc(~ssN, nkpub) ),
+    HalfMade( ~ssR ), HalfMade( ~ssN )
+    ]->
+     [
+     Out( <'sealed', $R, $N, num, aenc(~ssR, ekR), aenc(~ssN, nkpub), 
+           senc(<<$S, ~m>, 
+                 h(<'tag', h(<'seal-auth', z, $S, $R>), aenc(~ssR, ekR), 
+                    aenc(~ssN, nkpub), $S, ~m>)
+                >,
+                h(<'seal', ~ssR, ~ssN, $R, $N, num, aenc(~ssR, ekR), aenc(~ssN, nkpub)>))
+          >
+     )
+     ]
+    variants (modulo AC)
+    1. ~a    = ~a.21
+       akR   = akR.25
+       z     = akR.25^~a.21
+    
+    2. ~a    = ~a.28
+       akR   = z.39^inv(~a.28)
+       z     = z.39
+    
+    3. ~a    = ~a.57
+       akR   = x.108^x.109
+       z     = x.108^(~a.57*x.109)
+    
+    4. ~a    = ~a.61
+       akR   = x.116^inv((~a.61*x.117))
+       z     = x.116^inv(x.117)
+    
+    5. ~a    = ~a.61
+       akR   = x.116^(x.117*inv(~a.61))
+       z     = x.116^x.117
+    
+    6. ~a    = ~a.62
+       akR   = x.117^(x.118*inv((~a.62*x.119)))
+       z     = x.117^(x.118*inv(x.119))
+    
+    7. akR   = DH_neutral
+       z     = DH_neutral
+  */
+
+rule (modulo E) Node_Relays:
+   [
+   In( <'sealed', $R, $N, num, ctR, aenc(ssN, pk(~nk)), body> ),
+   !NodeSecret( $N, $R, num, ~nk )
+   ]
+  --[ Relayed( $N, $R, num ), HalfOpened( ssN ) ]->
+   [ RelayedTo( $R, $N, num, ctR, aenc(ssN, pk(~nk)), body, ssN ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Session_Opened_Under_A_Taken_Key:
+   [
+   RelayedTo( $R, $N, num, ctR, ctN, body, ssN ), !Ltk( $R, ~sk ), In( ~sk )
+   ]
+  --[ SessionTaken( $R ) ]->
+   [ Out( ssN ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Recipient_Opens:
+   [
+   RelayedTo( $R, $N, num, aenc(ssR, pk(~kem)), ctN,
+              senc(<<S, m>, 
+                    h(<'tag', h(<'seal-auth', akS^~b, S, $R>), aenc(ssR, pk(~kem)), ctN, S, m
+                      >)
+                   >,
+                   h(<'seal', ssR, ssN, $R, $N, num, aenc(ssR, pk(~kem)), ctN>)),
+              ssN
+   ),
+   !Kem( $R, ~kem ), !Auth( $R, ~b ), !EncKey( S, ekS, akS )
+   ]
+  --[ Opened( $R, S, m, aenc(ssR, pk(~kem)), ctN ) ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Recipient_Opens:
+     [
+     RelayedTo( $R, $N, num, aenc(ssR, pk(~kem)), ctN,
+                senc(<<S, m>, 
+                      h(<'tag', h(<'seal-auth', z, S, $R>), aenc(ssR, pk(~kem)), ctN, S, m>)>,
+                     h(<'seal', ssR, ssN, $R, $N, num, aenc(ssR, pk(~kem)), ctN>)),
+                ssN
+     ),
+     !Kem( $R, ~kem ), !Auth( $R, ~b ), !EncKey( S, ekS, akS )
+     ]
+    --[ Opened( $R, S, m, aenc(ssR, pk(~kem)), ctN ) ]->
+     [ ]
+    variants (modulo AC)
+    1. ~b    = ~b.20
+       akS   = akS.23
+       z     = akS.23^~b.20
+    
+    2. ~b    = ~b.29
+       akS   = z.41^inv(~b.29)
+       z     = z.41
+    
+    3. ~b    = ~b.46
+       akS   = x.87^x.88
+       z     = x.87^(~b.46*x.88)
+    
+    4. ~b    = ~b.49
+       akS   = x.93^inv((~b.49*x.94))
+       z     = x.93^inv(x.94)
+    
+    5. ~b    = ~b.49
+       akS   = x.93^(x.94*inv(~b.49))
+       z     = x.93^x.94
+    
+    6. ~b    = ~b.50
+       akS   = x.94^(x.95*inv((~b.50*x.96)))
+       z     = x.94^(x.95*inv(x.96))
+    
+    7. akS   = DH_neutral
+       z     = DH_neutral
+  */
+
+lemma a_half_the_node_opens_was_made_by_a_sender_or_known [sources]:
+  all-traces
+  "∀ ss #i.
+    (HalfOpened( ss ) @ #i) ⇒
+    ((∃ #j. (HalfMade( ss ) @ #j) ∧ (#j < #i)) ∨
+     (∃ #j. (!KU( ss ) @ #j) ∧ (#j < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ ss #i.
+  (HalfOpened( ss ) @ #i)
+ ∧
+  (∀ #j. (HalfMade( ss ) @ #j) ⇒ ¬(#j < #i)) ∧
+  (∀ #j. (!KU( ss ) @ #j) ⇒ ¬(#j < #i))"
+*/
+induction
+  case empty_trace
+  by contradiction /* from formulas */
+next
+  case non_empty_trace
+  solve( (last(#i))  ∥
+         (∃ #j. (HalfMade( ss ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #i))  ∥
+         (∃ #j. (!KU( ss ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #i)) )
+    case case_1
+    solve( !NodeSecret( $N, $R, num, ~nk ) ▶₁ #i )
+      case Node_Mints_Key
+      solve( !KU( ~num ) @ #vk.7 )
+        case Node_Mints_Key
+        solve( !KU( aenc(ss, pk(~nk)) ) @ #vk.11 )
+          case Sender_Seals_case_1
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_2
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_3
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_4
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_5
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_6
+          by contradiction /* from formulas */
+        next
+          case Session_Opened_Under_A_Taken_Key
+          solve( (∃ #j. (HalfMade( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.3))  ∥
+                 (∃ #j. (!KU( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.3)) )
+            case case_1
+            solve( HalfMade( t ) @ #j )
+              case Sender_Seals_case_1
+              by contradiction /* impossible chain */
+            next
+              case Sender_Seals_case_2
+              by contradiction /* impossible chain */
+            qed
+          next
+            case case_2
+            by contradiction /* cyclic */
+          qed
+        next
+          case c_aenc
+          by contradiction /* from formulas */
+        qed
+      next
+        case Sender_Seals_case_1
+        solve( !KU( aenc(ss, pk(~nk)) ) @ #vk.11 )
+          case Sender_Seals_case_1
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_2
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_3
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_4
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_5
+          by contradiction /* from formulas */
+        next
+          case Sender_Seals_case_6
+          by contradiction /* from formulas */
+        next
+          case Session_Opened_Under_A_Taken_Key
+          solve( (∃ #j. (HalfMade( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.9))  ∥
+                 (∃ #j. (!KU( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.9)) )
+            case case_1
+            solve( HalfMade( t ) @ #j )
+              case Sender_Seals_case_1
+              by contradiction /* impossible chain */
+            next
+              case Sender_Seals_case_2
+              by contradiction /* impossible chain */
+            qed
+          next
+            case case_2
+            by contradiction /* cyclic */
+          qed
+        next
+          case c_aenc
+          by contradiction /* from formulas */
+        qed
+      next
+        case Sender_Seals_case_2
+        solve( !KU( ~sk.1 ) @ #vk.13 )
+          case Reveal_Ltk
+          solve( splitEqs(1) )
+            case split_case_1
+            solve( !KU( aenc(ss, pk(~nk)) ) @ #vk.12 )
+              case Sender_Seals_case_1
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_2
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_3
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_4
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_5
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_6
+              by contradiction /* from formulas */
+            next
+              case Session_Opened_Under_A_Taken_Key
+              solve( (∃ #j. (HalfMade( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.11))  ∥
+                     (∃ #j. (!KU( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.11)) )
+                case case_1
+                solve( HalfMade( t ) @ #j )
+                  case Sender_Seals_case_1
+                  by contradiction /* impossible chain */
+                next
+                  case Sender_Seals_case_2
+                  by contradiction /* impossible chain */
+                qed
+              next
+                case case_2
+                by contradiction /* cyclic */
+              qed
+            next
+              case c_aenc
+              by contradiction /* from formulas */
+            qed
+          next
+            case split_case_2
+            solve( !KU( aenc(ss, pk(~nk)) ) @ #vk.12 )
+              case Sender_Seals_case_1
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_2
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_3
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_4
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_5
+              by contradiction /* from formulas */
+            next
+              case Sender_Seals_case_6
+              by contradiction /* from formulas */
+            next
+              case Session_Opened_Under_A_Taken_Key
+              solve( (∃ #j. (HalfMade( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.11))  ∥
+                     (∃ #j. (!KU( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.11)) )
+                case case_1
+                solve( HalfMade( t ) @ #j )
+                  case Sender_Seals_case_1
+                  by contradiction /* impossible chain */
+                next
+                  case Sender_Seals_case_2
+                  by contradiction /* impossible chain */
+                qed
+              next
+                case case_2
+                by contradiction /* cyclic */
+              qed
+            next
+              case c_aenc
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Session_Opened_Under_A_Taken_Key
+          solve( (∃ #j. (HalfMade( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.10))  ∥
+                 (∃ #j. (!KU( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.10)) )
+            case case_1
+            solve( HalfMade( t ) @ #j )
+              case Sender_Seals_case_1
+              by solve( (#vl.1, 0) ~~> (#vk.1, 0) )
+            next
+              case Sender_Seals_case_2
+              by solve( (#vl.1, 0) ~~> (#vk.1, 0) )
+            qed
+          next
+            case case_2
+            by contradiction /* cyclic */
+          qed
+        qed
+      next
+        case Session_Opened_Under_A_Taken_Key
+        solve( (∃ #j. (HalfMade( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.2))  ∥
+               (∃ #j. (!KU( t ) @ #j) ∧ (¬(last(#j))) ∧ (#j < #vr.2)) )
+          case case_1
+          solve( HalfMade( t ) @ #j )
+            case Sender_Seals_case_1
+            by solve( (#vl, 0) ~~> (#vk, 0) )
+          next
+            case Sender_Seals_case_2
+            by solve( (#vl, 0) ~~> (#vk, 0) )
+          qed
+        next
+          case case_2
+          by contradiction /* cyclic */
+        qed
+      qed
+    qed
+  next
+    case case_2
+    by contradiction /* from formulas */
+  next
+    case case_3
+    by contradiction /* from formulas */
+  qed
+qed
+
+lemma a_sealed_message_is_opened:
+  exists-trace
+  "∃ R S N num m ctR ctN #i #j.
+    (((((Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧
+        (Opened( R, S, m, ctR, ctN ) @ #j)) ∧
+       (¬(∃ X #k. Compromised( X ) @ #k))) ∧
+      (¬(∃ X #k. RevealedKem( X ) @ #k))) ∧
+     (¬(∃ X #k. RevealedAuth( X ) @ #k))) ∧
+    (¬(∃ A B c #k. RevealedNodeKey( A, B, c ) @ #k))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ R S N num m ctR ctN #i #j.
+  (Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧
+  (Opened( R, S, m, ctR, ctN ) @ #j)
+ ∧
+  (∀ X #k. (Compromised( X ) @ #k) ⇒ ⊥) ∧
+  (∀ X #k. (RevealedKem( X ) @ #k) ⇒ ⊥) ∧
+  (∀ X #k. (RevealedAuth( X ) @ #k) ⇒ ⊥) ∧
+  (∀ A B c #k. (RevealedNodeKey( A, B, c ) @ #k) ⇒ ⊥)"
+*/
+simplify
+solve( !Auth( $S, ~a ) ▶₃ #i )
+  case Register_Identity
+  solve( !EncKey( $R, pk(~kem), akR ) ▶₄ #i )
+    case Register_Identity
+    solve( !NodeKeyRec( $N, $R, num, nkpub ) ▶₅ #i )
+      case Node_Mints_Key
+      solve( RelayedTo( $R, $N.1, num.1, aenc(~ssR, pk(~kem)),
+                        aenc(~ssN, pk(~nk)),
+                        senc(<<$S, ~m>, 
+                              h(<'tag', h(<'seal-auth', z, $S, $R>), aenc(~ssR, pk(~kem)), 
+                                 aenc(~ssN, pk(~nk)), $S, ~m>)
+                             >,
+                             h(<'seal', ~ssR, ssN.1, $R, $N.1, num.1, aenc(~ssR, pk(~kem)), 
+                                aenc(~ssN, pk(~nk))>)),
+                        ssN.1
+             ) ▶₀ #j )
+        case Node_Relays
+        solve( !Kem( $R, ~kem ) ▶₁ #j )
+          case Register_Identity
+          solve( !Auth( $R, ~b ) ▶₂ #j )
+            case Register_Identity
+            solve( !EncKey( $S, ekS, akS ) ▶₃ #j )
+              case Register_Identity
+              solve( !KU( senc(<<$S, ~m>, 
+                                h(<'tag', h(<'seal-auth', 'g'^(~b*~a.2), $S, $R>), aenc(~ssR, pk(~kem)), 
+                                   aenc(~ssN, pk(~nk)), $S, ~m>)
+                               >,
+                               h(<'seal', ~ssR, ~ssN, $R, $N, ~num, aenc(~ssR, pk(~kem)), 
+                                  aenc(~ssN, pk(~nk))>))
+                     ) @ #vk.12 )
+                case Sender_Seals_case_1
+                solve( !KU( ~num ) @ #vk.8 )
+                  case Node_Mints_Key
+                  solve( !KU( aenc(~ssR, pk(~kem)) ) @ #vk.11 )
+                    case Sender_Seals
+                    solve( !KU( aenc(~ssN, pk(~nk)) ) @ #vk.12 )
+                      case Sender_Seals
+                      SOLVED // trace found
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma a_message_is_read_only_with_both_halves_lost:
+  all-traces
+  "∀ S R N num m ctR ctN #i #j.
+    ((Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧ (K( m ) @ #j)) ⇒
+    (((∃ #a. RevealedKem( R ) @ #a) ∧
+      ((∃ #b. RevealedNodeKey( N, R, num ) @ #b) ∨
+       (∃ #b. Compromised( N ) @ #b))) ∨
+     (∃ #c. Compromised( R ) @ #c))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ S R N num m ctR ctN #i #j.
+  (Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧ (K( m ) @ #j)
+ ∧
+  (((∀ #a. (RevealedKem( R ) @ #a) ⇒ ⊥) ∨
+    ((∀ #b. (RevealedNodeKey( N, R, num ) @ #b) ⇒ ⊥) ∧
+     (∀ #b. (Compromised( N ) @ #b) ⇒ ⊥)))) ∧
+  (∀ #c. (Compromised( R ) @ #c) ⇒ ⊥)"
+*/
+simplify
+solve( (∀ #a. (RevealedKem( $R ) @ #a) ⇒ ⊥)  ∥
+       ((∀ #b. (RevealedNodeKey( $N, $R, num ) @ #b) ⇒ ⊥) ∧
+        (∀ #b. (Compromised( $N ) @ #b) ⇒ ⊥)) )
+  case case_1
+  solve( !Auth( $S, ~a ) ▶₃ #i )
+    case Register_Identity
+    solve( !EncKey( $R, ekR, akR ) ▶₄ #i )
+      case Publish_Keys_Under_A_Taken_Key
+      solve( !NodeKeyRec( $N, $R, num, nkpub ) ▶₅ #i )
+        case Node_Mints_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( ~sk.1 ) @ #vk.1 )
+            case Reveal_Ltk
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Publish_A_Node_Key_Under_A_Taken_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( ~sk.1 ) @ #vk.1 )
+            case Reveal_Ltk
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    next
+      case Register_Identity
+      solve( !NodeKeyRec( $N, $R, num, nkpub ) ▶₅ #i )
+        case Node_Mints_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( h(<'seal', ~ssR, ~ssN, $R, $N, ~num, aenc(~ssR, pk(~kem)), 
+                         aenc(~ssN, pk(~nk))>)
+                 ) @ #vk.1 )
+            case c_h
+            solve( !KU( ~ssR ) @ #vk.5 )
+              case Sender_Seals
+              solve( !KU( ~ssN ) @ #vk.7 )
+                case Sender_Seals
+                solve( !KU( ~kem ) @ #vk.17 )
+                  case Reveal_Kem
+                  by contradiction /* from formulas */
+                qed
+              next
+                case Session_Opened_Under_A_Taken_Key
+                solve( !KU( ~kem ) @ #vk.17 )
+                  case Reveal_Kem
+                  by contradiction /* from formulas */
+                qed
+              qed
+            next
+              case Session_Opened_Under_A_Taken_Key
+              solve( !KU( ~ssN ) @ #vk.7 )
+                case Sender_Seals
+                solve( !KU( ~sk.2 ) @ #vk.17 )
+                  case Reveal_Ltk
+                  solve( !KU( ~nk ) @ #vk.31 )
+                    case Reveal_NodeKey
+                    solve( !KU( aenc(~ssR, pk(~nk.1)) ) @ #vk.30 )
+                      case c_aenc
+                      by contradiction /* cyclic */
+                    qed
+                  qed
+                qed
+              next
+                case Session_Opened_Under_A_Taken_Key
+                solve( !KU( ~sk.2 ) @ #vk.17 )
+                  case Reveal_Ltk
+                  solve( !KU( ~sk.3 ) @ #vk.32 )
+                    case Reveal_Ltk
+                    solve( !KU( aenc(~ssR, pk(~nk.1)) ) @ #vk.31 )
+                      case c_aenc
+                      by contradiction /* cyclic */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      next
+        case Publish_A_Node_Key_Under_A_Taken_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( ~sk.2 ) @ #vk.1 )
+            case Reveal_Ltk
+            solve( !KU( h(<'seal', ~ssR, ~ssN, $R, $N, ~num, aenc(~ssR, pk(~kem)), 
+                           aenc(~ssN, pk(nkx))>)
+                   ) @ #vk.3 )
+              case c_h
+              solve( !KU( ~ssR ) @ #vk.7 )
+                case Sender_Seals
+                solve( !KU( ~ssN ) @ #vk.9 )
+                  case Sender_Seals
+                  solve( !KU( ~kem ) @ #vk.19 )
+                    case Reveal_Kem
+                    by contradiction /* from formulas */
+                  qed
+                next
+                  case Session_Opened_Under_A_Taken_Key
+                  solve( !KU( ~kem ) @ #vk.19 )
+                    case Reveal_Kem
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case Session_Opened_Under_A_Taken_Key
+                solve( !KU( ~ssN ) @ #vk.9 )
+                  case Sender_Seals
+                  solve( !KU( ~sk.3 ) @ #vk.19 )
+                    case Reveal_Ltk
+                    solve( !KU( aenc(~ssR, pk(~nk)) ) @ #vk.31 )
+                      case c_aenc
+                      by contradiction /* cyclic */
+                    qed
+                  qed
+                next
+                  case Session_Opened_Under_A_Taken_Key
+                  solve( !KU( ~sk.3 ) @ #vk.19 )
+                    case Reveal_Ltk
+                    solve( !KU( ~sk.4 ) @ #vk.34 )
+                      case Reveal_Ltk
+                      solve( !KU( aenc(~ssR, pk(~nk)) ) @ #vk.33 )
+                        case c_aenc
+                        by contradiction /* cyclic */
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+next
+  case case_2
+  solve( !Auth( $S, ~a ) ▶₃ #i )
+    case Register_Identity
+    solve( !EncKey( $R, ekR, akR ) ▶₄ #i )
+      case Publish_Keys_Under_A_Taken_Key
+      solve( !NodeKeyRec( $N, $R, num, nkpub ) ▶₅ #i )
+        case Node_Mints_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( ~sk.1 ) @ #vk.1 )
+            case Reveal_Ltk
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Publish_A_Node_Key_Under_A_Taken_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( ~sk.1 ) @ #vk.1 )
+            case Reveal_Ltk
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    next
+      case Register_Identity
+      solve( !NodeKeyRec( $N, $R, num, nkpub ) ▶₅ #i )
+        case Node_Mints_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( h(<'seal', ~ssR, ~ssN, $R, $N, ~num, aenc(~ssR, pk(~kem)), 
+                         aenc(~ssN, pk(~nk))>)
+                 ) @ #vk.1 )
+            case c_h
+            solve( !KU( ~ssR ) @ #vk.5 )
+              case Sender_Seals
+              solve( !KU( ~ssN ) @ #vk.7 )
+                case Sender_Seals
+                solve( !KU( ~kem ) @ #vk.17 )
+                  case Reveal_Kem
+                  solve( !KU( ~nk ) @ #vk.18 )
+                    case Reveal_NodeKey
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case Session_Opened_Under_A_Taken_Key
+                solve( !KU( ~kem ) @ #vk.17 )
+                  case Reveal_Kem
+                  solve( !KU( ~sk.2 ) @ #vk.18 )
+                    case Reveal_Ltk
+                    solve( !KU( aenc(~ssN, pk(~nk.1)) ) @ #vk.30 )
+                      case Sender_Seals
+                      by contradiction /* from formulas */
+                    next
+                      case c_aenc
+                      by contradiction /* cyclic */
+                    qed
+                  qed
+                qed
+              qed
+            next
+              case Session_Opened_Under_A_Taken_Key
+              solve( !KU( ~ssN ) @ #vk.7 )
+                case Sender_Seals
+                solve( !KU( ~sk.2 ) @ #vk.17 )
+                  case Reveal_Ltk
+                  solve( !KU( ~nk ) @ #vk.31 )
+                    case Reveal_NodeKey
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case Session_Opened_Under_A_Taken_Key
+                solve( !KU( ~sk.2 ) @ #vk.17 )
+                  case Reveal_Ltk
+                  solve( !KU( ~sk.3 ) @ #vk.32 )
+                    case Reveal_Ltk
+                    solve( !KU( aenc(~ssR, pk(~nk.1)) ) @ #vk.31 )
+                      case c_aenc
+                      by contradiction /* cyclic */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      next
+        case Publish_A_Node_Key_Under_A_Taken_Key
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( ~sk.2 ) @ #vk.1 )
+            case Reveal_Ltk
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma both_halves_lost_is_a_message_read:
+  exists-trace
+  "∃ S R N num m ctR ctN #i #j #a #b.
+    ((((Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧ (K( m ) @ #j)) ∧
+      (RevealedKem( R ) @ #a)) ∧
+     (RevealedNodeKey( N, R, num ) @ #b)) ∧
+    (¬(∃ X #k. Compromised( X ) @ #k))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ S R N num m ctR ctN #i #j #a #b.
+  (Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧
+  (K( m ) @ #j) ∧
+  (RevealedKem( R ) @ #a) ∧
+  (RevealedNodeKey( N, R, num ) @ #b)
+ ∧
+  ∀ X #k. (Compromised( X ) @ #k) ⇒ ⊥"
+*/
+simplify
+solve( !Auth( $S, ~a ) ▶₃ #i )
+  case Register_Identity
+  solve( !EncKey( $R, ekR, akR ) ▶₄ #i )
+    case Register_Identity
+    solve( !NodeKeyRec( $N, $R, num, nkpub ) ▶₅ #i )
+      case Node_Mints_Key
+      solve( !Kem( $R, ~kem.2 ) ▶₀ #a.2 )
+        case Register_Identity
+        solve( !NodeSecret( $N, $R, ~num, ~nk ) ▶₀ #b )
+          case Node_Mints_Key
+          solve( !KU( ~m ) @ #vk )
+            case Sender_Seals
+            solve( !KU( h(<'seal', ~ssR, ~ssN, $R, $N, ~num, aenc(~ssR, pk(~kem)), 
+                           aenc(~ssN, pk(~nk))>)
+                   ) @ #vk.1 )
+              case c_h
+              solve( !KU( ~ssR ) @ #vk.5 )
+                case Sender_Seals
+                solve( !KU( ~ssN ) @ #vk.7 )
+                  case Sender_Seals
+                  solve( !KU( ~kem ) @ #vk.17 )
+                    case Reveal_Kem
+                    solve( !KU( ~num ) @ #vk.14 )
+                      case Node_Mints_Key
+                      solve( !KU( ~nk ) @ #vk.18 )
+                        case Reveal_NodeKey
+                        solve( !KU( aenc(~ssR, pk(~kem)) ) @ #vk.16 )
+                          case Sender_Seals_case_1
+                          solve( !KU( aenc(~ssN, pk(~nk)) ) @ #vk.17 )
+                            case Sender_Seals_case_1
+                            SOLVED // trace found
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma a_signing_key_taken_is_the_identity_taken:
+  exists-trace
+  "∃ S R N num m ctR ctN #i #j #c.
+    ((((((Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧ (K( m ) @ #j)) ∧
+        (Compromised( R ) @ #c)) ∧
+       (¬(∃ X #k. RevealedKem( X ) @ #k))) ∧
+      (¬(∃ A B c2 #k. RevealedNodeKey( A, B, c2 ) @ #k))) ∧
+     (¬(∃ #k. Compromised( N ) @ #k))) ∧
+    (¬(∃ #k. Compromised( S ) @ #k))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ S R N num m ctR ctN #i #j #c.
+  (Sealed( S, R, N, num, m, ctR, ctN ) @ #i) ∧
+  (K( m ) @ #j) ∧
+  (Compromised( R ) @ #c)
+ ∧
+  (∀ X #k. (RevealedKem( X ) @ #k) ⇒ ⊥) ∧
+  (∀ A B c2 #k. (RevealedNodeKey( A, B, c2 ) @ #k) ⇒ ⊥) ∧
+  (∀ #k. (Compromised( N ) @ #k) ⇒ ⊥) ∧
+  (∀ #k. (Compromised( S ) @ #k) ⇒ ⊥)"
+*/
+simplify
+solve( !Auth( $S, ~a ) ▶₃ #i )
+  case Register_Identity
+  solve( !EncKey( $R, ekR, akR ) ▶₄ #i )
+    case Publish_Keys_Under_A_Taken_Key
+    solve( !NodeKeyRec( $N, $R, num, nkpub ) ▶₅ #i )
+      case Node_Mints_Key
+      solve( !Ltk( $R, ~sk ) ▶₀ #c )
+        case Register_Identity
+        solve( !KU( ~m ) @ #vk )
+          case Sender_Seals
+          solve( !KU( ~sk.2 ) @ #vk.1 )
+            case Reveal_Ltk
+            solve( splitEqs(2) )
+              case split_case_1
+              solve( !KU( h(<'seal', ~ssR, ~ssN, $R, $N, ~num, aenc(~ssR, pk(kemx)), 
+                             aenc(~ssN, pk(~nk))>)
+                     ) @ #vk.4 )
+                case c_h
+                solve( !KU( ~ssR ) @ #vk.8 )
+                  case Sender_Seals
+                  solve( !KU( ~ssN ) @ #vk.10 )
+                    case Session_Opened_Under_A_Taken_Key
+                    solve( !KU( ~sk.3 ) @ #vk.20 )
+                      case Reveal_Ltk
+                      solve( !KU( aenc(~ssN, pk(~nk.1)) ) @ #vk.32 )
+                        case Sender_Seals
+                        solve( !KU( ~num ) @ #vk.22 )
+                          case Node_Mints_Key
+                          solve( !KU( aenc(~ssR, pk(kemx)) ) @ #vk.20 )
+                            case Sender_Seals
+                            SOLVED // trace found
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.12.0
+Maude version 3.5.1
+Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
+Compiled at: 2026-03-07 14:22:39.174278293 UTC
+*/
+
+end
+
+==============================================================================
+summary of summaries:
+
+analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/seal.spthy
+
+  processing time: 115.74s
+  
+  a_half_the_node_opens_was_made_by_a_sender_or_known (all-traces): verified (71 steps)
+  a_sealed_message_is_opened (exists-trace): verified (13 steps)
+  a_message_is_read_only_with_both_halves_lost (all-traces): verified (79 steps)
+  both_halves_lost_is_a_message_read (exists-trace): verified (16 steps)
+  a_signing_key_taken_is_the_identity_taken (exists-trace): verified (16 steps)
+
+==============================================================================

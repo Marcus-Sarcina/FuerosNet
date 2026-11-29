@@ -1,0 +1,174 @@
+theory RHTNSealTag
+/*
+================================================================================
+  RHTN split seal, the tag -- symbolic analysis (Tamarin)
+================================================================================
+
+WHICH TREE THIS IS.  `wire-only/`: what a recipient can rely on from the
+bytes that reach it and its own keys.
+
+WHAT THIS IS THE OTHER HALF OF.  `seal.spthy` takes the design's first
+sentence about the seal, that a message is read only with both halves.
+This takes the second (design §14.2.4.2):
+
+  "It knows who sealed the message and can prove it to nobody, because it
+   could have computed the same tag itself."
+
+WHAT IS MODELLED.  `wire-format.md` §7.8.1's tag and nothing around it.  A
+sender seals a message to a recipient: two ciphertexts, the body's fields,
+and a tag over all three, keyed by the X25519 exchange between the sender's
+sealing-authentication key and the recipient's, with both keyhashes.  The
+recipient recomputes the tag under the key of the sender the body names,
+read from a record that sender signed (§2.5).
+
+THE ADVERSARY IS HANDED EVERY BODY IN THE CLEAR, and that is the point.
+The seal's confidentiality is `seal.spthy`'s to establish; here the fields
+and the tag of every message are sent in the open, and so are both
+ciphertexts, which stand as two fresh values.  An attribution that holds
+against that adversary rests on the tag and on nothing the encapsulations
+do, so it is the stronger statement and the smaller theory.
+
+WHAT IS ESTABLISHED.
+
+  `an_attributed_message_was_sealed_by_its_sender_to_this_recipient` --
+  a message a recipient attributes to a sender was sealed by that sender,
+  to that recipient, IN THOSE CIPHERTEXTS.  Mutation-tested: take the two
+  ciphertexts out of the tag and it falsifies, the sender's own words and
+  tag carried under ciphertexts of the adversary's choosing, which the
+  recipient's memory of what it opened (§7.8.1) does not then recognise.
+
+WHAT IS NOT, recorded as an `exists-trace` lemma that VERIFIES, because the
+reachability is the finding:
+
+  `the_recipient_can_make_a_tag_it_would_accept` -- with the recipient's
+  own authentication secret and nothing of the sender's, a message is
+  attributed to a sender who sealed nothing.  This is the design's "can
+  prove it to nobody" as far as a symbolic model says it: a transcript that
+  verifies is one the recipient could have written.
+
+LIMITS.
+  - **A key of low order** (§7.8.1's refused exchange) has no symbolic
+    counterpart: the Diffie-Hellman builtin has no such element.
+  - **Classical authentication** (design §14.2.4.2): a quantum adversary
+    forges a message as someone, and a symbolic model has no such
+    adversary.
+  - **Replay** is the recipient's own memory of what it opened, local state
+    this tree does not model: the same message is attributed twice here.
+  - **The card inside the seal** is the sender's signed key record: whether
+    it arrived inside the body or was held already is not distinguished.
+================================================================================
+*/
+
+begin
+
+builtins: hashing, diffie-hellman
+
+/*
+--------------------------------------------------------------------------------
+  IDENTITIES, AND THE RECORD AN AUTHENTICATION KEY IS READ FROM
+--------------------------------------------------------------------------------
+  An identity publishes its sealing-authentication key under its signature
+  (`wire-format.md` §2.5).  The signed record is a fact only its owner
+  writes, `!AuthRec`, and the last rule is its owner being somebody else:
+  whoever holds an identity's signing key publishes a key of their own
+  under it.
+*/
+
+rule Register_Identity:
+    [ Fr(~sk), Fr(~a) ]
+  --[ Registered($X) ]->
+    [ !Ltk($X, ~sk), !Auth($X, ~a), !AuthRec($X, 'g'^~a), Out('g'^~a) ]
+
+rule Reveal_Ltk:
+    [ !Ltk($X, ~sk) ]
+  --[ Compromised($X) ]->
+    [ Out(~sk) ]
+
+rule Reveal_Auth:
+    [ !Auth($X, ~a) ]
+  --[ RevealedAuth($X) ]->
+    [ Out(~a) ]
+
+rule Publish_A_Key_Under_A_Taken_Key:
+    [ !Ltk($X, ~sk), In(~sk), In(ax) ]
+  --[ FalseKey($X) ]->
+    [ !AuthRec($X, 'g'^ax) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE SENDER SEALS, AND EVERYTHING IS SENT IN THE OPEN
+--------------------------------------------------------------------------------
+*/
+
+rule Sender_Seals:
+    let ctR    = ~encR
+        ctN    = ~encN
+        tk     = h(<'seal-auth', akR^~a, $S, $R>)
+        fields = <$S, ~m>
+        tag    = h(<'tag', tk, ctR, ctN, fields>)
+    in
+    [ Fr(~m), Fr(~encR), Fr(~encN)
+    , !Auth($S, ~a)
+    , !AuthRec($R, akR) ]
+  --[ Sealed($S, $R, ~m, ctR, ctN) ]->
+    [ Out(<ctR, ctN, fields, tag>) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE RECIPIENT ATTRIBUTES
+--------------------------------------------------------------------------------
+  Whatever arrives, from anyone: the tag recomputed under the key of the
+  sender the body names.
+*/
+
+rule Recipient_Attributes:
+    let tk     = h(<'seal-auth', akS^~b, S, $R>)
+        fields = <S, m>
+        tag    = h(<'tag', tk, ctR, ctN, fields>)
+    in
+    [ In(<ctR, ctN, fields, tag>)
+    , !Auth($R, ~b)
+    , !AuthRec(S, akS) ]
+  --[ Attributed($R, S, m, ctR, ctN) ]->
+    [ ]
+
+/*
+--------------------------------------------------------------------------------
+  LEMMAS
+--------------------------------------------------------------------------------
+*/
+
+// The construction runs at all, with nothing taken.
+lemma a_sealed_message_is_attributed:
+  exists-trace
+  "Ex R S m ctR ctN #i #j.
+       Sealed(S, R, m, ctR, ctN) @ #i
+     & Attributed(R, S, m, ctR, ctN) @ #j
+     & not (Ex X #k. Compromised(X) @ #k)
+     & not (Ex X #k. RevealedAuth(X) @ #k)"
+
+// THE PROPERTY.  What a recipient attributes to a sender, that sender
+// sealed, to that recipient, in those ciphertexts.  The recipient's own
+// authentication secret is excepted, and that exception is the last lemma.
+// Mutation: take `ctR` and `ctN` out of the tag and this falsifies.
+lemma an_attributed_message_was_sealed_by_its_sender_to_this_recipient:
+  all-traces
+  "All R S m ctR ctN #i.
+       Attributed(R, S, m, ctR, ctN) @ #i
+     ==> (Ex #j. Sealed(S, R, m, ctR, ctN) @ #j & #j < #i)
+       | (Ex #k. RevealedAuth(S) @ #k)
+       | (Ex #k. RevealedAuth(R) @ #k)
+       | (Ex #k. Compromised(S) @ #k)"
+
+// THE TAG PROVES NOTHING TO A THIRD PARTY.  With the recipient's own
+// authentication secret and nothing of the sender's, a message is
+// attributed to a sender who sealed nothing.
+lemma the_recipient_can_make_a_tag_it_would_accept:
+  exists-trace
+  "Ex R S m ctR ctN #i #k.
+       Attributed(R, S, m, ctR, ctN) @ #i & RevealedAuth(R) @ #k
+     & not (Ex #j. Sealed(S, R, m, ctR, ctN) @ #j)
+     & not (Ex #x. RevealedAuth(S) @ #x)
+     & not (Ex #x. Compromised(S) @ #x)"
+
+end

@@ -68,7 +68,7 @@
       "simulation/flow_metric.py": "88c1d05f946aa6cd2f9d69da3fa73c19e543eba3779266a9939ac64116632a5a"
     },
     "local-exchange.txt": {
-      "tamarin/local/exchange.spthy": "a6be7dd1707f1687a977b6d142bab7d7b77b157e5e6306516ac753ce91d48396"
+      "tamarin/local/exchange.spthy": "6610f1471a05d9a942121410c83bb3b67abfa48f985291d41d46a045009cadac"
     },
     "mutant-1-wire-only-recovery-successor_statement_binds_the_patron.txt": {
       "tamarin/wire-only/recovery.spthy": "4f466425054ef301b0ec1a756dfd53666f2908df517434c7e023bf8e05d67640"
@@ -77,10 +77,16 @@
       "tamarin/wire-only/attach.spthy": "4dee963df4af6726f85e40119538dbcedc2de8d5952d6aef38afb37866f7e0fc"
     },
     "mutant-11-local-exchange-an_accepted_anchor_was_derived_by_both.txt": {
-      "tamarin/local/exchange.spthy": "a6be7dd1707f1687a977b6d142bab7d7b77b157e5e6306516ac753ce91d48396"
+      "tamarin/local/exchange.spthy": "6610f1471a05d9a942121410c83bb3b67abfa48f985291d41d46a045009cadac"
     },
     "mutant-12-wire-only-query-an_answer_had_the_subjects_consent_for_this_verifier.txt": {
-      "tamarin/wire-only/query.spthy": "41e269893bc88e99ae1d8ab4bd4cde0e08284808d15d5064f1f8e285cc5f5e3a"
+      "tamarin/wire-only/query.spthy": "f45f9462816dec29d75a160d81cb3056a58e9d4429a853f1ec608b1a7ab2ab08"
+    },
+    "mutant-13-wire-only-seal-a_message_is_read_only_with_both_halves_lost.txt": {
+      "tamarin/wire-only/seal.spthy": "d689f9fdc24a36c8cec5e9a018be8e1c8cb3a6c954e56e5e7aaae83403d291c1"
+    },
+    "mutant-14-wire-only-seal-tag-an_attributed_message_was_sealed_by_its_sender_to_this_recipient.txt": {
+      "tamarin/wire-only/seal-tag.spthy": "653d4ff7a90ce4d2b97a90226b0f7635406580c383a2eda993635cfc7f7ab69a"
     },
     "mutant-2-wire-only-recovery-recognition_binds_the_successor.txt": {
       "tamarin/wire-only/recovery.spthy": "4f466425054ef301b0ec1a756dfd53666f2908df517434c7e023bf8e05d67640"
@@ -116,10 +122,16 @@
       "tamarin/wire-only/currency.spthy": "7f25e9b59f93435670ec39c77442b9db7fb2da460b8047c8ff1dd776e809124f"
     },
     "wire-only-query.txt": {
-      "tamarin/wire-only/query.spthy": "41e269893bc88e99ae1d8ab4bd4cde0e08284808d15d5064f1f8e285cc5f5e3a"
+      "tamarin/wire-only/query.spthy": "f45f9462816dec29d75a160d81cb3056a58e9d4429a853f1ec608b1a7ab2ab08"
     },
     "wire-only-recovery.txt": {
       "tamarin/wire-only/recovery.spthy": "4f466425054ef301b0ec1a756dfd53666f2908df517434c7e023bf8e05d67640"
+    },
+    "wire-only-seal-tag.txt": {
+      "tamarin/wire-only/seal-tag.spthy": "653d4ff7a90ce4d2b97a90226b0f7635406580c383a2eda993635cfc7f7ab69a"
+    },
+    "wire-only-seal.txt": {
+      "tamarin/wire-only/seal.spthy": "d689f9fdc24a36c8cec5e9a018be8e1c8cb3a6c954e56e5e7aaae83403d291c1"
     }
   }
 }
