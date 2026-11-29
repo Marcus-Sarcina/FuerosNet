@@ -1,0 +1,312 @@
+theory RHTNDeviceSession
+/*
+================================================================================
+  RHTN device session -- symbolic analysis (Tamarin)
+================================================================================
+
+WHICH TREE THIS IS.  `local/`: an exchange between two devices across a
+screen and a bearer.  `exchange.spthy` is the ceremony's, two people and two
+screens.  This is the other one, and it is not the same exchange.
+
+WHAT IS MODELLED.  `wire-format.md` §14.3.3, the introduction of a device
+that holds no seed to the one that does.  Every device is introduced this
+way, by one code it shows [author, 2026-11-18, of a device with no camera;
+2026-11-29, of every device]:
+
+  1. the device shows ONE code, a `DeviceOffer`: the transport key the
+     delegations will name, and "the offer's secret, drawn fresh per offer:
+     it keys the session below and crosses no other way";
+  2. the ceremony device reads it, screen to camera, and everything after
+     crosses a session keyed by `SHA-256` of `rhtn/1:device-session` and
+     that secret, with the offer's device key as associated data;
+  3. the ceremony device sends `DeviceStart`: the identity's key material and
+     the run's first delegation, over the offer's key;
+  4. the device answers with a `DeviceIntroduction`, and the ceremony device
+     with a `DeviceCredential`: the run, and THE IDENTITY'S ENCRYPTION
+     SECRETS (§2.5) [author, 2026-11-19], which do not lapse;
+  5. each further identity the ceremony device holds crosses on the same
+     session under a key of its own [author, 2026-11-23]: `DeviceNext`, an
+     introduction of a key the device minted for that identity alone, and a
+     credential whose run is signed then, over that key.
+
+WHY IT WANTS A THEORY OF ITS OWN.  It carries the most durable secret that
+crosses any local interface, and it rests on less than the ceremony's
+session does.  There is one screen and one secret, no pair of
+contributions, no ceremony-id, no confirmation and no anchor.  §14.3.3
+states what it rests on in two sentences, and they are the lemmas:
+
+  "The secret crossed by the camera alone, so a party on the same network
+   that did not read the screen can neither read the session nor speak on
+   it: a `DeviceStart` it sends does not open at the device, and an
+   introduction it sends over a key it minted does not open at the ceremony
+   device, which therefore never delegates to a stranger or hands one the
+   identity's encryption secrets."
+
+  "An intermediated reading of the screen, which §14.1 forbids and nothing
+   can detect, holds the secret and is the whole of the exposure".
+
+THE TWO CHANNELS.
+
+  THE SCREEN: authentic, and confidential to whoever looks.  A `!Screen`
+  fact, which no adversary rule produces; the adversary learns what is on it
+  only by `Adversary_Reads_The_Screen`, which leaves `ScreenRead` on the
+  trace.  That one rule is §14.1's forbidden intermediary.
+
+  THE BEARER: `Out` and `In`, wholly the adversary's.
+
+WHAT IS ESTABLISHED.
+
+  `the_secrets_are_read_only_by_one_who_read_the_screen` -- the identity's
+  encryption secrets reach the adversary only where a screen was read, on
+  some session they were handed over.  Not necessarily this one: the
+  secrets are the identity's and the same for every device it pairs, so
+  each pairing is an exposure of all of them.  Mutation-tested: key the
+  session by the offer's device key, which is public, and it falsifies.
+
+  `no_delegation_to_a_stranger` -- every key the ceremony device delegates
+  to is one the device offered or minted, unless the screen was read.
+
+  `a_device_takes_only_what_the_ceremony_device_sent` -- a device takes
+  encryption secrets only as the ceremony device handed them, unless the
+  screen was read.
+
+WHAT IS NOT, recorded as `exists-trace` lemmas that VERIFY, because the
+reachability is the finding:
+
+  `one_reading_of_the_screen_is_the_whole_of_it` -- ONE reading gives the
+  session key and with it the identity's encryption secrets.  The ceremony's
+  session needs both of two screens read (`exchange.spthy`); this one has
+  one.
+
+  `a_reader_of_the_screen_makes_the_device_its_own` -- whoever read the
+  screen starts the device as a device of an identity of their choosing.
+  The device reads no screen and authenticates nothing: it takes the first
+  `DeviceStart` that opens.
+
+LIMITS.
+  - **The dataset** that follows each credential (§14.3.3) is opaque and
+    omitted: it crosses the same session and adds no check.
+  - **Windows and the run.**  A delegation is one signature here; forty-five
+    contiguous windows and "byte for byte" equality of the run's first with
+    `DeviceStart`'s are structure a symbolic term does not carry.
+  - **One offer per device.**  "A device that shows a new offer has let the
+    last one's key go" is local state.
+  - **A key refused for a second identity** ("two identities presenting one
+    key are linked by it") is the ceremony device's own bookkeeping; the
+    device here mints a fresh key for each identity, as the section has it.
+================================================================================
+*/
+
+begin
+
+builtins: hashing, signing, symmetric-encryption
+
+restriction Equality:
+  "All x y #i. Eq(x, y) @ #i ==> x = y"
+
+/*
+--------------------------------------------------------------------------------
+  THE IDENTITY, ON THE CEREMONY DEVICE
+--------------------------------------------------------------------------------
+  A signing key, and the encryption secret a `DeviceCredential` carries.
+  One term stands for the two of §2.5, the decapsulation seed and the
+  sealing-authentication key: they cross together and are taken together.
+*/
+
+rule Identity:
+    [ Fr(~sk), Fr(~enc) ]
+  --[ IdentityOf($I, pk(~sk)) ]->
+    [ !Id($I, ~sk, ~enc), Out(pk(~sk)) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE OFFER, ON A SCREEN
+--------------------------------------------------------------------------------
+*/
+
+rule Device_Shows_Offer:
+    let dpk = pk(~devk)
+    in
+    [ Fr(~devk), Fr(~s) ]
+  --[ Offered($D, dpk, ~s), Minted($D, dpk) ]->
+    [ !Screen($D, dpk, ~s)
+    , DeviceWaiting($D, dpk, ~s)
+    , Out(dpk) ]                       // the key is public: delegations name it
+
+// §14.1's forbidden intermediary, and the only way off the screen.
+rule Adversary_Reads_The_Screen:
+    [ !Screen($D, dpk, s) ]
+  --[ ScreenRead($D, s) ]->
+    [ Out(s) ]
+
+/*
+--------------------------------------------------------------------------------
+  THE SESSION
+--------------------------------------------------------------------------------
+  Every carriage is one sealing under the key the secret makes, with the
+  offer's device key as associated data: here the first component of what
+  is sealed.
+*/
+
+rule Ceremony_Reads_And_Starts:
+    let k   = h(<'rhtn/1:device-session', s>)
+        del = sign(<'rhtn/1:delegation', dpk>, ~sk)
+    in
+    [ !Screen($D, dpk, s), !Id($I, ~sk, ~enc) ]
+  --[ Started($I, dpk, s), Delegated($I, dpk) ]->
+    [ CeremonyAwaits($I, dpk, s)
+    , !CeremonySession(dpk, s)
+    , Out(senc(<dpk, 'start', pk(~sk), del>, k)) ]
+
+rule Device_Takes_Start:
+    let k = h(<'rhtn/1:device-session', s>)
+    in
+    [ DeviceWaiting($D, dpk, s)
+    , In(senc(<dpk, 'start', idpk, del>, k)) ]
+  --[ Eq(verify(del, <'rhtn/1:delegation', dpk>, idpk), true)
+    , DeviceStarted($D, idpk, s) ]->
+    [ DeviceIntroduced($D, dpk, s, idpk)
+    , !DeviceSession($D, dpk, s)
+    , Out(senc(<dpk, 'introduction', dpk>, k)) ]
+
+rule Ceremony_Hands_The_Credential:
+    let k   = h(<'rhtn/1:device-session', s>)
+        del = sign(<'rhtn/1:delegation', dpk>, ~sk)
+    in
+    [ CeremonyAwaits($I, dpk, s), !Id($I, ~sk, ~enc)
+    , In(senc(<dpk, 'introduction', dpk>, k)) ]
+  --[ Handed($I, dpk, ~enc, s) ]->
+    [ Out(senc(<dpk, 'credential', pk(~sk), del, ~enc>, k)) ]
+
+rule Device_Takes_The_Credential:
+    let k = h(<'rhtn/1:device-session', s>)
+    in
+    [ DeviceIntroduced($D, dpk, s, idpk)
+    , In(senc(<dpk, 'credential', idpk, del, enc>, k)) ]
+  --[ Eq(verify(del, <'rhtn/1:delegation', dpk>, idpk), true)
+    , DeviceHolds($D, idpk, enc, s) ]->
+    [ ]
+
+/*
+--------------------------------------------------------------------------------
+  EVERY FURTHER IDENTITY, ON THE SAME SESSION, UNDER A KEY OF ITS OWN
+--------------------------------------------------------------------------------
+  The ceremony device opens the next identity; the device mints a key for
+  it alone and introduces that; the ceremony device signs a run over the
+  key it was introduced and hands that identity's secrets.  This is where
+  "never delegates to a stranger" has something to say: the key is one the
+  ceremony device did not read off a screen.
+*/
+
+rule Ceremony_Opens_The_Next_Identity:
+    let k = h(<'rhtn/1:device-session', s>)
+    in
+    [ !CeremonySession(dpk, s), !Id($J, ~sk, ~enc) ]
+  --[ Opened($J, dpk, s) ]->
+    [ CeremonyAwaitsNext($J, dpk, s)
+    , Out(senc(<dpk, 'next', pk(~sk)>, k)) ]
+
+rule Device_Introduces_A_Key_For_It:
+    let k    = h(<'rhtn/1:device-session', s>)
+        npk  = pk(~nk)
+    in
+    [ !DeviceSession($D, dpk, s), Fr(~nk)
+    , In(senc(<dpk, 'next', idpk>, k)) ]
+  --[ Minted($D, npk) ]->
+    [ DeviceIntroducedNext($D, dpk, s, idpk, npk)
+    , Out(npk)
+    , Out(senc(<dpk, 'introduction', npk>, k)) ]
+
+rule Ceremony_Hands_The_Next_Credential:
+    let k   = h(<'rhtn/1:device-session', s>)
+        del = sign(<'rhtn/1:delegation', npk>, ~sk)
+    in
+    [ CeremonyAwaitsNext($J, dpk, s), !Id($J, ~sk, ~enc)
+    , In(senc(<dpk, 'introduction', npk>, k)) ]
+  --[ Delegated($J, npk), Handed($J, npk, ~enc, s) ]->
+    [ Out(senc(<dpk, 'credential', pk(~sk), del, ~enc>, k)) ]
+
+rule Device_Takes_The_Next_Credential:
+    let k = h(<'rhtn/1:device-session', s>)
+    in
+    [ DeviceIntroducedNext($D, dpk, s, idpk, npk)
+    , In(senc(<dpk, 'credential', idpk, del, enc>, k)) ]
+  --[ Eq(verify(del, <'rhtn/1:delegation', npk>, idpk), true)
+    , DeviceHolds($D, idpk, enc, s) ]->
+    [ ]
+
+/*
+--------------------------------------------------------------------------------
+  LEMMAS
+--------------------------------------------------------------------------------
+*/
+
+// The exchange runs at all, and nobody read the screen.
+lemma a_device_is_paired:
+  exists-trace
+  "Ex I D idpk dpk enc s #a #h #i.
+       IdentityOf(I, idpk) @ #a
+     & Handed(I, dpk, enc, s) @ #h
+     & DeviceHolds(D, idpk, enc, s) @ #i
+     & not (Ex X y #r. ScreenRead(X, y) @ #r)"
+
+// A second identity crosses on the same session, under a key of its own.
+lemma a_further_identity_is_paired:
+  exists-trace
+  "Ex I J D idpk dpk npk enc1 enc2 s #a #h1 #h2 #i.
+       IdentityOf(J, idpk) @ #a
+     & Handed(I, dpk, enc1, s) @ #h1
+     & Handed(J, npk, enc2, s) @ #h2
+     & DeviceHolds(D, idpk, enc2, s) @ #i
+     & not (I = J) & not (dpk = npk)
+     & not (Ex X y #r. ScreenRead(X, y) @ #r)"
+
+// THE FIRST SENTENCE, ITS FIRST HALF: neither read.  The identity's
+// encryption secrets reach the adversary only where a screen was read on
+// a session they were handed over.  SOME such session, and not the one in
+// hand: an identity pairs more than one device, the secrets are the same on
+// each, and one offer read is all of them read, which the first run of this
+// lemma said by falsifying the narrower statement.  Mutation: key the
+// session by the offer's device key and this falsifies.
+lemma the_secrets_are_read_only_by_one_who_read_the_screen:
+  all-traces
+  "All I dpk enc s #h #k.
+       Handed(I, dpk, enc, s) @ #h & K(enc) @ #k
+     ==> (Ex J key s2 D #h2 #r.
+            Handed(J, key, enc, s2) @ #h2 & ScreenRead(D, s2) @ #r)"
+
+// ITS SECOND HALF: nor spoken on.  Every key the ceremony device delegates
+// to is one a device offered or minted, unless a screen was read.
+lemma no_delegation_to_a_stranger:
+  all-traces
+  "All I key #i.
+       Delegated(I, key) @ #i
+     ==> (Ex D #m. Minted(D, key) @ #m & #m < #i)
+       | (Ex D s #r. ScreenRead(D, s) @ #r & #r < #i)"
+
+// And a device takes encryption secrets only as the ceremony device handed
+// them, unless its screen was read.
+lemma a_device_takes_only_what_the_ceremony_device_sent:
+  all-traces
+  "All D idpk enc s #i.
+       DeviceHolds(D, idpk, enc, s) @ #i
+     ==> (Ex I key #h. Handed(I, key, enc, s) @ #h & #h < #i)
+       | (Ex #r. ScreenRead(D, s) @ #r & #r < #i)"
+
+// THE SECOND SENTENCE.  ONE reading of the screen is the whole of it: the
+// secrets are read, with no key of anybody's taken.
+lemma one_reading_of_the_screen_is_the_whole_of_it:
+  exists-trace
+  "Ex I D dpk enc s #h #k #r.
+       Handed(I, dpk, enc, s) @ #h & K(enc) @ #k & ScreenRead(D, s) @ #r
+     & (All X y #r2. ScreenRead(X, y) @ #r2 ==> #r2 = #r)"
+
+// AND WHOEVER READ IT MAKES THE DEVICE ITS OWN.  The device is started as
+// a device of a key no identity here holds: the reader's.
+lemma a_reader_of_the_screen_makes_the_device_its_own:
+  exists-trace
+  "Ex D idpk s #i #r.
+       DeviceStarted(D, idpk, s) @ #i & ScreenRead(D, s) @ #r
+     & not (Ex I #a. IdentityOf(I, idpk) @ #a)"
+
+end

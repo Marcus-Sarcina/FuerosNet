@@ -34,11 +34,11 @@ message is accepted:
 
   WHAT IS NOT THIS THEORY'S.  The handover between one identity's devices
   (§14.3.3) is a different exchange: `DeviceIntroduction` and
-  `DeviceCredential` carry no anchor and cross no ceremony's session, and a
-  device with no camera is introduced over a session that one code on one
-  screen keys.  Nothing here says anything of it, and in particular nothing
-  here says what the encryption secrets a `DeviceCredential` carries rest
-  on.
+  `DeviceCredential` carry no anchor and cross no ceremony's session: a
+  device is introduced over a session that one code on its own screen keys,
+  which is `device-session.spthy`'s.  Nothing here says anything of it, and
+  in particular nothing here says what the encryption secrets a
+  `DeviceCredential` carries rest on.
 
 THE TWO CHANNELS, and this is the whole of the theory's content.
 

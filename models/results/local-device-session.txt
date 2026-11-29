@@ -1,0 +1,640 @@
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory RHTNDeviceSession] Theory loaded
+[Theory RHTNDeviceSession] Theory translated
+[Theory RHTNDeviceSession] Derivation checks started
+[Theory RHTNDeviceSession] Derivation checks ended
+[Theory RHTNDeviceSession] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Saturating Sources] Step 2 (Max 5)
+[Saturating Sources] Done
+theory RHTNDeviceSession
+
+begin
+
+// Function signature and definition of the equational theory E
+
+functions: fst/1, h/1, pair/2, pk/1, sdec/2, senc/2, sign/2, snd/1,
+           true/0, verify/3
+equations:
+    fst(<x.1, x.2>) = x.1,
+    sdec(senc(x.1, x.2), x.2) = x.1,
+    snd(<x.1, x.2>) = x.2,
+    verify(sign(x.1, x.2), x.1, pk(x.2)) = true
+
+restriction Equality:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  */
+
+rule (modulo E) Identity:
+   [ Fr( ~sk ), Fr( ~enc ) ]
+  --[ IdentityOf( $I, pk(~sk) ) ]->
+   [ !Id( $I, ~sk, ~enc ), Out( pk(~sk) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Device_Shows_Offer:
+   [ Fr( ~devk ), Fr( ~s ) ]
+  --[ Offered( $D, pk(~devk), ~s ), Minted( $D, pk(~devk) ) ]->
+   [
+   !Screen( $D, pk(~devk), ~s ), DeviceWaiting( $D, pk(~devk), ~s ),
+   Out( pk(~devk) )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Adversary_Reads_The_Screen:
+   [ !Screen( $D, dpk, s ) ] --[ ScreenRead( $D, s ) ]-> [ Out( s ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Ceremony_Reads_And_Starts:
+   [ !Screen( $D, dpk, s ), !Id( $I, ~sk, ~enc ) ]
+  --[ Started( $I, dpk, s ), Delegated( $I, dpk ) ]->
+   [
+   CeremonyAwaits( $I, dpk, s ), !CeremonySession( dpk, s ),
+   Out( senc(<dpk, 'start', pk(~sk), sign(<'rhtn/1:delegation', dpk>, ~sk)>,
+             h(<'rhtn/1:device-session', s>))
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Device_Takes_Start:
+   [
+   DeviceWaiting( $D, dpk, s ),
+   In( senc(<dpk, 'start', idpk, del>, h(<'rhtn/1:device-session', s>)) )
+   ]
+  --[
+  Eq( verify(del, <'rhtn/1:delegation', dpk>, idpk), true ),
+  DeviceStarted( $D, idpk, s )
+  ]->
+   [
+   DeviceIntroduced( $D, dpk, s, idpk ), !DeviceSession( $D, dpk, s ),
+   Out( senc(<dpk, 'introduction', dpk>, h(<'rhtn/1:device-session', s>)) )
+   ]
+
+  /*
+  rule (modulo AC) Device_Takes_Start:
+     [
+     DeviceWaiting( $D, dpk, s ),
+     In( senc(<dpk, 'start', idpk, del>, h(<'rhtn/1:device-session', s>)) )
+     ]
+    --[ Eq( z, true ), DeviceStarted( $D, idpk, s ) ]->
+     [
+     DeviceIntroduced( $D, dpk, s, idpk ), !DeviceSession( $D, dpk, s ),
+     Out( senc(<dpk, 'introduction', dpk>, h(<'rhtn/1:device-session', s>)) )
+     ]
+    variants (modulo AC)
+    1. del   = del.13
+       dpk   = dpk.14
+       idpk  = idpk.15
+       z     = verify(del.13, <'rhtn/1:delegation', dpk.14>, idpk.15)
+    
+    2. del   = sign(<'rhtn/1:delegation', dpk.26>, x.48)
+       dpk   = dpk.26
+       idpk  = pk(x.48)
+       z     = true
+  */
+
+rule (modulo E) Ceremony_Hands_The_Credential:
+   [
+   CeremonyAwaits( $I, dpk, s ), !Id( $I, ~sk, ~enc ),
+   In( senc(<dpk, 'introduction', dpk>, h(<'rhtn/1:device-session', s>)) )
+   ]
+  --[ Handed( $I, dpk, ~enc, s ) ]->
+   [
+   Out( senc(<dpk, 'credential', pk(~sk), 
+              sign(<'rhtn/1:delegation', dpk>, ~sk), ~enc>,
+             h(<'rhtn/1:device-session', s>))
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Device_Takes_The_Credential:
+   [
+   DeviceIntroduced( $D, dpk, s, idpk ),
+   In( senc(<dpk, 'credential', idpk, del, enc>,
+            h(<'rhtn/1:device-session', s>))
+   )
+   ]
+  --[
+  Eq( verify(del, <'rhtn/1:delegation', dpk>, idpk), true ),
+  DeviceHolds( $D, idpk, enc, s )
+  ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Device_Takes_The_Credential:
+     [
+     DeviceIntroduced( $D, dpk, s, idpk ),
+     In( senc(<dpk, 'credential', idpk, del, enc>,
+              h(<'rhtn/1:device-session', s>))
+     )
+     ]
+    --[ Eq( z, true ), DeviceHolds( $D, idpk, enc, s ) ]->
+     [ ]
+    variants (modulo AC)
+    1. del   = del.14
+       dpk   = dpk.15
+       idpk  = idpk.17
+       z     = verify(del.14, <'rhtn/1:delegation', dpk.15>, idpk.17)
+    
+    2. del   = sign(<'rhtn/1:delegation', dpk.19>, x.34)
+       dpk   = dpk.19
+       idpk  = pk(x.34)
+       z     = true
+  */
+
+rule (modulo E) Ceremony_Opens_The_Next_Identity:
+   [ !CeremonySession( dpk, s ), !Id( $J, ~sk, ~enc ) ]
+  --[ Opened( $J, dpk, s ) ]->
+   [
+   CeremonyAwaitsNext( $J, dpk, s ),
+   Out( senc(<dpk, 'next', pk(~sk)>, h(<'rhtn/1:device-session', s>)) )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Device_Introduces_A_Key_For_It:
+   [
+   !DeviceSession( $D, dpk, s ), Fr( ~nk ),
+   In( senc(<dpk, 'next', idpk>, h(<'rhtn/1:device-session', s>)) )
+   ]
+  --[ Minted( $D, pk(~nk) ) ]->
+   [
+   DeviceIntroducedNext( $D, dpk, s, idpk, pk(~nk) ), Out( pk(~nk) ),
+   Out( senc(<dpk, 'introduction', pk(~nk)>,
+             h(<'rhtn/1:device-session', s>))
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Ceremony_Hands_The_Next_Credential:
+   [
+   CeremonyAwaitsNext( $J, dpk, s ), !Id( $J, ~sk, ~enc ),
+   In( senc(<dpk, 'introduction', npk>, h(<'rhtn/1:device-session', s>)) )
+   ]
+  --[ Delegated( $J, npk ), Handed( $J, npk, ~enc, s ) ]->
+   [
+   Out( senc(<dpk, 'credential', pk(~sk), 
+              sign(<'rhtn/1:delegation', npk>, ~sk), ~enc>,
+             h(<'rhtn/1:device-session', s>))
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Device_Takes_The_Next_Credential:
+   [
+   DeviceIntroducedNext( $D, dpk, s, idpk, npk ),
+   In( senc(<dpk, 'credential', idpk, del, enc>,
+            h(<'rhtn/1:device-session', s>))
+   )
+   ]
+  --[
+  Eq( verify(del, <'rhtn/1:delegation', npk>, idpk), true ),
+  DeviceHolds( $D, idpk, enc, s )
+  ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Device_Takes_The_Next_Credential:
+     [
+     DeviceIntroducedNext( $D, dpk, s, idpk, npk ),
+     In( senc(<dpk, 'credential', idpk, del, enc>,
+              h(<'rhtn/1:device-session', s>))
+     )
+     ]
+    --[ Eq( z, true ), DeviceHolds( $D, idpk, enc, s ) ]->
+     [ ]
+    variants (modulo AC)
+    1. del   = del.16
+       idpk  = idpk.19
+       npk   = npk.20
+       z     = verify(del.16, <'rhtn/1:delegation', npk.20>, idpk.19)
+    
+    2. del   = sign(<'rhtn/1:delegation', npk.18>, x.29)
+       idpk  = pk(x.29)
+       npk   = npk.18
+       z     = true
+  */
+
+lemma a_device_is_paired:
+  exists-trace
+  "∃ I D idpk dpk enc s #a #h #i.
+    (((IdentityOf( I, idpk ) @ #a) ∧ (Handed( I, dpk, enc, s ) @ #h)) ∧
+     (DeviceHolds( D, idpk, enc, s ) @ #i)) ∧
+    (¬(∃ X y #r. ScreenRead( X, y ) @ #r))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ I D idpk dpk enc s #a #h #i.
+  (IdentityOf( I, idpk ) @ #a) ∧
+  (Handed( I, dpk, enc, s ) @ #h) ∧
+  (DeviceHolds( D, idpk, enc, s ) @ #i)
+ ∧
+  ∀ X y #r. (ScreenRead( X, y ) @ #r) ⇒ ⊥"
+*/
+simplify
+solve( Handed( $I, dpk, enc.1, s ) @ #h )
+  case Ceremony_Hands_The_Credential
+  solve( CeremonyAwaits( $I, dpk, s ) ▶₀ #h )
+    case Ceremony_Reads_And_Starts
+    solve( !Id( $I, ~sk.1, ~enc.1 ) ▶₁ #h )
+      case Identity
+      solve( DeviceHolds( D.1, pk(~sk), ~enc.1, ~s ) @ #i )
+        case Device_Takes_The_Credential
+        solve( DeviceIntroduced( $D, dpk, ~s, pk(~sk) ) ▶₀ #i )
+          case Device_Takes_Start
+          solve( !KU( senc(<pk(~devk), 'credential', pk(~sk), 
+                            sign(<'rhtn/1:delegation', pk(~devk)>, ~sk), ~enc.1>,
+                           h(<'rhtn/1:device-session', ~s>))
+                 ) @ #vk.1 )
+            case Ceremony_Hands_The_Credential
+            solve( !KU( senc(<pk(~devk), 'start', pk(~sk), 
+                              sign(<'rhtn/1:delegation', pk(~devk)>, ~sk)>,
+                             h(<'rhtn/1:device-session', ~s>))
+                   ) @ #vk.2 )
+              case Ceremony_Reads_And_Starts
+              solve( !KU( senc(<pk(~devk), 'introduction', pk(~devk)>,
+                               h(<'rhtn/1:device-session', ~s>))
+                     ) @ #vk.2 )
+                case Device_Takes_Start
+                SOLVED // trace found
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma a_further_identity_is_paired:
+  exists-trace
+  "∃ I J D idpk dpk npk enc1 enc2 s #a #h1 #h2 #i.
+    ((((((IdentityOf( J, idpk ) @ #a) ∧ (Handed( I, dpk, enc1, s ) @ #h1)) ∧
+        (Handed( J, npk, enc2, s ) @ #h2)) ∧
+       (DeviceHolds( D, idpk, enc2, s ) @ #i)) ∧
+      (¬(I = J))) ∧
+     (¬(dpk = npk))) ∧
+    (¬(∃ X y #r. ScreenRead( X, y ) @ #r))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ I J D idpk dpk npk enc1 enc2 s #a #h1 #h2 #i.
+  (IdentityOf( J, idpk ) @ #a) ∧
+  (Handed( I, dpk, enc1, s ) @ #h1) ∧
+  (Handed( J, npk, enc2, s ) @ #h2) ∧
+  (DeviceHolds( D, idpk, enc2, s ) @ #i)
+ ∧
+  (¬(I = J)) ∧ (¬(dpk = npk)) ∧ (∀ X y #r. (ScreenRead( X, y ) @ #r) ⇒ ⊥)"
+*/
+simplify
+solve( Handed( I.1, dpk, enc1, s ) @ #h1 )
+  case Ceremony_Hands_The_Credential
+  solve( CeremonyAwaits( $I.1, dpk, s ) ▶₀ #h1 )
+    case Ceremony_Reads_And_Starts
+    solve( !Id( $I.1, ~sk.1, ~enc.1 ) ▶₁ #h1 )
+      case Identity
+      solve( Handed( $I, npk, enc2, ~s ) @ #h2 )
+        case Ceremony_Hands_The_Next_Credential
+        solve( CeremonyAwaitsNext( $I, dpk, ~s ) ▶₀ #h2 )
+          case Ceremony_Opens_The_Next_Identity
+          solve( !Id( $I, ~sk.2, ~enc.2 ) ▶₁ #h2 )
+            case Identity
+            solve( DeviceHolds( D.1, pk(~sk), ~enc.2, ~s ) @ #i )
+              case Device_Takes_The_Credential
+              solve( DeviceIntroduced( $D, dpk, ~s, pk(~sk) ) ▶₀ #i )
+                case Device_Takes_Start
+                solve( !KU( senc(<pk(~devk), 'introduction', npk>,
+                                 h(<'rhtn/1:device-session', ~s>))
+                       ) @ #vk.1 )
+                  case Device_Introduces_A_Key_For_It
+                  solve( !KU( senc(<pk(~devk), 'credential', pk(~sk), 
+                                    sign(<'rhtn/1:delegation', pk(~devk)>, ~sk), ~enc.2>,
+                                   h(<'rhtn/1:device-session', ~s>))
+                         ) @ #vk.2 )
+                    case Ceremony_Hands_The_Credential
+                    solve( !KU( senc(<pk(~devk), 'start', pk(~sk), 
+                                      sign(<'rhtn/1:delegation', pk(~devk)>, ~sk)>,
+                                     h(<'rhtn/1:device-session', ~s>))
+                           ) @ #vk.3 )
+                      case Ceremony_Reads_And_Starts
+                      solve( !KU( senc(<pk(~devk), 'next', idpk>,
+                                       h(<'rhtn/1:device-session', ~s>))
+                             ) @ #vk.4 )
+                        case Ceremony_Opens_The_Next_Identity
+                        solve( !KU( senc(<pk(~devk), 'introduction', pk(~devk)>,
+                                         h(<'rhtn/1:device-session', ~s>))
+                               ) @ #vk.4 )
+                          case Device_Takes_Start
+                          SOLVED // trace found
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma the_secrets_are_read_only_by_one_who_read_the_screen:
+  all-traces
+  "∀ I dpk enc s #h #k.
+    ((Handed( I, dpk, enc, s ) @ #h) ∧ (K( enc ) @ #k)) ⇒
+    (∃ J key s2 D #h2 #r.
+      (Handed( J, key, enc, s2 ) @ #h2) ∧ (ScreenRead( D, s2 ) @ #r))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ I dpk enc s #h #k.
+  (Handed( I, dpk, enc, s ) @ #h) ∧ (K( enc ) @ #k)
+ ∧
+  ∀ J key s2 D #h2 #r.
+   (Handed( J, key, enc, s2 ) @ #h2) ∧ (ScreenRead( D, s2 ) @ #r) ⇒ ⊥"
+*/
+simplify
+solve( Handed( I, dpk, enc, s ) @ #h )
+  case Ceremony_Hands_The_Credential
+  solve( CeremonyAwaits( $I, dpk, s ) ▶₀ #h )
+    case Ceremony_Reads_And_Starts
+    solve( !Id( $I, ~sk, ~enc ) ▶₁ #h )
+      case Identity
+      solve( !KU( ~enc ) @ #vk )
+        case Ceremony_Hands_The_Credential
+        solve( !KU( ~s.1 ) @ #vk.6 )
+          case Adversary_Reads_The_Screen
+          by contradiction /* from formulas */
+        qed
+      next
+        case Ceremony_Hands_The_Next_Credential
+        solve( !KU( ~s.1 ) @ #vk.6 )
+          case Adversary_Reads_The_Screen
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case Ceremony_Hands_The_Next_Credential
+  solve( CeremonyAwaitsNext( $J, dpk, s ) ▶₀ #h )
+    case Ceremony_Opens_The_Next_Identity
+    solve( !Id( $J, ~sk, ~enc ) ▶₁ #h )
+      case Identity
+      solve( !KU( ~enc ) @ #vk )
+        case Ceremony_Hands_The_Credential
+        solve( !KU( ~s.1 ) @ #vk.6 )
+          case Adversary_Reads_The_Screen
+          by contradiction /* from formulas */
+        qed
+      next
+        case Ceremony_Hands_The_Next_Credential
+        solve( !KU( ~s.1 ) @ #vk.6 )
+          case Adversary_Reads_The_Screen
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma no_delegation_to_a_stranger:
+  all-traces
+  "∀ I key #i.
+    (Delegated( I, key ) @ #i) ⇒
+    ((∃ D #m. (Minted( D, key ) @ #m) ∧ (#m < #i)) ∨
+     (∃ D s #r. (ScreenRead( D, s ) @ #r) ∧ (#r < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ I key #i.
+  (Delegated( I, key ) @ #i)
+ ∧
+  (∀ D #m. (Minted( D, key ) @ #m) ⇒ ¬(#m < #i)) ∧
+  (∀ D s #r. (ScreenRead( D, s ) @ #r) ⇒ ¬(#r < #i))"
+*/
+simplify
+solve( Delegated( I, key ) @ #i )
+  case Ceremony_Hands_The_Next_Credential
+  solve( CeremonyAwaitsNext( $J, dpk, s ) ▶₀ #i )
+    case Ceremony_Opens_The_Next_Identity
+    solve( !Id( $J, ~sk, ~enc ) ▶₁ #i )
+      case Identity
+      solve( !KU( senc(<pk(~devk), 'introduction', key>,
+                       h(<'rhtn/1:device-session', ~s>))
+             ) @ #vk )
+        case Device_Introduces_A_Key_For_It
+        by contradiction /* from formulas */
+      next
+        case Device_Takes_Start
+        by contradiction /* from formulas */
+      next
+        case c_senc
+        solve( !KU( h(<'rhtn/1:device-session', ~s>) ) @ #vk.2 )
+          case c_h
+          solve( !KU( ~s ) @ #vk.9 )
+            case Adversary_Reads_The_Screen
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  qed
+next
+  case Ceremony_Reads_And_Starts
+  solve( !Screen( $D, key, s ) ▶₀ #i )
+    case Device_Shows_Offer
+    by contradiction /* from formulas */
+  qed
+qed
+
+lemma a_device_takes_only_what_the_ceremony_device_sent:
+  all-traces
+  "∀ D idpk enc s #i.
+    (DeviceHolds( D, idpk, enc, s ) @ #i) ⇒
+    ((∃ I key #h. (Handed( I, key, enc, s ) @ #h) ∧ (#h < #i)) ∨
+     (∃ #r. (ScreenRead( D, s ) @ #r) ∧ (#r < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ D idpk enc s #i.
+  (DeviceHolds( D, idpk, enc, s ) @ #i)
+ ∧
+  (∀ I key #h. (Handed( I, key, enc, s ) @ #h) ⇒ ¬(#h < #i)) ∧
+  (∀ #r. (ScreenRead( D, s ) @ #r) ⇒ ¬(#r < #i))"
+*/
+simplify
+solve( DeviceHolds( D, idpk, enc, s ) @ #i )
+  case Device_Takes_The_Credential
+  solve( DeviceIntroduced( $D, dpk, s, pk(x) ) ▶₀ #i )
+    case Device_Takes_Start
+    solve( !KU( senc(<pk(~devk), 'credential', pk(x), 
+                      sign(<'rhtn/1:delegation', pk(~devk)>, x), enc>,
+                     h(<'rhtn/1:device-session', ~s>))
+           ) @ #vk )
+      case Ceremony_Hands_The_Credential
+      by contradiction /* from formulas */
+    next
+      case Ceremony_Hands_The_Next_Credential
+      by contradiction /* from formulas */
+    next
+      case c_senc
+      solve( !KU( h(<'rhtn/1:device-session', ~s>) ) @ #vk.3 )
+        case c_h
+        solve( !KU( ~s ) @ #vk.14 )
+          case Adversary_Reads_The_Screen
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case Device_Takes_The_Next_Credential
+  solve( DeviceIntroducedNext( $D, dpk, s, pk(x), npk ) ▶₀ #i )
+    case Device_Introduces_A_Key_For_It
+    solve( !KU( senc(<pk(~devk), 'credential', pk(x), 
+                      sign(<'rhtn/1:delegation', pk(~nk)>, x), enc>,
+                     h(<'rhtn/1:device-session', ~s>))
+           ) @ #vk )
+      case Ceremony_Hands_The_Next_Credential
+      by contradiction /* from formulas */
+    next
+      case c_senc
+      solve( !KU( h(<'rhtn/1:device-session', ~s>) ) @ #vk.4 )
+        case c_h
+        solve( !KU( ~s ) @ #vk.15 )
+          case Adversary_Reads_The_Screen
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma one_reading_of_the_screen_is_the_whole_of_it:
+  exists-trace
+  "∃ I D dpk enc s #h #k #r.
+    (((Handed( I, dpk, enc, s ) @ #h) ∧ (K( enc ) @ #k)) ∧
+     (ScreenRead( D, s ) @ #r)) ∧
+    (∀ X y #r2. (ScreenRead( X, y ) @ #r2) ⇒ (#r2 = #r))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ I D dpk enc s #h #k #r.
+  (Handed( I, dpk, enc, s ) @ #h) ∧
+  (K( enc ) @ #k) ∧
+  (ScreenRead( D, s ) @ #r)
+ ∧
+  ∀ X y #r2. (ScreenRead( X, y ) @ #r2) ⇒ #r2 = #r"
+*/
+simplify
+solve( !Screen( $D, dpk, s ) ▶₀ #r )
+  case Device_Shows_Offer
+  solve( Handed( I, dpk.1, enc, ~s ) @ #h )
+    case Ceremony_Hands_The_Credential
+    solve( CeremonyAwaits( $I, dpk, ~s ) ▶₀ #h )
+      case Ceremony_Reads_And_Starts
+      solve( !Id( $I, ~sk, ~enc ) ▶₁ #h )
+        case Identity
+        solve( !KU( ~enc ) @ #vk )
+          case Ceremony_Hands_The_Credential
+          solve( !KU( ~s.1 ) @ #vk.6 )
+            case Adversary_Reads_The_Screen
+            solve( !KU( senc(<pk(~devk), 'introduction', pk(~devk)>,
+                             h(<'rhtn/1:device-session', ~s>))
+                   ) @ #vk.3 )
+              case Device_Takes_Start
+              solve( !KU( senc(<pk(~devk), 'start', pk(x), 
+                                sign(<'rhtn/1:delegation', pk(~devk)>, x)>,
+                               h(<'rhtn/1:device-session', ~s>))
+                     ) @ #vk.6 )
+                case Ceremony_Reads_And_Starts
+                SOLVED // trace found
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma a_reader_of_the_screen_makes_the_device_its_own:
+  exists-trace
+  "∃ D idpk s #i #r.
+    ((DeviceStarted( D, idpk, s ) @ #i) ∧ (ScreenRead( D, s ) @ #r)) ∧
+    (¬(∃ I #a. IdentityOf( I, idpk ) @ #a))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ D idpk s #i #r.
+  (DeviceStarted( D, idpk, s ) @ #i) ∧ (ScreenRead( D, s ) @ #r)
+ ∧
+  ∀ I #a. (IdentityOf( I, idpk ) @ #a) ⇒ ⊥"
+*/
+simplify
+solve( DeviceWaiting( $D, dpk, s ) ▶₀ #i )
+  case Device_Shows_Offer
+  solve( !Screen( $D, dpk, ~s ) ▶₀ #r )
+    case Device_Shows_Offer
+    solve( !KU( senc(<pk(~devk), 'start', pk(x), 
+                      sign(<'rhtn/1:delegation', pk(~devk)>, x)>,
+                     h(<'rhtn/1:device-session', ~s>))
+           ) @ #vk )
+      case c_senc
+      solve( !KU( h(<'rhtn/1:device-session', ~s>) ) @ #vk.2 )
+        case c_h
+        solve( !KU( sign(<'rhtn/1:delegation', pk(~devk)>, x) ) @ #vk.8 )
+          case c_sign
+          solve( !KU( pk(x) ) @ #vk.9 )
+            case c_pk
+            solve( !KU( ~s ) @ #vk.12 )
+              case Adversary_Reads_The_Screen
+              solve( !KU( pk(~devk) ) @ #vk.8 )
+                case Ceremony_Opens_The_Next_Identity
+                SOLVED // trace found
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.12.0
+Maude version 3.5.1
+Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
+Compiled at: 2026-03-07 14:22:39.174278293 UTC
+*/
+
+end
+
+==============================================================================
+summary of summaries:
+
+analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/local/device-session.spthy
+
+  processing time: 3.63s
+  
+  a_device_is_paired (exists-trace): verified (10 steps)
+  a_further_identity_is_paired (exists-trace): verified (15 steps)
+  the_secrets_are_read_only_by_one_who_read_the_screen (all-traces): verified (16 steps)
+  no_delegation_to_a_stranger (all-traces): verified (12 steps)
+  a_device_takes_only_what_the_ceremony_device_sent (all-traces): verified (15 steps)
+  one_reading_of_the_screen_is_the_whole_of_it (exists-trace): verified (10 steps)
+  a_reader_of_the_screen_makes_the_device_its_own (exists-trace): verified (10 steps)
+
+==============================================================================

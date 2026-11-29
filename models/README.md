@@ -15,8 +15,8 @@ verification result comes from the tool." Re-run everything with
 ```
 
 Current status: 3 Python assertion families, 5 TLA+ models (invariants +
-temporal properties), and **12 Tamarin theories in three trees** —
-`wire-only/` (55 lemmas), `compliant/` (33) and `local/` (7). Counted from
+temporal properties), and **13 Tamarin theories in three trees** —
+`wire-only/` (55 lemmas), `compliant/` (33) and `local/` (14). Counted from
 what the tool reported in `results/`, not from the source: the
 `compliant/` figure had stood at 29 since before `attach.spthy` and
 `recovery.spthy` grew, and is corrected here [2026-09-29]; `local/` had
@@ -26,12 +26,37 @@ says where it came from.
 
 **`local/` is the third tree, added 2026-09-29** with `exchange.spthy`:
 `wire-format.md` §14.3's device-to-device exchange, where the optical
-channel is authentic but public and the bearer is the adversary's. Neither
-older tree fits it — there is no third party checking bytes and no
-single-party obligation — and its result is as much a boundary as a
-guarantee: the anchor binds a message to a ceremony both devices computed,
-and authenticates nobody, every anchored value being public by §14.3.1. The
-two reachable attacks are recorded as `exists-trace` lemmas that verify.
+channel is authentic and confidential to whoever looks, "a contribution
+keys the local session ... so it is secret from anyone who did not see the
+screen" (§14.3.1), and the bearer is the adversary's. Neither older tree
+fits it — there is no third party checking bytes and no single-party
+obligation — and its result is as much a boundary as a guarantee: the
+anchor binds a message to a ceremony both devices computed, and
+authenticates nobody, since a party that read both screens wraps any
+payload in an anchor that checks. The two reachable attacks are recorded as
+`exists-trace` lemmas that verify.
+
+**`local/device-session.spthy`, added 2026-11-29**, is the other exchange
+between devices and not the same one: the introduction of a device to the
+one that holds the seed (`wire-format.md` §14.3.3), which every device
+makes by showing ONE code whose secret keys everything after it [author,
+2026-11-18, 2026-11-29], and over which the identity's encryption secrets
+cross [author, 2026-11-19]. There are no two
+contributions, no ceremony-id, no confirmation and no anchor, so nothing
+`exchange.spthy` proves is about it. The section rests it on two sentences
+and they are the lemmas. **Established**: the secrets reach the adversary
+only where a screen was read on some session they were handed over; the
+ceremony device delegates to no key a device did not offer or mint; a
+device takes secrets only as the ceremony device handed them. The mutation
+that keys the session by the offer's public device key falsifies the first.
+**Recorded as reachable, because the reachability is the finding**: one
+reading of the screen is the whole of it, where the ceremony's session
+needs two; and whoever read the screen starts the device as a device of an
+identity of their own, a device that reads no screen authenticating nothing. The
+first lemma is about SOME session and not the one in hand, which its first
+run showed by falsifying the narrower statement: the secrets are the
+identity's and the same for every device it pairs, so each pairing is an
+exposure of all of them.
 
 **Three obligations verify only over a bounded model**, all in `compliant/`:
 `no_issuance_for_a_key_this_issuer_superseded` in `currency.spthy`, and

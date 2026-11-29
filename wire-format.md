@@ -6050,7 +6050,7 @@ design already depends on.
 | The optical transcript — each device's key material and contribution, then the derived ceremony-id, screen to camera | Two participants' devices | design §7.1 item 3, design §7.5.2, design §12.3 | `OpticalContribution` then `TranscriptConfirm` (§14.3.2): the key material is pinned at this first contact, the contribution is the key-exchange input, the ceremony-id is the transcript hash both display and check |
 | Traversal candidates | Two participants' devices | design §12.6.3 [author, 2026-09-25] | `CandidateHandover` (§14.3.2), carrying the `Candidate` structure this document now defines; the same candidates travel the end-to-end payload path when a direct connection is set up remotely (design §12.6.3, §14.1.1) |
 | The capture-key handover — the key each participant derived for the captures the other holds of them, handed across at capture time | Two participants' devices | design §7.5.2, design §7.5.2.6 | `CaptureKeyHandover` (§14.3.2): the 32-byte key design §7.5.2.6 derives, anchored to the ceremony-id like the proximity outcomes and the candidates [author, 2026-10-02] |
-| A delegated device's transport key, and what the ceremony device hands back for it | Two devices of one identity | design §23.3, §8.2 | `DeviceIntroduction` then `DeviceCredential` (§14.3.3): the key the delegations will name, then §8.2's delegations and the identity's encryption secrets (§2.5) [author, 2026-11-19]; for a device with no camera, `DeviceOffer` read off its screen first and `DeviceStart` before the two |
+| A delegated device's transport key, and what the ceremony device hands back for it | Two devices of one identity | design §23.3, §8.2 | `DeviceOffer` read off the new device's screen, then on the session it keys `DeviceStart`, `DeviceIntroduction` and `DeviceCredential` (§14.3.3): the key the delegations will name, then §8.2's delegations and the identity's encryption secrets (§2.5) [author, 2026-11-19] |
 | **The dataset one device of an identity hands another** — the records the other lacks, the view, the sealed captures and the nodes agreed to, on both holders' acknowledgement | Two devices of one identity | design §23.3, design §10.2 [author, 2026-11-15] | `DatasetContribution` then `DatasetHandover` (§14.3.3): the contributions as §14.3.2's optical step, the dataset sealed under the key they derive |
 | **The participants' own legs of the conversation** — kinds 9 to 19 of §7.10.1, each one addressed to the co-present counterparty, the arranging of an adoption among them, and the prune's two legs, kinds 22 and 23, which no witness sees [author, 2026-10-19] | Two participants' devices | §7.10.1, design §7.1 [author, 2026-10-05] | The kind-tagged plaintext §7.10.1 defines, **unchanged**, sealed under the local session (§14.3.2) and carried by the same bearer. A witness's or verifier's leg of the same kind travels the end-to-end payload path instead; the leg is chosen by who the recipient is |
 
@@ -6438,8 +6438,13 @@ shell's choice of radio cannot weaken it.
 
 Two rows of §14.2 are not between two people. **First, a device that holds
 no seed is introduced to the one that does** (design §23.3), across the same
-class of interface and under the same property (§14.1). Two messages, and
-every signature that comes back is the identity's:
+class of interface and under the same property (§14.1). **It shows one code,
+and everything after it crosses a session that code keys** [author,
+2026-11-18, of a device with no camera; 2026-11-29, of every device]: the
+credential that answers an introduction carries the identity's encryption
+secrets, and they cross under that session and no other way. The
+introduction and the credential first, and every signature that comes back
+is the identity's:
 
 ```
 DeviceIntroduction = [         ; the new device offers what it minted
@@ -6470,10 +6475,10 @@ DeviceCredential = [           ; the ceremony device answers
 ]
 ```
 
-**Nothing cryptographic binds an introduction to the device across the
-table.** The two devices share no prior value — there is no ceremony here
-and no ceremony-id — so the whole of an introduction's integrity is §14.1's
-property, stated there as the goal it is. Stated plainly rather than
+**What binds an introduction to the device across the table is its screen,
+and nothing else.** The two devices share no prior value — there is no
+ceremony here and no ceremony-id — so the whole of an introduction's
+integrity is §14.1's property, stated there as the goal it is. Stated plainly rather than
 softened: an intermediated introduction, which §14.1 forbids and nothing can
 detect, would carry the identity's own signatures to a key the intermediary
 chose, for as long as the delegations run. What comes back is at least
@@ -6485,12 +6490,12 @@ identity's and do not lapse, so an intermediated introduction would carry the
 power to read the person's mail until the identity rotates (design §9.0),
 which is the price of a paired device reading at all.
 
-**A device with no camera is introduced the other way round** [author,
-2026-11-18]. It cannot read the ceremony device's screen, so it shows one
-code, and everything after it crosses a session that code keys:
+**The code, and the session it keys** [author, 2026-11-18]. The device
+being introduced shows it and the ceremony device reads it, whether or not
+the new device has a camera of its own:
 
 ```
-DeviceOffer = [                ; the device with no camera shows it, screen
+DeviceOffer = [                ; the device being introduced shows it, screen
                                ;   to camera; the ceremony device reads it
   uint,                        ; version, 1
   device,                      ; §8.2: the raw transport key the delegations
@@ -6608,9 +6613,10 @@ person's chance to notice. What the sealing buys is that a LAN is wider than
 a table: a third device on the same network reads nothing. Nothing crosses
 until both contributions are in and both holders have said yes.
 
-**Where one of the two has no camera, the contributions cross the device
-session instead of the screen** [author, 2026-11-18], and the hand-over
-after them: the offer's secret is what the screen carried, and a third
+**On a device session the contributions cross the session instead of the
+screen** [author, 2026-11-18], and the hand-over after them, which is every
+introduction's case and a later hand-over's where one of the two has no
+camera: the offer's secret is what the screen carried, and a third
 device on the same network lacks it as it would lack a contribution read
 off a screen. **Where the ceremony device's holder says no, it sends an empty
 carriage in place of the hand-over**, so the session goes on to its next

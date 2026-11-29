@@ -173,7 +173,7 @@ echo "=== 3. Tamarin symbolic protocol models ==="
 for spec in wire-only/attach wire-only/currency wire-only/recovery wire-only/ceremony \
             wire-only/query wire-only/seal wire-only/seal-tag \
             compliant/currency compliant/attach compliant/ceremony compliant/recovery \
-            local/exchange; do
+            local/exchange local/device-session; do
   t="${spec%%/*}-${spec##*/}"
   [ -f "$HERE/tamarin/$spec.spthy" ] || continue
   out="$RESULTS/$t.txt"
@@ -338,6 +338,10 @@ MUTATIONS=(
   # post-quantum half alone then forges one, and an attestation is accepted
   # under a key the issuer's identity never delegated.
   'wire-only/currency|a_delegated_attestation_names_a_key_the_issuer_delegated|Eq(verify(delc, <'"'"'rhtn/1:delegation'"'"', dk, $I>, fst(kmI)), true)|Eq(true, true)'
+  # local/device-session -- key the session by the offer's device key, which
+  # is public, in place of the secret only the screen carries: the identity's
+  # encryption secrets are then read with no screen read.
+  'local/device-session|the_secrets_are_read_only_by_one_who_read_the_screen|h(<'"'"'rhtn/1:device-session'"'"', s>)|h(<'"'"'rhtn/1:device-session'"'"', dpk>)'
 )
 
 echo "=== 3c. Theory mutations: each must FALSIFY ==="

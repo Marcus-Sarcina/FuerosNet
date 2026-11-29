@@ -951,7 +951,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/seal.spthy
 
-  processing time: 115.58s
+  processing time: 114.24s
   
   a_half_the_node_opens_was_made_by_a_sender_or_known (all-traces): verified (71 steps)
   a_sealed_message_is_opened (exists-trace): verified (13 steps)
