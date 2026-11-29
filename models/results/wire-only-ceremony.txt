@@ -3913,6 +3913,495 @@ rule (modulo E) Accept_Formation:
                        <'rhtn/1:envelope', '1', $P1.27, $P2.28, cid.29>, x.51)
   */
 
+rule (modulo E) Meet_Unwitnessed:
+   [ Fr( ~cid ) ]
+  --[ UnwitnessedMeetHappened( $P1, $P2, ~cid ), DistinctPair( $P1, $P2 )
+  ]->
+   [
+   CoPresent( $P1, ~cid ), CoPresent( $P2, ~cid ),
+   !Unwitnessed( $P1, $P2, ~cid ), Out( ~cid )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Unwitnessed_Sign:
+   [
+   !LtkC( $P, ~skc ), !LtkP( $P, ~skp ), CoPresent( $P, cid ),
+   !Unwitnessed( $P1, $P2, cid )
+   ]
+  --[
+  HonestUnwitnessedSigned( $P, $P1, $P2, cid ),
+  SignedUnwitnessed( $P, $P1, $P2, cid )
+  ]->
+   [
+   Out( <sign(<'rhtn/1:envelope', '0', $P1, $P2, cid>, ~skc), 
+         sign(<'rhtn/1:envelope', '0', $P1, $P2, cid>, ~skp)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Unwitnessed_Sign_Without_Meeting:
+   [ !LtkC( $P, ~skc ), !LtkP( $P, ~skp ), In( <$P1, $P2, ~cid> ) ]
+  --[ SignedWithoutMeeting( $P ), SignedUnwitnessed( $P, $P1, $P2, ~cid )
+  ]->
+   [
+   Out( <sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc), 
+         sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Accept_Unwitnessed:
+   [
+   !Kh( $P1, kh1 ), !Kh( $P2, kh2 ), In( <km1, km2> ),
+   In( <'presence', $P1, $P2, ~cid> ), In( <sig1c, sig1p> ),
+   In( <sig2c, sig2p> )
+   ]
+  --[
+  Eq( h(km1), kh1 ), Eq( h(km2), kh2 ),
+  Eq( verify(sig1c, <'rhtn/1:envelope', '0', $P1, $P2, ~cid>, fst(km1)),
+      true
+  ),
+  Eq( verify(sig1p, <'rhtn/1:envelope', '0', $P1, $P2, ~cid>, snd(km1)),
+      true
+  ),
+  Eq( verify(sig2c, <'rhtn/1:envelope', '0', $P1, $P2, ~cid>, fst(km2)),
+      true
+  ),
+  Eq( verify(sig2p, <'rhtn/1:envelope', '0', $P1, $P2, ~cid>, snd(km2)),
+      true
+  ),
+  DistinctPair( $P1, $P2 ), UnwitnessedAccepted( $P1, $P2, ~cid )
+  ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Accept_Unwitnessed:
+     [
+     !Kh( $P1, kh1 ), !Kh( $P2, kh2 ), In( <km1, km2> ),
+     In( <'presence', $P1, $P2, ~cid> ), In( <sig1c, sig1p> ),
+     In( <sig2c, sig2p> )
+     ]
+    --[
+    Eq( h(km1), kh1 ), Eq( h(km2), kh2 ), Eq( z, true ), Eq( z.1, true ),
+    Eq( z.2, true ), Eq( z.3, true ), DistinctPair( $P1, $P2 ),
+    UnwitnessedAccepted( $P1, $P2, ~cid )
+    ]->
+     [ ]
+    variants (modulo AC)
+     1. $P1   = $P1.18
+        $P2   = $P2.19
+        ~cid  = ~cid.20
+        km1   = km1.23
+        km2   = km2.24
+        sig1c = sig1c.25
+        sig1p = sig1p.26
+        sig2c = sig2c.27
+        sig2p = sig2p.28
+        z     = verify(sig1c.25,
+                       <'rhtn/1:envelope', '0', $P1.18, $P2.19, ~cid.20>, fst(km1.23))
+        z.1   = verify(sig1p.26,
+                       <'rhtn/1:envelope', '0', $P1.18, $P2.19, ~cid.20>, snd(km1.23))
+        z.2   = verify(sig2c.27,
+                       <'rhtn/1:envelope', '0', $P1.18, $P2.19, ~cid.20>, fst(km2.24))
+        z.3   = verify(sig2p.28,
+                       <'rhtn/1:envelope', '0', $P1.18, $P2.19, ~cid.20>, snd(km2.24))
+    
+     2. $P1   = $P1.20
+        $P2   = $P2.21
+        ~cid  = ~cid.22
+        km1   = km1.25
+        km2   = <x.36, x.37>
+        sig1c = sig1c.27
+        sig1p = sig1p.28
+        sig2c = sig2c.29
+        sig2p = sig2p.30
+        z     = verify(sig1c.27,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, fst(km1.25))
+        z.1   = verify(sig1p.28,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, snd(km1.25))
+        z.2   = verify(sig2c.29,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, x.36)
+        z.3   = verify(sig2p.30,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, x.37)
+    
+     3. $P1   = $P1.20
+        $P2   = $P2.21
+        ~cid  = ~cid.22
+        km1   = <x.36, x.37>
+        km2   = km2.26
+        sig1c = sig1c.27
+        sig1p = sig1p.28
+        sig2c = sig2c.29
+        sig2p = sig2p.30
+        z     = verify(sig1c.27,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, x.36)
+        z.1   = verify(sig1p.28,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, x.37)
+        z.2   = verify(sig2c.29,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, fst(km2.26))
+        z.3   = verify(sig2p.30,
+                       <'rhtn/1:envelope', '0', $P1.20, $P2.21, ~cid.22>, snd(km2.26))
+    
+     4. $P1   = $P1.22
+        $P2   = $P2.23
+        ~cid  = ~cid.24
+        km1   = <x.38, x.39>
+        km2   = <x.40, x.41>
+        sig1c = sig1c.29
+        sig1p = sig1p.30
+        sig2c = sig2c.31
+        sig2p = sig2p.32
+        z     = verify(sig1c.29,
+                       <'rhtn/1:envelope', '0', $P1.22, $P2.23, ~cid.24>, x.38)
+        z.1   = verify(sig1p.30,
+                       <'rhtn/1:envelope', '0', $P1.22, $P2.23, ~cid.24>, x.39)
+        z.2   = verify(sig2c.31,
+                       <'rhtn/1:envelope', '0', $P1.22, $P2.23, ~cid.24>, x.40)
+        z.3   = verify(sig2p.32,
+                       <'rhtn/1:envelope', '0', $P1.22, $P2.23, ~cid.24>, x.41)
+    
+     5. $P1   = $P1.25
+        $P2   = $P2.26
+        ~cid  = ~cid.27
+        km1   = <x.46, pk(x.47)>
+        km2   = km2.31
+        sig1c = sig1c.32
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, x.47)
+        sig2c = sig2c.34
+        sig2p = sig2p.35
+        z     = verify(sig1c.32,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, x.46)
+        z.1   = true
+        z.2   = verify(sig2c.34,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, fst(km2.31))
+        z.3   = verify(sig2p.35,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, snd(km2.31))
+    
+     6. $P1   = $P1.25
+        $P2   = $P2.26
+        ~cid  = ~cid.27
+        km1   = <pk(x.46), x.47>
+        km2   = km2.31
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, x.46)
+        sig1p = sig1p.33
+        sig2c = sig2c.34
+        sig2p = sig2p.35
+        z     = true
+        z.1   = verify(sig1p.33,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, x.47)
+        z.2   = verify(sig2c.34,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, fst(km2.31))
+        z.3   = verify(sig2p.35,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, snd(km2.31))
+    
+     7. $P1   = $P1.25
+        $P2   = $P2.26
+        ~cid  = ~cid.27
+        km1   = <pk(x.46), pk(x.47)>
+        km2   = km2.31
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, x.46)
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, x.47)
+        sig2c = sig2c.34
+        sig2p = sig2p.35
+        z     = true
+        z.1   = true
+        z.2   = verify(sig2c.34,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, fst(km2.31))
+        z.3   = verify(sig2p.35,
+                       <'rhtn/1:envelope', '0', $P1.25, $P2.26, ~cid.27>, snd(km2.31))
+    
+     8. $P1   = $P1.26
+        $P2   = $P2.27
+        ~cid  = ~cid.28
+        km1   = km1.31
+        km2   = <x.48, pk(x.49)>
+        sig1c = sig1c.33
+        sig1p = sig1p.34
+        sig2c = sig2c.35
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.49)
+        z     = verify(sig1c.33,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, fst(km1.31))
+        z.1   = verify(sig1p.34,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, snd(km1.31))
+        z.2   = verify(sig2c.35,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.48)
+        z.3   = true
+    
+     9. $P1   = $P1.26
+        $P2   = $P2.27
+        ~cid  = ~cid.28
+        km1   = km1.31
+        km2   = <pk(x.48), x.49>
+        sig1c = sig1c.33
+        sig1p = sig1p.34
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.48)
+        sig2p = sig2p.36
+        z     = verify(sig1c.33,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, fst(km1.31))
+        z.1   = verify(sig1p.34,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, snd(km1.31))
+        z.2   = true
+        z.3   = verify(sig2p.36,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.49)
+    
+    10. $P1   = $P1.26
+        $P2   = $P2.27
+        ~cid  = ~cid.28
+        km1   = km1.31
+        km2   = <pk(x.48), pk(x.49)>
+        sig1c = sig1c.33
+        sig1p = sig1p.34
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.48)
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.49)
+        z     = verify(sig1c.33,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, fst(km1.31))
+        z.1   = verify(sig1p.34,
+                       <'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, snd(km1.31))
+        z.2   = true
+        z.3   = true
+    
+    11. $P1   = $P1.26
+        $P2   = $P2.27
+        ~cid  = ~cid.28
+        km1   = <pk(x.47), pk(x.48)>
+        km2   = <pk(x.49), pk(x.50)>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.47)
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.48)
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.49)
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.26, $P2.27, ~cid.28>, x.50)
+        z     = true
+        z.1   = true
+        z.2   = true
+        z.3   = true
+    
+    12. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <x.48, x.49>
+        km2   = <x.50, pk(x.51)>
+        sig1c = sig1c.34
+        sig1p = sig1p.35
+        sig2c = sig2c.36
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+        z     = verify(sig1c.34,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        z.1   = verify(sig1p.35,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        z.2   = verify(sig2c.36,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        z.3   = true
+    
+    13. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <x.48, x.49>
+        km2   = <pk(x.50), x.51>
+        sig1c = sig1c.34
+        sig1p = sig1p.35
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        sig2p = sig2p.37
+        z     = verify(sig1c.34,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        z.1   = verify(sig1p.35,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        z.2   = true
+        z.3   = verify(sig2p.37,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+    
+    14. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <x.48, x.49>
+        km2   = <pk(x.50), pk(x.51)>
+        sig1c = sig1c.34
+        sig1p = sig1p.35
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+        z     = verify(sig1c.34,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        z.1   = verify(sig1p.35,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        z.2   = true
+        z.3   = true
+    
+    15. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <x.48, pk(x.49)>
+        km2   = <x.50, x.51>
+        sig1c = sig1c.34
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        sig2c = sig2c.36
+        sig2p = sig2p.37
+        z     = verify(sig1c.34,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        z.1   = true
+        z.2   = verify(sig2c.36,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        z.3   = verify(sig2p.37,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+    
+    16. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <x.48, pk(x.49)>
+        km2   = <x.50, pk(x.51)>
+        sig1c = sig1c.34
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        sig2c = sig2c.36
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+        z     = verify(sig1c.34,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        z.1   = true
+        z.2   = verify(sig2c.36,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        z.3   = true
+    
+    17. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <x.48, pk(x.49)>
+        km2   = <pk(x.50), x.51>
+        sig1c = sig1c.34
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        sig2p = sig2p.37
+        z     = verify(sig1c.34,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        z.1   = true
+        z.2   = true
+        z.3   = verify(sig2p.37,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+    
+    18. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <x.48, pk(x.49)>
+        km2   = <pk(x.50), pk(x.51)>
+        sig1c = sig1c.34
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+        z     = verify(sig1c.34,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        z.1   = true
+        z.2   = true
+        z.3   = true
+    
+    19. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <pk(x.48), x.49>
+        km2   = <x.50, x.51>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        sig1p = sig1p.35
+        sig2c = sig2c.36
+        sig2p = sig2p.37
+        z     = true
+        z.1   = verify(sig1p.35,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        z.2   = verify(sig2c.36,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        z.3   = verify(sig2p.37,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+    
+    20. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <pk(x.48), x.49>
+        km2   = <x.50, pk(x.51)>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        sig1p = sig1p.35
+        sig2c = sig2c.36
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+        z     = true
+        z.1   = verify(sig1p.35,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        z.2   = verify(sig2c.36,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        z.3   = true
+    
+    21. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <pk(x.48), x.49>
+        km2   = <pk(x.50), x.51>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        sig1p = sig1p.35
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        sig2p = sig2p.37
+        z     = true
+        z.1   = verify(sig1p.35,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        z.2   = true
+        z.3   = verify(sig2p.37,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+    
+    22. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <pk(x.48), x.49>
+        km2   = <pk(x.50), pk(x.51)>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        sig1p = sig1p.35
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+        z     = true
+        z.1   = verify(sig1p.35,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        z.2   = true
+        z.3   = true
+    
+    23. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <pk(x.48), pk(x.49)>
+        km2   = <x.50, x.51>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        sig2c = sig2c.36
+        sig2p = sig2p.37
+        z     = true
+        z.1   = true
+        z.2   = verify(sig2c.36,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        z.3   = verify(sig2p.37,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+    
+    24. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <pk(x.48), pk(x.49)>
+        km2   = <x.50, pk(x.51)>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        sig2c = sig2c.36
+        sig2p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+        z     = true
+        z.1   = true
+        z.2   = verify(sig2c.36,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        z.3   = true
+    
+    25. $P1   = $P1.27
+        $P2   = $P2.28
+        ~cid  = ~cid.29
+        km1   = <pk(x.48), pk(x.49)>
+        km2   = <pk(x.50), x.51>
+        sig1c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.48)
+        sig1p = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.49)
+        sig2c = sign(<'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.50)
+        sig2p = sig2p.37
+        z     = true
+        z.1   = true
+        z.2   = true
+        z.3   = verify(sig2p.37,
+                       <'rhtn/1:envelope', '0', $P1.27, $P2.28, ~cid.29>, x.51)
+  */
+
 restriction OneKeyPerName:
   "∀ a #i #j. ((OnlyOnce( a ) @ #i) ∧ (OnlyOnce( a ) @ #j)) ⇒ (#i = #j)"
   // safety formula
@@ -6170,6 +6659,1359 @@ next
   qed
 qed
 
+lemma honest_unwitnessed_ceremony_completes:
+  exists-trace
+  "∃ P1 P2 cid #m #a #b #i.
+    ((((((((UnwitnessedMeetHappened( P1, P2, cid ) @ #m) ∧
+           (HonestUnwitnessedSigned( P1, P1, P2, cid ) @ #a)) ∧
+          (HonestUnwitnessedSigned( P2, P1, P2, cid ) @ #b)) ∧
+         (UnwitnessedAccepted( P1, P2, cid ) @ #i)) ∧
+        (#m < #a)) ∧
+       (#m < #b)) ∧
+      (#a < #i)) ∧
+     (#b < #i)) ∧
+    (¬(∃ A #k. Compromised( A ) @ #k))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ P1 P2 cid #m #a #b #i.
+  (UnwitnessedMeetHappened( P1, P2, cid ) @ #m) ∧
+  (HonestUnwitnessedSigned( P1, P1, P2, cid ) @ #a) ∧
+  (HonestUnwitnessedSigned( P2, P1, P2, cid ) @ #b) ∧
+  (UnwitnessedAccepted( P1, P2, cid ) @ #i)
+ ∧
+  (#m < #a) ∧
+  (#m < #b) ∧
+  (#a < #i) ∧
+  (#b < #i) ∧
+  (∀ A #k. (Compromised( A ) @ #k) ⇒ ⊥)"
+*/
+simplify
+solve( !LtkC( $P1, ~skc ) ▶₀ #a )
+  case Register
+  solve( !LtkP( $P1, ~skp ) ▶₁ #a )
+    case Register
+    solve( CoPresent( $P1, ~cid ) ▶₂ #a )
+      case Meet_Unwitnessed_case_1
+      solve( !Unwitnessed( $P1, $P2, ~cid ) ▶₃ #a )
+        case Meet_Unwitnessed
+        solve( !LtkC( $P2, ~skc.1 ) ▶₀ #b )
+          case Register
+          solve( !LtkP( $P2, ~skp.1 ) ▶₁ #b )
+            case Register
+            solve( CoPresent( $P2, ~cid ) ▶₂ #b )
+              case Meet_Unwitnessed_case_2
+              solve( !Unwitnessed( $P1, $P2, ~cid ) ▶₃ #b )
+                case Meet_Unwitnessed
+                solve( !Kh( $P1, h(<pk(x), pk(x.1)>) ) ▶₀ #i )
+                  case Register
+                  solve( !Kh( $P2, h(<pk(x), pk(x.1)>) ) ▶₁ #i )
+                    case Register
+                    solve( !KU( ~cid ) @ #vk.9 )
+                      case Meet_Unwitnessed
+                      solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                             ) @ #vk.11 )
+                        case Unwitnessed_Sign_Without_Meeting
+                        solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                               ) @ #vk.12 )
+                          case Unwitnessed_Sign_Without_Meeting
+                          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                                 ) @ #vk.14 )
+                            case Unwitnessed_Sign
+                            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                                   ) @ #vk.15 )
+                              case Unwitnessed_Sign
+                              solve( !KU( pk(~skc) ) @ #vk.16 )
+                                case Register
+                                solve( !KU( pk(~skp) ) @ #vk.17 )
+                                  case Register
+                                  solve( !KU( pk(~skc.1) ) @ #vk.18 )
+                                    case Register
+                                    solve( !KU( pk(~skp.1) ) @ #vk.19 )
+                                      case Register
+                                      SOLVED // trace found
+                                    qed
+                                  qed
+                                qed
+                              qed
+                            qed
+                          qed
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+lemma an_accepted_unwitnessed_record_is_attributable:
+  all-traces
+  "∀ P1 P2 cid #i.
+    (UnwitnessedAccepted( P1, P2, cid ) @ #i) ⇒
+    (((∃ #a. (SignedUnwitnessed( P1, P1, P2, cid ) @ #a) ∧ (#a < #i)) ∨
+      ((∃ #x. (CompromisedClassical( P1 ) @ #x) ∧ (#x < #i)) ∧
+       (∃ #y. (CompromisedPQ( P1 ) @ #y) ∧ (#y < #i)))) ∧
+     ((∃ #b. (SignedUnwitnessed( P2, P1, P2, cid ) @ #b) ∧ (#b < #i)) ∨
+      ((∃ #x. (CompromisedClassical( P2 ) @ #x) ∧ (#x < #i)) ∧
+       (∃ #y. (CompromisedPQ( P2 ) @ #y) ∧ (#y < #i)))))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ P1 P2 cid #i.
+  (UnwitnessedAccepted( P1, P2, cid ) @ #i)
+ ∧
+  (((∀ #a. (SignedUnwitnessed( P1, P1, P2, cid ) @ #a) ⇒ ¬(#a < #i)) ∧
+    (((∀ #x. (CompromisedClassical( P1 ) @ #x) ⇒ ¬(#x < #i)) ∨
+      (∀ #y. (CompromisedPQ( P1 ) @ #y) ⇒ ¬(#y < #i))))) ∨
+   ((∀ #b. (SignedUnwitnessed( P2, P1, P2, cid ) @ #b) ⇒ ¬(#b < #i)) ∧
+    (((∀ #x. (CompromisedClassical( P2 ) @ #x) ⇒ ¬(#x < #i)) ∨
+      (∀ #y. (CompromisedPQ( P2 ) @ #y) ⇒ ¬(#y < #i))))))"
+*/
+simplify
+solve( ((∀ #a.
+          (SignedUnwitnessed( $P1, $P1, $P2, ~cid ) @ #a) ⇒ ¬(#a < #i)) ∧
+        (((∀ #x. (CompromisedClassical( $P1 ) @ #x) ⇒ ¬(#x < #i)) ∨
+          (∀ #y. (CompromisedPQ( $P1 ) @ #y) ⇒ ¬(#y < #i)))))  ∥
+       ((∀ #b. (SignedUnwitnessed( $P2, $P1, $P2, ~cid ) @ #b) ⇒ ¬(#b < #i)) ∧
+        (((∀ #x. (CompromisedClassical( $P2 ) @ #x) ⇒ ¬(#x < #i)) ∨
+          (∀ #y. (CompromisedPQ( $P2 ) @ #y) ⇒ ¬(#y < #i))))) )
+  case case_1
+  solve( (∀ #x. (CompromisedClassical( $P1 ) @ #x) ⇒ ¬(#x < #i))  ∥
+         (∀ #y. (CompromisedPQ( $P1 ) @ #y) ⇒ ¬(#y < #i)) )
+    case case_1
+    solve( !Kh( $P1, h(<pk(x), pk(x.1)>) ) ▶₀ #i )
+      case Register
+      solve( !Kh( $P2, h(<pk(x), pk(x.1)>) ) ▶₁ #i )
+        case Register
+        solve( !KU( ~cid ) @ #vk.9 )
+          case Compromise_Classical
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Compromise_PostQuantum
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Meet
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Meet_Formation
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Meet_Unwitnessed
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case Unwitnessed_Sign_case_1
+            by contradiction /* from formulas */
+          next
+            case Unwitnessed_Sign_case_2
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case fresh
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      qed
+    qed
+  next
+    case case_2
+    solve( !Kh( $P1, h(<pk(x), pk(x.1)>) ) ▶₀ #i )
+      case Register
+      solve( !Kh( $P2, h(<pk(x), pk(x.1)>) ) ▶₁ #i )
+        case Register
+        solve( !KU( ~cid ) @ #vk.9 )
+          case Compromise_Classical
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  by contradiction /* from formulas */
+                qed
+              qed
+            qed
+          qed
+        next
+          case Compromise_PostQuantum
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  by contradiction /* from formulas */
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  by contradiction /* from formulas */
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet_Formation
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  by contradiction /* from formulas */
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet_Unwitnessed
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case Unwitnessed_Sign_case_1
+            by contradiction /* from formulas */
+          next
+            case Unwitnessed_Sign_case_2
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                by contradiction /* from formulas */
+              next
+                case Unwitnessed_Sign_case_1
+                by contradiction /* from formulas */
+              next
+                case Unwitnessed_Sign_case_2
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  by contradiction /* from formulas */
+                qed
+              qed
+            qed
+          qed
+        next
+          case fresh
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  by contradiction /* from formulas */
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+next
+  case case_2
+  solve( (∀ #x. (CompromisedClassical( $P2 ) @ #x) ⇒ ¬(#x < #i))  ∥
+         (∀ #y. (CompromisedPQ( $P2 ) @ #y) ⇒ ¬(#y < #i)) )
+    case case_1
+    solve( !Kh( $P1, h(<pk(x), pk(x.1)>) ) ▶₀ #i )
+      case Register
+      solve( !Kh( $P2, h(<pk(x), pk(x.1)>) ) ▶₁ #i )
+        case Register
+        solve( !KU( ~cid ) @ #vk.9 )
+          case Compromise_Classical
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                by contradiction /* from formulas */
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      by contradiction /* from formulas */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Compromise_PostQuantum
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                by contradiction /* from formulas */
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      by contradiction /* from formulas */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                by contradiction /* from formulas */
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      by contradiction /* from formulas */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet_Formation
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                by contradiction /* from formulas */
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      by contradiction /* from formulas */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet_Unwitnessed
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign
+              by contradiction /* from formulas */
+            next
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                by contradiction /* from formulas */
+              qed
+            qed
+          next
+            case Unwitnessed_Sign_case_1
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case Unwitnessed_Sign_case_1
+              by contradiction /* from formulas */
+            next
+              case Unwitnessed_Sign_case_2
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                by contradiction /* from formulas */
+              qed
+            qed
+          next
+            case Unwitnessed_Sign_case_2
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign
+                  by contradiction /* from formulas */
+                next
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case Unwitnessed_Sign_case_1
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign
+                  by contradiction /* from formulas */
+                next
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case Unwitnessed_Sign_case_2
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign
+                    by contradiction /* from formulas */
+                  next
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      by contradiction /* from formulas */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case fresh
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                by contradiction /* from formulas */
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      by contradiction /* from formulas */
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  next
+    case case_2
+    solve( !Kh( $P1, h(<pk(x), pk(x.1)>) ) ▶₀ #i )
+      case Register
+      solve( !Kh( $P2, h(<pk(x), pk(x.1)>) ) ▶₁ #i )
+        case Register
+        solve( !KU( ~cid ) @ #vk.9 )
+          case Compromise_Classical
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                       ) @ #vk.18 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skp.1 ) @ #vk.25 )
+                    case Compromise_PostQuantum
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                           ) @ #vk.19 )
+                      case Unwitnessed_Sign_Without_Meeting
+                      by contradiction /* from formulas */
+                    next
+                      case c_sign
+                      solve( !KU( ~skp.1 ) @ #vk.26 )
+                        case Compromise_PostQuantum
+                        by contradiction /* from formulas */
+                      qed
+                    qed
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                             ) @ #vk.20 )
+                        case Unwitnessed_Sign_Without_Meeting
+                        by contradiction /* from formulas */
+                      next
+                        case c_sign
+                        solve( !KU( ~skp.1 ) @ #vk.27 )
+                          case Compromise_PostQuantum
+                          by contradiction /* from formulas */
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Compromise_PostQuantum
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                       ) @ #vk.18 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skp.1 ) @ #vk.25 )
+                    case Compromise_PostQuantum
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                           ) @ #vk.19 )
+                      case Unwitnessed_Sign_Without_Meeting
+                      by contradiction /* from formulas */
+                    next
+                      case c_sign
+                      solve( !KU( ~skp.1 ) @ #vk.26 )
+                        case Compromise_PostQuantum
+                        by contradiction /* from formulas */
+                      qed
+                    qed
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                             ) @ #vk.20 )
+                        case Unwitnessed_Sign_Without_Meeting
+                        by contradiction /* from formulas */
+                      next
+                        case c_sign
+                        solve( !KU( ~skp.1 ) @ #vk.27 )
+                          case Compromise_PostQuantum
+                          by contradiction /* from formulas */
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                       ) @ #vk.18 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skp.1 ) @ #vk.25 )
+                    case Compromise_PostQuantum
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                           ) @ #vk.19 )
+                      case Unwitnessed_Sign_Without_Meeting
+                      by contradiction /* from formulas */
+                    next
+                      case c_sign
+                      solve( !KU( ~skp.1 ) @ #vk.26 )
+                        case Compromise_PostQuantum
+                        by contradiction /* from formulas */
+                      qed
+                    qed
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                             ) @ #vk.20 )
+                        case Unwitnessed_Sign_Without_Meeting
+                        by contradiction /* from formulas */
+                      next
+                        case c_sign
+                        solve( !KU( ~skp.1 ) @ #vk.27 )
+                          case Compromise_PostQuantum
+                          by contradiction /* from formulas */
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet_Formation
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                       ) @ #vk.18 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skp.1 ) @ #vk.25 )
+                    case Compromise_PostQuantum
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                           ) @ #vk.19 )
+                      case Unwitnessed_Sign_Without_Meeting
+                      by contradiction /* from formulas */
+                    next
+                      case c_sign
+                      solve( !KU( ~skp.1 ) @ #vk.26 )
+                        case Compromise_PostQuantum
+                        by contradiction /* from formulas */
+                      qed
+                    qed
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                             ) @ #vk.20 )
+                        case Unwitnessed_Sign_Without_Meeting
+                        by contradiction /* from formulas */
+                      next
+                        case c_sign
+                        solve( !KU( ~skp.1 ) @ #vk.27 )
+                          case Compromise_PostQuantum
+                          by contradiction /* from formulas */
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case Meet_Unwitnessed
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign
+              by contradiction /* from formulas */
+            next
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                       ) @ #vk.18 )
+                  case Unwitnessed_Sign
+                  by contradiction /* from formulas */
+                next
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skp.1 ) @ #vk.25 )
+                    case Compromise_PostQuantum
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              qed
+            qed
+          next
+            case Unwitnessed_Sign_case_1
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case Unwitnessed_Sign_case_1
+              by contradiction /* from formulas */
+            next
+              case Unwitnessed_Sign_case_2
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                       ) @ #vk.18 )
+                  case Unwitnessed_Sign
+                  by contradiction /* from formulas */
+                next
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skp.1 ) @ #vk.25 )
+                    case Compromise_PostQuantum
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              qed
+            qed
+          next
+            case Unwitnessed_Sign_case_2
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign
+                  by contradiction /* from formulas */
+                next
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                           ) @ #vk.19 )
+                      case Unwitnessed_Sign
+                      by contradiction /* from formulas */
+                    next
+                      case Unwitnessed_Sign_Without_Meeting
+                      by contradiction /* from formulas */
+                    next
+                      case c_sign
+                      solve( !KU( ~skp.1 ) @ #vk.26 )
+                        case Compromise_PostQuantum
+                        by contradiction /* from formulas */
+                      qed
+                    qed
+                  qed
+                qed
+              next
+                case Unwitnessed_Sign_case_1
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign
+                  by contradiction /* from formulas */
+                next
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                           ) @ #vk.19 )
+                      case Unwitnessed_Sign_Without_Meeting
+                      by contradiction /* from formulas */
+                    next
+                      case Unwitnessed_Sign_case_1
+                      by contradiction /* from formulas */
+                    next
+                      case Unwitnessed_Sign_case_2
+                      by contradiction /* from formulas */
+                    next
+                      case c_sign
+                      solve( !KU( ~skp.1 ) @ #vk.26 )
+                        case Compromise_PostQuantum
+                        by contradiction /* from formulas */
+                      qed
+                    qed
+                  qed
+                qed
+              next
+                case Unwitnessed_Sign_case_2
+                by contradiction /* from formulas */
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign
+                    by contradiction /* from formulas */
+                  next
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                             ) @ #vk.20 )
+                        case Unwitnessed_Sign
+                        by contradiction /* from formulas */
+                      next
+                        case Unwitnessed_Sign_Without_Meeting
+                        by contradiction /* from formulas */
+                      next
+                        case c_sign
+                        solve( !KU( ~skp.1 ) @ #vk.27 )
+                          case Compromise_PostQuantum
+                          by contradiction /* from formulas */
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        next
+          case fresh
+          solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc)
+                 ) @ #vk.11 )
+            case Unwitnessed_Sign_Without_Meeting
+            solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                   ) @ #vk.14 )
+              case Unwitnessed_Sign_Without_Meeting
+              by contradiction /* from formulas */
+            next
+              case c_sign
+              solve( !KU( ~skc.1 ) @ #vk.22 )
+                case Compromise_Classical
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                       ) @ #vk.18 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skp.1 ) @ #vk.25 )
+                    case Compromise_PostQuantum
+                    by contradiction /* from formulas */
+                  qed
+                qed
+              qed
+            qed
+          next
+            case c_sign
+            solve( !KU( ~skc ) @ #vk.22 )
+              case Compromise_Classical
+              solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp)
+                     ) @ #vk.15 )
+                case Unwitnessed_Sign_Without_Meeting
+                solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                       ) @ #vk.17 )
+                  case Unwitnessed_Sign_Without_Meeting
+                  by contradiction /* from formulas */
+                next
+                  case c_sign
+                  solve( !KU( ~skc.1 ) @ #vk.25 )
+                    case Compromise_Classical
+                    solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                           ) @ #vk.19 )
+                      case Unwitnessed_Sign_Without_Meeting
+                      by contradiction /* from formulas */
+                    next
+                      case c_sign
+                      solve( !KU( ~skp.1 ) @ #vk.26 )
+                        case Compromise_PostQuantum
+                        by contradiction /* from formulas */
+                      qed
+                    qed
+                  qed
+                qed
+              next
+                case c_sign
+                solve( !KU( ~skp ) @ #vk.25 )
+                  case Compromise_PostQuantum
+                  solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skc.1)
+                         ) @ #vk.18 )
+                    case Unwitnessed_Sign_Without_Meeting
+                    by contradiction /* from formulas */
+                  next
+                    case c_sign
+                    solve( !KU( ~skc.1 ) @ #vk.26 )
+                      case Compromise_Classical
+                      solve( !KU( sign(<'rhtn/1:envelope', '0', $P1, $P2, ~cid>, ~skp.1)
+                             ) @ #vk.20 )
+                        case Unwitnessed_Sign_Without_Meeting
+                        by contradiction /* from formulas */
+                      next
+                        case c_sign
+                        solve( !KU( ~skp.1 ) @ #vk.27 )
+                          case Compromise_PostQuantum
+                          by contradiction /* from formulas */
+                        qed
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
 lemma formation_is_executable:
   exists-trace "∃ P1 P2 cid #i. FormationAccepted( P1, P2, cid ) @ #i"
 /*
@@ -6624,12 +8466,14 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/ceremony.spthy
 
-  processing time: 157.24s
+  processing time: 165.45s
   
   ceremony_is_executable (exists-trace): verified (18 steps)
   honest_ceremony_completes (exists-trace): verified (26 steps)
   honest_formation_completes (exists-trace): verified (21 steps)
   an_accepted_record_is_attributable (all-traces): verified (607 steps)
+  honest_unwitnessed_ceremony_completes (exists-trace): verified (21 steps)
+  an_accepted_unwitnessed_record_is_attributable (all-traces): verified (378 steps)
   formation_is_executable (exists-trace): verified (13 steps)
   an_accepted_formation_is_attributable (all-traces): verified (114 steps)
 

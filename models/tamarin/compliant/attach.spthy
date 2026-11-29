@@ -136,7 +136,20 @@ rule Session_Ends:
 rule Enqueue:
     [ Fr(~m), !Cred($C, k) ]
   --[ Enqueued($N, $C, k, ~m) ]->
-    [ Queued($N, $C, k, ~m) ]
+    [ !Queued($N, $C, k, ~m) ]                          // KEPT, not handed
+                                                        //   over: design 14.1.6,
+                                                        //   "A delivered message
+                                                        //   stays for thirty days
+                                                        //   from its first
+                                                        //   delivery ... so that
+                                                        //   every device of the
+                                                        //   identity collects it"
+                                                        //   [author, 2026-11-19].
+                                                        //   Its removal is a
+                                                        //   clock's and a cap's,
+                                                        //   which no property
+                                                        //   here turns on, so the
+                                                        //   entry simply stays.
 
 /*
 --------------------------------------------------------------------------------
@@ -149,7 +162,7 @@ rule Deliver:
                                                         //   record that says this
                                                         //   binding is still
                                                         //   this node's to serve
-    , Queued($N, $C, k, m) ]                            // SAME k: the item was
+    , !Queued($N, $C, k, m) ]                           // SAME k: the item was
                                                         //   queued for this
                                                         //   credential
   --[ Delivered($N, $C, k, m), ServedUnder($N, $C, k), ServedAs($N, $C, k, role, s) ]->
@@ -256,8 +269,10 @@ lemma service_follows_an_attach [reuse, use_induction]:
       ==> Ex #i. ServingAs(N, C, k, role, s) @ #i & #i < #j"
 
 /*  THE QUEUE FOLLOWS ITS CREDENTIAL, NOT ITS CLIENT.  Delivered under k means
-    queued for k.  Unbounded, because `Queued` has exactly one origin and is
-    consumed once -- no restore, no regress.  With this in hand, the bounded
+    queued for k.  Unbounded, because `!Queued` has exactly one origin; it is
+    delivered as often as a device of the identity collects it (design
+    14.1.6) and every delivery is of the entry as it was queued.  With this
+    in hand, the bounded
     companion's "nothing delivered after supersession" covers the retag: an
     item queued under a superseded key cannot go out under its successor,
     because going out under k2 means it was queued for k2.  Deleting the

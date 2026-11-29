@@ -62,14 +62,14 @@ rule (modulo E) Session_Ends:
 rule (modulo E) Enqueue:
    [ Fr( ~m ), !Cred( $C, k ) ]
   --[ Enqueued( $N, $C, k, ~m ) ]->
-   [ Queued( $N, $C, k, ~m ) ]
+   [ !Queued( $N, $C, k, ~m ) ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Deliver:
    [
    Session( $N, $C, k, role, s ), Binding( $N, $C, k ),
-   Queued( $N, $C, k, m )
+   !Queued( $N, $C, k, m )
    ]
   --[
   Delivered( $N, $C, k, m ), ServedUnder( $N, $C, k ),

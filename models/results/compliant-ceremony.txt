@@ -466,7 +466,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/compliant/ceremony.spthy
 
-  processing time: 0.60s
+  processing time: 0.62s
   
   no_signature_over_a_misattributed_nominee (all-traces): verified (11 steps)
   a_signed_witness_was_nominated_by_one_side_and_kept_by_the_other (all-traces): verified (11 steps)

@@ -297,7 +297,7 @@ MUTATIONS=(
   'wire-only/recovery|recognition_binds_the_successor|Eq(respNew1, adoptNew)|Eq(adoptNew, adoptNew)'
   'wire-only/recovery|transfer_statement_binds_the_destination|Eq(stmtNew, $New)|Eq($New, $New)'
   'compliant/attach|a_conforming_server_binds_only_after_the_handshake|Handshaken($N, $C, conn), !EarlyData($N, $C, conn, a)|Handshaken($N, $C, connT), !EarlyData($N, $C, conn, a)'
-  'compliant/attach|delivery_is_to_the_credential_it_was_queued_for|Queued($N, $C, k, m) ]|Queued($N, $C, kq, m) ]'
+  'compliant/attach|delivery_is_to_the_credential_it_was_queued_for|!Queued($N, $C, k, m) ]|!Queued($N, $C, kq, m) ]'
   'compliant/attach|no_attach_after_supersession|--[ EvidenceHeld($N, $C, k), Terminated($N, $C, k) ]->\n    [ ]|--[ EvidenceHeld($N, $C, k), Terminated($N, $C, k) ]->\n    [ Binding($N, $C, k) ]|bounded'
   'compliant/ceremony|no_signature_over_a_misattributed_nominee|, !Survivor($P, $Other, $W2) ]|, !Survivor($P, $Other, $W1) ]'
   'wire-only/attach|a_delegated_bind_names_a_key_the_identity_delegated|, Eq(named, presented)             // (c)|, Eq(presented, presented)         // (c)'
@@ -328,6 +328,16 @@ MUTATIONS=(
   # node being moved (wire-format.md 4.1): a statement the node signed for
   # itself is then accepted as a former patron's.
   'wire-only/recovery|a_node_does_not_vouch_for_its_own_move|Distinct(khOldT, adoptNode)  |Distinct($Old, $New)         '
+  # wire-only/ceremony -- have a formation signed and checked under subtype
+  # 0: with no witness floor (2026-10-19) a formation and a normal record
+  # with no witness share a shape, so a formation's two signatures then
+  # satisfy the normal record's check.
+  'wire-only/ceremony|an_accepted_unwitnessed_record_is_attributable|<'"'"'1'"'"', $P1, $P2, cid>|<'"'"'0'"'"', $P1, $P2, cid>'
+  # wire-only/currency -- drop the classical check of the delegation that
+  # joins the signing key to the issuer (wire-format.md 7.1, field 8): the
+  # post-quantum half alone then forges one, and an attestation is accepted
+  # under a key the issuer's identity never delegated.
+  'wire-only/currency|a_delegated_attestation_names_a_key_the_issuer_delegated|Eq(verify(delc, <'"'"'rhtn/1:delegation'"'"', dk, $I>, fst(kmI)), true)|Eq(true, true)'
 )
 
 echo "=== 3c. Theory mutations: each must FALSIFY ==="

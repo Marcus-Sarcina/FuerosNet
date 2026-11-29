@@ -296,7 +296,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-7-compliant-ceremony-no_signature_over_a_misattributed_nominee.spthy
 
-  processing time: 0.57s
+  processing time: 0.51s
   
   no_signature_over_a_misattributed_nominee (all-traces): falsified - found trace (6 steps)
   a_signed_witness_was_nominated_by_one_side_and_kept_by_the_other (all-traces): analysis incomplete (1 steps)

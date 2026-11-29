@@ -4,9 +4,13 @@ maude tool: 'maude'
 [Theory RHTNCurrency] Theory loaded
 [Theory RHTNCurrency] Theory translated
 [Theory RHTNCurrency] Derivation checks started
+[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
 [Theory RHTNCurrency] Derivation checks ended
 [Theory RHTNCurrency] Theory closed
 [Saturating Sources] Step 1 (Max 5)
+[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
+[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
+[Saturating Sources] Step 2 (Max 5)
 [Saturating Sources] Done
 theory RHTNCurrency
 
@@ -24,8 +28,8 @@ rule (modulo E) Register_Patron:
    [ Fr( ~psk ), Fr( ~ppq ) ]
   --[ PatronReg( $P ), OnlyOnce( $P ) ]->
    [
-   !PatronKey( $P, ~psk ), !Kh( $P, h(<pk(~psk), pk(~ppq)>) ),
-   Out( <pk(~psk), pk(~ppq)> )
+   !PatronKey( $P, ~psk ), !PatronPQ( $P, ~ppq ),
+   !Kh( $P, h(<pk(~psk), pk(~ppq)>) ), Out( <pk(~psk), pk(~ppq)> )
    ]
 
   /* has exactly the trivial AC variant */
@@ -77,25 +81,60 @@ rule (modulo E) Records_Downline:
 
   /* has exactly the trivial AC variant */
 
+rule (modulo E) Delegate_To_A_Node_Key:
+   [ !PatronKey( $I, ~isk ), !PatronPQ( $I, ~ipq ), Fr( ~dk ) ]
+  --[ Delegated( $I, pk(~dk) ) ]->
+   [
+   !NodeKey( $I, ~dk ),
+   !Delegation( $I, pk(~dk), sign(<'rhtn/1:delegation', pk(~dk), $I>, ~isk),
+                sign(<'rhtn/1:delegation', pk(~dk), $I>, ~ipq)
+   ),
+   Out( <pk(~dk), sign(<'rhtn/1:delegation', pk(~dk), $I>, ~isk), 
+         sign(<'rhtn/1:delegation', pk(~dk), $I>, ~ipq)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
 rule (modulo E) Issue_Currency:
    [
-   !PatronKey( $I, ~isk ), !SubjKey( $S, sk ), !Epoch( iat, exp ),
-   In( role )
+   !NodeKey( $I, ~dk ), !Delegation( $I, dkpub, delc, delp ),
+   !SubjKey( $S, sk ), !Epoch( iat, exp ), In( role )
    ]
   --[
   Issued( $I, $S, pk(sk), iat, exp ), IssuedAs( $I, $S, role ),
   IssuedAttestation( $I, $S, pk(sk), iat, exp, role ),
-  IssuedFresh( $I, $S, exp )
+  IssuedFresh( $I, $S, exp ), Eq( dkpub, pk(~dk) )
   ]->
    [
    Out( <'currency', $S, pk(sk), iat, exp, role, $I, 
-         sign(<'rhtn/1:currency', $S, pk(sk), iat, exp, role, $I>, ~isk)>
+         sign(<'rhtn/1:currency', $S, pk(sk), iat, exp, role, $I>, ~dk), 
+         'delegated', dkpub, delc, delp>
    )
    ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Issue_Currency_Arbitrary:
+   [
+   !NodeKey( $I, ~dk ), !Delegation( $I, dkpub, delc, delp ),
+   !Epoch( iat, exp ), In( <$S, kh, role> )
+   ]
+  --[
+  Issued( $I, $S, kh, iat, exp ), IssuedAs( $I, $S, role ),
+  IssuedAttestation( $I, $S, kh, iat, exp, role ),
+  SignedWithoutTransition( $I ), Eq( dkpub, pk(~dk) )
+  ]->
+   [
+   Out( <'currency', $S, kh, iat, exp, role, $I, 
+         sign(<'rhtn/1:currency', $S, kh, iat, exp, role, $I>, ~dk), 'delegated', 
+         dkpub, delc, delp>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Issue_Currency_Under_The_Identity:
    [ !PatronKey( $I, ~isk ), !Epoch( iat, exp ), In( <$S, kh, role> ) ]
   --[
   Issued( $I, $S, kh, iat, exp ), IssuedAs( $I, $S, role ),
@@ -104,7 +143,7 @@ rule (modulo E) Issue_Currency_Arbitrary:
   ]->
    [
    Out( <'currency', $S, kh, iat, exp, role, $I, 
-         sign(<'rhtn/1:currency', $S, kh, iat, exp, role, $I>, ~isk)>
+         sign(<'rhtn/1:currency', $S, kh, iat, exp, role, $I>, ~isk), 'self'>
    )
    ]
 
@@ -112,8 +151,210 @@ rule (modulo E) Issue_Currency_Arbitrary:
 
 rule (modulo E) Accept_Currency:
    [
-   In( <'currency', $S, sk, iat, exp, role, $I, att> ), !Kh( $I, khI ),
-   In( kmI ), !Authorised( $R, $I, $S, role )
+   In( <'currency', $S, sk, iat, exp, role, $I, att, 'delegated', dk, delc, 
+        delp>
+   ),
+   !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
+   ]
+  --[
+  Eq( h(kmI), khI ),
+  Eq( verify(delc, <'rhtn/1:delegation', dk, $I>, fst(kmI)), true ),
+  Eq( verify(delp, <'rhtn/1:delegation', dk, $I>, snd(kmI)), true ),
+  Eq( verify(att, <'rhtn/1:currency', $S, sk, iat, exp, role, $I>, dk),
+      true
+  ),
+  NotExpiredAt( exp ), AcceptedUnder( $R, $I, dk ),
+  Accepted( $R, $I, $S, sk, iat, exp, role )
+  ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Accept_Currency:
+     [
+     In( <'currency', $S, sk, iat, exp, role, $I, att, 'delegated', dk, delc, 
+          delp>
+     ),
+     !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
+     ]
+    --[
+    Eq( h(kmI), khI ), Eq( z, true ), Eq( z.1, true ), Eq( z.2, true ),
+    NotExpiredAt( exp ), AcceptedUnder( $R, $I, dk ),
+    Accepted( $R, $I, $S, sk, iat, exp, role )
+    ]->
+     [ ]
+    variants (modulo AC)
+     1. $I    = $I.32
+        $S    = $S.34
+        att   = att.35
+        delc  = delc.36
+        delp  = delp.37
+        dk    = dk.38
+        exp   = exp.39
+        iat   = iat.40
+        kmI   = kmI.42
+        role  = role.43
+        sk    = sk.44
+        z     = verify(delc.36, <'rhtn/1:delegation', dk.38, $I.32>, fst(kmI.42))
+        z.1   = verify(delp.37, <'rhtn/1:delegation', dk.38, $I.32>, snd(kmI.42))
+        z.2   = verify(att.35,
+                       <'rhtn/1:currency', $S.34, sk.44, iat.40, exp.39, role.43, $I.32>, dk.38)
+    
+     2. $I    = $I.39
+        $S    = $S.41
+        att   = att.42
+        delc  = delc.43
+        delp  = delp.44
+        dk    = dk.45
+        exp   = exp.46
+        iat   = iat.47
+        kmI   = <x.75, x.76>
+        role  = role.50
+        sk    = sk.51
+        z     = verify(delc.43, <'rhtn/1:delegation', dk.45, $I.39>, x.75)
+        z.1   = verify(delp.44, <'rhtn/1:delegation', dk.45, $I.39>, x.76)
+        z.2   = verify(att.42,
+                       <'rhtn/1:currency', $S.41, sk.51, iat.47, exp.46, role.50, $I.39>, dk.45)
+    
+     3. $I    = $I.44
+        $S    = $S.46
+        att   = att.47
+        delc  = sign(<'rhtn/1:delegation', dk.50, $I.44>, x.85)
+        delp  = sign(<'rhtn/1:delegation', dk.50, $I.44>, x.86)
+        dk    = dk.50
+        exp   = exp.51
+        iat   = iat.52
+        kmI   = <pk(x.85), pk(x.86)>
+        role  = role.55
+        sk    = sk.56
+        z     = true
+        z.1   = true
+        z.2   = verify(att.47,
+                       <'rhtn/1:currency', $S.46, sk.56, iat.52, exp.51, role.55, $I.44>, dk.50)
+    
+     4. $I    = $I.45
+        $S    = $S.47
+        att   = sign(<'rhtn/1:currency', $S.47, sk.57, iat.53, exp.52, role.56, 
+                      $I.45>,
+                     x.88)
+        delc  = delc.49
+        delp  = delp.50
+        dk    = pk(x.88)
+        exp   = exp.52
+        iat   = iat.53
+        kmI   = kmI.55
+        role  = role.56
+        sk    = sk.57
+        z     = verify(delc.49, <'rhtn/1:delegation', pk(x.88), $I.45>,
+                       fst(kmI.55))
+        z.1   = verify(delp.50, <'rhtn/1:delegation', pk(x.88), $I.45>,
+                       snd(kmI.55))
+        z.2   = true
+    
+     5. $I    = $I.47
+        $S    = $S.49
+        att   = sign(<'rhtn/1:currency', $S.49, sk.59, iat.55, exp.54, role.58, 
+                      $I.47>,
+                     x.90)
+        delc  = sign(<'rhtn/1:delegation', pk(x.90), $I.47>, x.91)
+        delp  = sign(<'rhtn/1:delegation', pk(x.90), $I.47>, x.92)
+        dk    = pk(x.90)
+        exp   = exp.54
+        iat   = iat.55
+        kmI   = <pk(x.91), pk(x.92)>
+        role  = role.58
+        sk    = sk.59
+        z     = true
+        z.1   = true
+        z.2   = true
+    
+     6. $I    = $I.48
+        $S    = $S.50
+        att   = att.51
+        delc  = delc.52
+        delp  = sign(<'rhtn/1:delegation', dk.54, $I.48>, x.90)
+        dk    = dk.54
+        exp   = exp.55
+        iat   = iat.56
+        kmI   = <x.94, pk(x.90)>
+        role  = role.59
+        sk    = sk.60
+        z     = verify(delc.52, <'rhtn/1:delegation', dk.54, $I.48>, x.94)
+        z.1   = true
+        z.2   = verify(att.51,
+                       <'rhtn/1:currency', $S.50, sk.60, iat.56, exp.55, role.59, $I.48>, dk.54)
+    
+     7. $I    = $I.48
+        $S    = $S.50
+        att   = att.51
+        delc  = sign(<'rhtn/1:delegation', dk.54, $I.48>, x.89)
+        delp  = delp.53
+        dk    = dk.54
+        exp   = exp.55
+        iat   = iat.56
+        kmI   = <pk(x.89), x.94>
+        role  = role.59
+        sk    = sk.60
+        z     = true
+        z.1   = verify(delp.53, <'rhtn/1:delegation', dk.54, $I.48>, x.94)
+        z.2   = verify(att.51,
+                       <'rhtn/1:currency', $S.50, sk.60, iat.56, exp.55, role.59, $I.48>, dk.54)
+    
+     8. $I    = $I.49
+        $S    = $S.51
+        att   = sign(<'rhtn/1:currency', $S.51, sk.61, iat.57, exp.56, role.60, 
+                      $I.49>,
+                     x.92)
+        delc  = delc.53
+        delp  = sign(<'rhtn/1:delegation', pk(x.92), $I.49>, x.94)
+        dk    = pk(x.92)
+        exp   = exp.56
+        iat   = iat.57
+        kmI   = <x.96, pk(x.94)>
+        role  = role.60
+        sk    = sk.61
+        z     = verify(delc.53, <'rhtn/1:delegation', pk(x.92), $I.49>, x.96)
+        z.1   = true
+        z.2   = true
+    
+     9. $I    = $I.49
+        $S    = $S.51
+        att   = sign(<'rhtn/1:currency', $S.51, sk.61, iat.57, exp.56, role.60, 
+                      $I.49>,
+                     x.92)
+        delc  = sign(<'rhtn/1:delegation', pk(x.92), $I.49>, x.93)
+        delp  = delp.54
+        dk    = pk(x.92)
+        exp   = exp.56
+        iat   = iat.57
+        kmI   = <pk(x.93), x.96>
+        role  = role.60
+        sk    = sk.61
+        z     = true
+        z.1   = verify(delp.54, <'rhtn/1:delegation', pk(x.92), $I.49>, x.96)
+        z.2   = true
+    
+    10. $I    = $I.50
+        $S    = $S.52
+        att   = sign(<'rhtn/1:currency', $S.52, sk.62, iat.58, exp.57, role.61, 
+                      $I.50>,
+                     x.93)
+        delc  = delc.54
+        delp  = delp.55
+        dk    = pk(x.93)
+        exp   = exp.57
+        iat   = iat.58
+        kmI   = <x.97, x.98>
+        role  = role.61
+        sk    = sk.62
+        z     = verify(delc.54, <'rhtn/1:delegation', pk(x.93), $I.50>, x.97)
+        z.1   = verify(delp.55, <'rhtn/1:delegation', pk(x.93), $I.50>, x.98)
+        z.2   = true
+  */
+
+rule (modulo E) Accept_Currency_Signed_By_The_Identity:
+   [
+   In( <'currency', $S, sk, iat, exp, role, $I, att, 'self'> ),
+   !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
    ]
   --[
   Eq( h(kmI), khI ),
@@ -126,10 +367,10 @@ rule (modulo E) Accept_Currency:
    [ ]
 
   /*
-  rule (modulo AC) Accept_Currency:
+  rule (modulo AC) Accept_Currency_Signed_By_The_Identity:
      [
-     In( <'currency', $S, sk, iat, exp, role, $I, att> ), !Kh( $I, khI ),
-     In( kmI ), !Authorised( $R, $I, $S, role )
+     In( <'currency', $S, sk, iat, exp, role, $I, att, 'self'> ),
+     !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
      ]
     --[
     Eq( h(kmI), khI ), Eq( z, true ), NotExpiredAt( exp ),
@@ -137,39 +378,39 @@ rule (modulo E) Accept_Currency:
     ]->
      [ ]
     variants (modulo AC)
-    1. $I    = $I.14
-       $S    = $S.16
-       att   = att.17
-       exp   = exp.18
-       iat   = iat.19
-       kmI   = kmI.21
-       role  = role.22
-       sk    = sk.23
-       z     = verify(att.17,
-                      <'rhtn/1:currency', $S.16, sk.23, iat.19, exp.18, role.22, $I.14>,
-                      fst(kmI.21))
+    1. $I    = $I.24
+       $S    = $S.26
+       att   = att.27
+       exp   = exp.28
+       iat   = iat.29
+       kmI   = kmI.31
+       role  = role.32
+       sk    = sk.33
+       z     = verify(att.27,
+                      <'rhtn/1:currency', $S.26, sk.33, iat.29, exp.28, role.32, $I.24>,
+                      fst(kmI.31))
     
-    2. $I    = $I.16
-       $S    = $S.18
-       att   = att.19
-       exp   = exp.20
-       iat   = iat.21
-       kmI   = <x.28, x.29>
-       role  = role.24
-       sk    = sk.25
-       z     = verify(att.19,
-                      <'rhtn/1:currency', $S.18, sk.25, iat.21, exp.20, role.24, $I.16>, x.28)
+    2. $I    = $I.29
+       $S    = $S.31
+       att   = att.32
+       exp   = exp.33
+       iat   = iat.34
+       kmI   = <x.55, x.56>
+       role  = role.37
+       sk    = sk.38
+       z     = verify(att.32,
+                      <'rhtn/1:currency', $S.31, sk.38, iat.34, exp.33, role.37, $I.29>, x.55)
     
-    3. $I    = $I.23
-       $S    = $S.25
-       att   = sign(<'rhtn/1:currency', $S.25, sk.32, iat.28, exp.27, role.31, 
-                     $I.23>,
-                    x.42)
-       exp   = exp.27
-       iat   = iat.28
-       kmI   = <pk(x.42), x.44>
-       role  = role.31
-       sk    = sk.32
+    3. $I    = $I.37
+       $S    = $S.39
+       att   = sign(<'rhtn/1:currency', $S.39, sk.46, iat.42, exp.41, role.45, 
+                     $I.37>,
+                    x.70)
+       exp   = exp.41
+       iat   = iat.42
+       kmI   = <pk(x.70), x.72>
+       role  = role.45
+       sk    = sk.46
        z     = true
   */
 
@@ -225,21 +466,39 @@ guarded formula characterizing all satisfying traces:
   (Accepted( R, I, S, sk, iat, exp, role ) @ #i)"
 */
 simplify
-solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
-  case Register_Patron
-  solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
-    case Records_Downline
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
-                     ~psk)
-           ) @ #vk.14 )
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
-        solve( !KU( pk(~psk) ) @ #vk.23 )
-          case Register_Patron
-          solve( !KU( pk(~ppq) ) @ #vk.24 )
-            case Register_Patron
-            SOLVED // trace found
+solve( Accepted( R, I, S, sk, iat, exp, role ) @ #i )
+  case Accept_Currency
+  solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          solve( !KU( ~iat ) @ #vk.11 )
+            case Issue_Currency
+            solve( !KU( ~exp ) @ #vk.17 )
+              case Issue_Currency
+              solve( !KU( sign(<'rhtn/1:delegation', pk(~dk), $I>, ~ppq) ) @ #vk.22 )
+                case Delegate_To_A_Node_Key
+                solve( !KU( pk(~dk) ) @ #vk.22 )
+                  case Delegate_To_A_Node_Key
+                  solve( !KU( pk(~psk) ) @ #vk.24 )
+                    case Register_Patron
+                    solve( !KU( pk(~ppq) ) @ #vk.25 )
+                      case Register_Patron
+                      solve( !KU( pk(~sk) ) @ #vk.22 )
+                        case Issue_Currency
+                        SOLVED // trace found
+                      qed
+                    qed
+                  qed
+                qed
+              qed
+            qed
           qed
         qed
       qed
@@ -266,34 +525,49 @@ guarded formula characterizing all satisfying traces:
   (∀ X #t. (SignedWithoutTransition( X ) @ #t) ⇒ ⊥)"
 */
 simplify
-solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
-  case Register_Patron
-  solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
-    case Records_Downline
-    solve( Issued( $I, $S, kh, iat, exp ) @ #j )
-      case Issue_Currency
-      solve( !PatronKey( $I, ~isk ) ▶₀ #j )
-        case Register_Patron
-        solve( !SubjKey( $S, sk ) ▶₁ #j )
-          case Subject_Key
-          solve( !Epoch( iat, exp ) ▶₂ #j )
-            case New_Epoch
-            solve( !KU( sign(<'rhtn/1:currency', $S, pk(~sk), ~iat, ~exp, 
-                              'downline', $I>,
-                             ~isk)
-                   ) @ #vk.14 )
-              case Issue_Currency
-              solve( !KU( ~iat ) @ #vk.8 )
-                case Issue_Currency
-                solve( !KU( ~exp ) @ #vk.12 )
+solve( Issued( I, S, kh, iat, exp ) @ #j )
+  case Issue_Currency
+  solve( !NodeKey( $I, ~dk ) ▶₀ #j )
+    case Delegate_To_A_Node_Key
+    solve( !Delegation( $I, pk(~dk), delc, delp ) ▶₁ #j )
+      case Delegate_To_A_Node_Key
+      solve( !SubjKey( $S, sk ) ▶₂ #j )
+        case Subject_Key
+        solve( !Epoch( iat, exp ) ▶₃ #j )
+          case New_Epoch
+          solve( Accepted( R, $I, $S, pk(~sk), ~iat, ~exp, role.1 ) @ #i )
+            case Accept_Currency
+            solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+              case Register_Patron
+              solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+                case Records_Downline
+                solve( !KU( sign(<'rhtn/1:currency', $S, pk(~sk), ~iat, ~exp, 
+                                  'downline', $I>,
+                                 x)
+                       ) @ #vk.16 )
                   case Issue_Currency
-                  solve( !KU( pk(~isk) ) @ #vk.16 )
-                    case Register_Patron
-                    solve( !KU( pk(~ppq) ) @ #vk.17 )
-                      case Register_Patron
-                      solve( !KU( pk(~sk) ) @ #vk.15 )
-                        case Issue_Currency
-                        SOLVED // trace found
+                  solve( !KU( ~iat ) @ #vk.9 )
+                    case Issue_Currency
+                    solve( !KU( ~exp ) @ #vk.13 )
+                      case Issue_Currency
+                      solve( !KU( sign(<'rhtn/1:delegation', pk(~dk), $I>, ~isk) ) @ #vk.22 )
+                        case Delegate_To_A_Node_Key
+                        solve( !KU( sign(<'rhtn/1:delegation', pk(~dk), $I>, ~ipq) ) @ #vk.23 )
+                          case Delegate_To_A_Node_Key
+                          solve( !KU( pk(~sk) ) @ #vk.18 )
+                            case Issue_Currency
+                            solve( !KU( pk(~dk) ) @ #vk.23 )
+                              case Delegate_To_A_Node_Key
+                              solve( !KU( pk(~isk) ) @ #vk.25 )
+                                case Register_Patron
+                                solve( !KU( pk(~ipq) ) @ #vk.26 )
+                                  case Register_Patron
+                                  SOLVED // trace found
+                                qed
+                              qed
+                            qed
+                          qed
+                        qed
                       qed
                     qed
                   qed
@@ -323,9 +597,10 @@ lemma currency_requires_unexpired_issuance:
   all-traces
   "∀ R I S sk iat exp role #i.
     (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
-    (((∃ #j. (Issued( I, S, sk, iat, exp ) @ #j) ∧ (#j < #i)) ∧
-      (¬(∃ #x. (Expired( exp ) @ #x) ∧ (#x < #i)))) ∨
-     (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i)))"
+    ((((∃ #j. (Issued( I, S, sk, iat, exp ) @ #j) ∧ (#j < #i)) ∧
+       (¬(∃ #x. (Expired( exp ) @ #x) ∧ (#x < #i)))) ∨
+      (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i))) ∨
+     (∃ #k. (NodeKeyTaken( I ) @ #k) ∧ (#k < #i)))"
 /*
 guarded formula characterizing all counter-examples:
 "∃ R I S sk iat exp role #i.
@@ -333,27 +608,620 @@ guarded formula characterizing all counter-examples:
  ∧
   (((∀ #j. (Issued( I, S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i)) ∨
     (∃ #x. (Expired( exp ) @ #x) ∧ #x < #i))) ∧
-  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i))"
+  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i)) ∧
+  (∀ #k. (NodeKeyTaken( I ) @ #k) ⇒ ¬(#k < #i))"
 */
 simplify
-solve( (∀ #j. (Issued( $I, $S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i))  ∥
+solve( (∀ #j. (Issued( I, S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i))  ∥
        (∃ #x. (Expired( exp ) @ #x) ∧ #x < #i) )
   case case_1
+  solve( Accepted( R, I, S, sk, iat, exp, role ) @ #i )
+    case Accept_Currency
+    solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+      case Register_Patron
+      solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+        case Records_Downline
+        solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+          case Delegate_To_A_Node_Key
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.32 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.33 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency_Arbitrary
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.37 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.28 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Records_Grandpatron
+        solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+          case Delegate_To_A_Node_Key
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                           >,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.32 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                           >,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.33 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency_Arbitrary
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                           >,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.37 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.28 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Records_Patron
+        solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+          case Delegate_To_A_Node_Key
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.32 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.33 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency_Arbitrary
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.37 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.28 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Records_Sibling
+        solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+          case Delegate_To_A_Node_Key
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.32 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.33 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case Issue_Currency_Arbitrary
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                           ~dk)
+                 ) @ #vk.16 )
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~dk ) @ #vk.37 )
+              case Take_Node_Key
+              by contradiction /* from formulas */
+            qed
+          qed
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.28 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  next
+    case Accept_Currency_Signed_By_The_Identity
+    solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
+      case Register_Patron
+      solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+        case Records_Downline
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~psk)
+               ) @ #vk.15 )
+          case Issue_Currency_Under_The_Identity
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.26 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Records_Grandpatron
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                         >,
+                         ~psk)
+               ) @ #vk.15 )
+          case Issue_Currency_Under_The_Identity
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.26 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Records_Patron
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                         ~psk)
+               ) @ #vk.15 )
+          case Issue_Currency_Under_The_Identity
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.26 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Records_Sibling
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                         ~psk)
+               ) @ #vk.15 )
+          case Issue_Currency_Under_The_Identity
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~psk ) @ #vk.26 )
+            case Compromise_Patron
+            by contradiction /* from formulas */
+          qed
+        qed
+      qed
+    qed
+  qed
+next
+  case case_2
+  solve( !Epoch( ~iat, ~exp ) ▶₀ #x )
+    case New_Epoch
+    solve( Accepted( R, I, S, sk, iat.1, ~exp, role ) @ #i )
+      case Accept_Currency
+      by contradiction /* from formulas */
+    next
+      case Accept_Currency_Signed_By_The_Identity
+      by contradiction /* from formulas */
+    qed
+  qed
+qed
+
+lemma the_accepted_issue_time_is_the_signed_one:
+  all-traces
+  "∀ R I S sk iat exp role #i.
+    (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
+    (((∃ #j. (Issued( I, S, sk, iat, exp ) @ #j) ∧ (#j < #i)) ∨
+      (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i))) ∨
+     (∃ #k. (NodeKeyTaken( I ) @ #k) ∧ (#k < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R I S sk iat exp role #i.
+  (Accepted( R, I, S, sk, iat, exp, role ) @ #i)
+ ∧
+  (∀ #j. (Issued( I, S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i)) ∧
+  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i)) ∧
+  (∀ #k. (NodeKeyTaken( I ) @ #k) ⇒ ¬(#k < #i))"
+*/
+simplify
+solve( Accepted( R, I, S, sk, iat, exp, role ) @ #i )
+  case Accept_Currency
+  solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Grandpatron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                         >,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                         >,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                         >,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Patron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Sibling
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case Accept_Currency_Signed_By_The_Identity
   solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
     case Register_Patron
     solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
       case Records_Downline
       solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
                        ~psk)
-             ) @ #vk.14 )
-        case Issue_Currency
-        by contradiction /* from formulas */
-      next
-        case Issue_Currency_Arbitrary
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
         by contradiction /* from formulas */
       next
         case c_sign
-        solve( !KU( ~psk ) @ #vk.24 )
+        solve( !KU( ~psk ) @ #vk.26 )
           case Compromise_Patron
           by contradiction /* from formulas */
         qed
@@ -363,15 +1231,12 @@ solve( (∀ #j. (Issued( $I, $S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i))  ∥
       solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
                        >,
                        ~psk)
-             ) @ #vk.14 )
-        case Issue_Currency
-        by contradiction /* from formulas */
-      next
-        case Issue_Currency_Arbitrary
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
         by contradiction /* from formulas */
       next
         case c_sign
-        solve( !KU( ~psk ) @ #vk.24 )
+        solve( !KU( ~psk ) @ #vk.26 )
           case Compromise_Patron
           by contradiction /* from formulas */
         qed
@@ -380,15 +1245,12 @@ solve( (∀ #j. (Issued( $I, $S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i))  ∥
       case Records_Patron
       solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
                        ~psk)
-             ) @ #vk.14 )
-        case Issue_Currency
-        by contradiction /* from formulas */
-      next
-        case Issue_Currency_Arbitrary
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
         by contradiction /* from formulas */
       next
         case c_sign
-        solve( !KU( ~psk ) @ #vk.24 )
+        solve( !KU( ~psk ) @ #vk.26 )
           case Compromise_Patron
           by contradiction /* from formulas */
         qed
@@ -397,110 +1259,15 @@ solve( (∀ #j. (Issued( $I, $S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i))  ∥
       case Records_Sibling
       solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
                        ~psk)
-             ) @ #vk.14 )
-        case Issue_Currency
-        by contradiction /* from formulas */
-      next
-        case Issue_Currency_Arbitrary
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
         by contradiction /* from formulas */
       next
         case c_sign
-        solve( !KU( ~psk ) @ #vk.24 )
+        solve( !KU( ~psk ) @ #vk.26 )
           case Compromise_Patron
           by contradiction /* from formulas */
         qed
-      qed
-    qed
-  qed
-next
-  case case_2
-  by contradiction /* from formulas */
-qed
-
-lemma the_accepted_issue_time_is_the_signed_one:
-  all-traces
-  "∀ R I S sk iat exp role #i.
-    (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
-    ((∃ #j. (Issued( I, S, sk, iat, exp ) @ #j) ∧ (#j < #i)) ∨
-     (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i)))"
-/*
-guarded formula characterizing all counter-examples:
-"∃ R I S sk iat exp role #i.
-  (Accepted( R, I, S, sk, iat, exp, role ) @ #i)
- ∧
-  (∀ #j. (Issued( I, S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i)) ∧
-  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i))"
-*/
-simplify
-solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
-  case Register_Patron
-  solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
-    case Records_Downline
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
-    next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
-    next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
-        by contradiction /* from formulas */
-      qed
-    qed
-  next
-    case Records_Grandpatron
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
-                     >,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
-    next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
-    next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
-        by contradiction /* from formulas */
-      qed
-    qed
-  next
-    case Records_Patron
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
-    next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
-    next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
-        by contradiction /* from formulas */
-      qed
-    qed
-  next
-    case Records_Sibling
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
-    next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
-    next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
-        by contradiction /* from formulas */
       qed
     qed
   qed
@@ -510,9 +1277,10 @@ lemma an_attestation_binds_its_issuer_and_role:
   all-traces
   "∀ R I S sk iat exp role #i.
     (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
-    ((∃ #j.
-       (IssuedAttestation( I, S, sk, iat, exp, role ) @ #j) ∧ (#j < #i)) ∨
-     (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i)))"
+    (((∃ #j.
+        (IssuedAttestation( I, S, sk, iat, exp, role ) @ #j) ∧ (#j < #i)) ∨
+      (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i))) ∨
+     (∃ #k. (NodeKeyTaken( I ) @ #k) ∧ (#k < #i)))"
 /*
 guarded formula characterizing all counter-examples:
 "∃ R I S sk iat exp role #i.
@@ -520,78 +1288,319 @@ guarded formula characterizing all counter-examples:
  ∧
   (∀ #j.
     (IssuedAttestation( I, S, sk, iat, exp, role ) @ #j) ⇒ ¬(#j < #i)) ∧
-  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i))"
+  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i)) ∧
+  (∀ #k. (NodeKeyTaken( I ) @ #k) ⇒ ¬(#k < #i))"
 */
 simplify
-solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
-  case Register_Patron
-  solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
-    case Records_Downline
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
+solve( Accepted( R, I, S, sk, iat, exp, role ) @ #i )
+  case Accept_Currency
+  solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
     next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
+      case Records_Grandpatron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                         >,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                         >,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                         >,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
     next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
-        by contradiction /* from formulas */
+      case Records_Patron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Sibling
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.32 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.33 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case Issue_Currency_Arbitrary
+        solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                         ~dk)
+               ) @ #vk.16 )
+          case Issue_Currency
+          by contradiction /* from formulas */
+        next
+          case Issue_Currency_Arbitrary
+          by contradiction /* from formulas */
+        next
+          case c_sign
+          solve( !KU( ~dk ) @ #vk.37 )
+            case Take_Node_Key
+            by contradiction /* from formulas */
+          qed
+        qed
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
       qed
     qed
-  next
-    case Records_Grandpatron
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
-                     >,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
-    next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
-    next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
+  qed
+next
+  case Accept_Currency_Signed_By_The_Identity
+  solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                       ~psk)
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
         by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.26 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
       qed
-    qed
-  next
-    case Records_Patron
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
     next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
-    next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
+      case Records_Grandpatron
+      solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'grandpatron', $I
+                       >,
+                       ~psk)
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
         by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.26 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
       qed
-    qed
-  next
-    case Records_Sibling
-    solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
-                     ~psk)
-           ) @ #vk.14 )
-      case Issue_Currency
-      by contradiction /* from formulas */
     next
-      case Issue_Currency_Arbitrary
-      by contradiction /* from formulas */
-    next
-      case c_sign
-      solve( !KU( ~psk ) @ #vk.24 )
-        case Compromise_Patron
+      case Records_Patron
+      solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'patron', $I>,
+                       ~psk)
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
         by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.26 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Sibling
+      solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'sibling', $I>,
+                       ~psk)
+             ) @ #vk.15 )
+        case Issue_Currency_Under_The_Identity
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.26 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
       qed
     qed
   qed
@@ -610,20 +1619,41 @@ guarded formula characterizing all counter-examples:
   ∀ #a. (AuthorisedBy( R, I, S, role ) @ #a) ⇒ ¬(#a < #i)"
 */
 simplify
-solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
-  case Register_Patron
-  solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
-    case Records_Downline
-    by contradiction /* from formulas */
-  next
-    case Records_Grandpatron
-    by contradiction /* from formulas */
-  next
-    case Records_Patron
-    by contradiction /* from formulas */
-  next
-    case Records_Sibling
-    by contradiction /* from formulas */
+solve( Accepted( R, I, S, sk, iat, exp, role ) @ #i )
+  case Accept_Currency
+  solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      by contradiction /* from formulas */
+    next
+      case Records_Grandpatron
+      by contradiction /* from formulas */
+    next
+      case Records_Patron
+      by contradiction /* from formulas */
+    next
+      case Records_Sibling
+      by contradiction /* from formulas */
+    qed
+  qed
+next
+  case Accept_Currency_Signed_By_The_Identity
+  solve( !Kh( $I, h(<pk(x), x.1>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      by contradiction /* from formulas */
+    next
+      case Records_Grandpatron
+      by contradiction /* from formulas */
+    next
+      case Records_Patron
+      by contradiction /* from formulas */
+    next
+      case Records_Sibling
+      by contradiction /* from formulas */
+    qed
   qed
 qed
 
@@ -631,6 +1661,252 @@ rule (modulo E) Compromise_Patron:
    [ !PatronKey( $P, ~psk ) ] --[ Compromised( $P ) ]-> [ Out( ~psk ) ]
 
   /* has exactly the trivial AC variant */
+
+rule (modulo E) Compromise_Patron_PQ:
+   [ !PatronPQ( $P, ~ppq ) ] --[ CompromisedPQ( $P ) ]-> [ Out( ~ppq ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Take_Node_Key:
+   [ !NodeKey( $I, ~dk ) ] --[ NodeKeyTaken( $I ) ]-> [ Out( ~dk ) ]
+
+  /* has exactly the trivial AC variant */
+
+lemma a_delegated_attestation_names_a_key_the_issuer_delegated:
+  all-traces
+  "∀ R I dk #i.
+    (AcceptedUnder( R, I, dk ) @ #i) ⇒
+    ((∃ #j. (Delegated( I, dk ) @ #j) ∧ (#j < #i)) ∨
+     ((∃ #x. (Compromised( I ) @ #x) ∧ (#x < #i)) ∧
+      (∃ #y. (CompromisedPQ( I ) @ #y) ∧ (#y < #i))))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R I dk #i.
+  (AcceptedUnder( R, I, dk ) @ #i)
+ ∧
+  (∀ #j. (Delegated( I, dk ) @ #j) ⇒ ¬(#j < #i)) ∧
+  (((∀ #x. (Compromised( I ) @ #x) ⇒ ¬(#x < #i)) ∨
+    (∀ #y. (CompromisedPQ( I ) @ #y) ⇒ ¬(#y < #i))))"
+*/
+simplify
+solve( (∀ #x. (Compromised( $I ) @ #x) ⇒ ¬(#x < #i))  ∥
+       (∀ #y. (CompromisedPQ( $I ) @ #y) ⇒ ¬(#y < #i)) )
+  case case_1
+  solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Grandpatron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Patron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    next
+      case Records_Sibling
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          by contradiction /* from formulas */
+        qed
+      qed
+    qed
+  qed
+next
+  case case_2
+  solve( !Kh( $I, h(<pk(x.1), pk(x.2)>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~ppq) ) @ #vk.25 )
+            case Delegate_To_A_Node_Key
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~ppq ) @ #vk.30 )
+              case Compromise_Patron_PQ
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      qed
+    next
+      case Records_Grandpatron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~ppq) ) @ #vk.25 )
+            case Delegate_To_A_Node_Key
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~ppq ) @ #vk.30 )
+              case Compromise_Patron_PQ
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      qed
+    next
+      case Records_Patron
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~ppq) ) @ #vk.25 )
+            case Delegate_To_A_Node_Key
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~ppq ) @ #vk.30 )
+              case Compromise_Patron_PQ
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      qed
+    next
+      case Records_Sibling
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~psk) ) @ #vk.21 )
+        case Delegate_To_A_Node_Key
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency
+        by contradiction /* from formulas */
+      next
+        case Issue_Currency_Arbitrary
+        by contradiction /* from formulas */
+      next
+        case c_sign
+        solve( !KU( ~psk ) @ #vk.28 )
+          case Compromise_Patron
+          solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~ppq) ) @ #vk.25 )
+            case Delegate_To_A_Node_Key
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency
+            by contradiction /* from formulas */
+          next
+            case Issue_Currency_Arbitrary
+            by contradiction /* from formulas */
+          next
+            case c_sign
+            solve( !KU( ~ppq ) @ #vk.30 )
+              case Compromise_Patron_PQ
+              by contradiction /* from formulas */
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
 
 /* All wellformedness checks were successful. */
 
@@ -649,14 +1925,15 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/wire-only/currency.spthy
 
-  processing time: 5.58s
+  processing time: 90.44s
   
-  currency_is_usable (exists-trace): verified (8 steps)
-  currency_is_usable_honestly (exists-trace): verified (14 steps)
+  currency_is_usable (exists-trace): verified (14 steps)
+  currency_is_usable_honestly (exists-trace): verified (19 steps)
   expiry_is_reachable (exists-trace): verified (3 steps)
-  currency_requires_unexpired_issuance (all-traces): verified (25 steps)
-  the_accepted_issue_time_is_the_signed_one (all-traces): verified (23 steps)
-  an_attestation_binds_its_issuer_and_role (all-traces): verified (23 steps)
-  acceptance_names_an_issuer_this_party_recorded_as_authorised (all-traces): verified (7 steps)
+  currency_requires_unexpired_issuance (all-traces): verified (99 steps)
+  the_accepted_issue_time_is_the_signed_one (all-traces): verified (94 steps)
+  an_attestation_binds_its_issuer_and_role (all-traces): verified (94 steps)
+  acceptance_names_an_issuer_this_party_recorded_as_authorised (all-traces): verified (14 steps)
+  a_delegated_attestation_names_a_key_the_issuer_delegated (all-traces): verified (74 steps)
 
 ==============================================================================

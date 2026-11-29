@@ -70,6 +70,8 @@ rule Register_Patron:
     [ Fr(~psk), Fr(~ppq) ]
   --[ PatronReg($P), OnlyOnce($P) ]->
     [ !PatronKey($P, ~psk)             // the patron's long-term secret key
+    , !PatronPQ($P, ~ppq)              // and its post-quantum half, which
+                                       //   signs a delegation with it
     , !Kh($P, h(<pk(~psk), pk(~ppq)>))  // the identity IS the keyhash over the
                                         //   pair, even though an attestation
                                         //   is signed classically only
@@ -203,26 +205,74 @@ rule Records_Downline:
     [ ] --[ AuthorisedBy($R, $I, $S, 'downline') ]->
         [ !Authorised($R, $I, $S, 'downline') ]
 
+/*  THE KEY THAT SIGNS IS THE ISSUER'S NODE'S, NOT THE ISSUER'S
+    (`wire-format.md` Section 7.1, fields 7 and 8) [author, 2026-09-21]:
+    "The key is the issuer's node's delegated key (§8.2): issuance is
+    unattended and the instance holds no seed".  The identity signs a
+    `Delegation` naming that key, HYBRID, "because the delegating identity
+    is ... and a classical-only delegation would be the one forgeable link in
+    an otherwise hybrid chain" (§8.2); the attestation is signed under the
+    delegated key, classically; and the delegation travels beside the
+    attestation, outside its signature, "because its relying party sits
+    beyond the issuer's horizon by construction ... and holds no flooded
+    delegation for it".
+
+    Until 2026-11-29 every issuance here was under the identity's own key,
+    which is the section's other branch, "ABSENT where the issuer signed
+    under its own identity", and the only one the theory had.  Both are here
+    now.  The delegation's 48-hour window is not: expiry in this theory is
+    the attestation's.                                                     */
+rule Delegate_To_A_Node_Key:
+    let dkpub = pk(~dk)
+    in
+    [ !PatronKey($I, ~isk), !PatronPQ($I, ~ipq), Fr(~dk) ]
+  --[ Delegated($I, dkpub) ]->
+    [ !NodeKey($I, ~dk)
+    , !Delegation($I, dkpub,
+                  sign(<'rhtn/1:delegation', dkpub, $I>, ~isk),
+                  sign(<'rhtn/1:delegation', dkpub, $I>, ~ipq))
+    , Out(<dkpub, sign(<'rhtn/1:delegation', dkpub, $I>, ~isk),
+                  sign(<'rhtn/1:delegation', dkpub, $I>, ~ipq)>) ]
+
 rule Issue_Currency:
-    [ !PatronKey($I, ~isk)             // ANY keyholder -- see above
+    [ !NodeKey($I, ~dk)                // the instance's delegated key
+    , !Delegation($I, dkpub, delc, delp)
     , !SubjKey($S, sk)                 // for a key the subject holds
     , !Epoch(iat, exp)                 // stamped with both timestamps
     , In(role) ]                       // claiming whatever role it likes
   --[ Issued($I, $S, pk(sk), iat, exp)
     , IssuedAs($I, $S, role)
     , IssuedAttestation($I, $S, pk(sk), iat, exp, role)
-    , IssuedFresh($I, $S, exp) ]->
+    , IssuedFresh($I, $S, exp)
+    , Eq(dkpub, pk(~dk)) ]->
     [ Out(<'currency', $S, pk(sk), iat, exp, role, $I,
-           sign(<'rhtn/1:currency', <$S, pk(sk), iat, exp, role, $I>>, ~isk)>) ]
+           sign(<'rhtn/1:currency', <$S, pk(sk), iat, exp, role, $I>>, ~dk),
+           <'delegated', dkpub, delc, delp>>) ]
 
 
 /*  ISSUING WITHOUT THE MODELLED STEP.  `Issue_Currency` above requires a
     `!SubjKey`, so every attestation in the model named a key the subject
     really held.  Nothing on the wire enforces that: an issuer can attest any
-    keyhash it likes for any subject.  This rule says so, and the lemmas
-    below are unaffected because they speak about what was SIGNED, not about
-    which transition produced it.                                          */
+    keyhash it likes for any subject.  These two rules say so, one for each
+    key an attestation may be signed under, and the lemmas below are
+    unaffected because they speak about what was SIGNED, not about which
+    transition produced it.                                                */
 rule Issue_Currency_Arbitrary:
+    [ !NodeKey($I, ~dk)
+    , !Delegation($I, dkpub, delc, delp)
+    , !Epoch(iat, exp)
+    , In(<$S, kh, role>) ]
+  --[ Issued($I, $S, kh, iat, exp)
+    , IssuedAs($I, $S, role)
+    , IssuedAttestation($I, $S, kh, iat, exp, role)
+    , SignedWithoutTransition($I)
+    , Eq(dkpub, pk(~dk)) ]->
+    [ Out(<'currency', $S, kh, iat, exp, role, $I,
+           sign(<'rhtn/1:currency', <$S, kh, iat, exp, role, $I>>, ~dk),
+           <'delegated', dkpub, delc, delp>>) ]
+
+// FIELD 8 ABSENT: the issuer signed under its own identity.
+rule Issue_Currency_Under_The_Identity:
     [ !PatronKey($I, ~isk)
     , !Epoch(iat, exp)
     , In(<$S, kh, role>) ]
@@ -231,7 +281,8 @@ rule Issue_Currency_Arbitrary:
     , IssuedAttestation($I, $S, kh, iat, exp, role)
     , SignedWithoutTransition($I) ]->
     [ Out(<'currency', $S, kh, iat, exp, role, $I,
-           sign(<'rhtn/1:currency', <$S, kh, iat, exp, role, $I>>, ~isk)>) ]
+           sign(<'rhtn/1:currency', <$S, kh, iat, exp, role, $I>>, ~isk),
+           'self'>) ]
 
 /*
 --------------------------------------------------------------------------------
@@ -259,24 +310,38 @@ rule Issue_Currency_Arbitrary:
     relies on the signature covering them.  With the premise gone, omitting
     `expires_at` from the signed payload is mutation-testable.            */
 rule Accept_Currency:
-    // The staple arrives carrying its fields AND the signature over them
-    // (design Section 12.6.5: the introducing node "staples a recent
-    // patron-signed currency attestation to its introduction").  Taking the
-    // fields from the message is also what BINDS them: an earlier version
-    // read `sk` from nowhere, which Tamarin reports as an unbound variable
-    // and unintended pattern matching.
-    [ In(<'currency', $S, sk, iat, exp, role, $I, att>)  // the staple, as received
+    // The staple arrives carrying its fields, the signature over them AND
+    // the delegation naming the key that signature is under (design Section
+    // 12.6.5: the introducing node "staples a recent patron-signed currency
+    // attestation to its introduction"; `wire-format.md` Section 7.1: "A
+    // verifier checks field 7 against the key field 8 names, and field 8
+    // against the issuer's own key material").
+    [ In(<'currency', $S, sk, iat, exp, role, $I, att,
+          <'delegated', dk, delc, delp>>)   // the staple, as received
     , !Kh($I, khI)                     // the ISSUER's identity, and
     , In(kmI)                          //   CANDIDATE KeyMaterial for it
     , !Authorised($R, $I, $S, role) ] // ... and $R's OWN record that this
                                        //   issuer may act in this role for $S
-  --[ Eq(h(kmI), khI)                // BOUND BEFORE USE.  Looking the issuer's
-                                       //   key up by identity made the
-                                       //   identity-to-key relation true
-                                       //   before validation; a validator
-                                       //   omitting the check had no trace.
-    , Eq(verify(att, <'rhtn/1:currency', <$S, sk, iat, exp, role, $I>>, fst(kmI)), true)
+  --[ Eq(h(kmI), khI)                // BOUND BEFORE USE, as before
+      // FIELD 8 AGAINST THE ISSUER'S KEY MATERIAL, both entries
+    , Eq(verify(delc, <'rhtn/1:delegation', dk, $I>, fst(kmI)), true)
+    , Eq(verify(delp, <'rhtn/1:delegation', dk, $I>, snd(kmI)), true)
+      // FIELD 7 AGAINST THE KEY FIELD 8 NAMES
+    , Eq(verify(att, <'rhtn/1:currency', <$S, sk, iat, exp, role, $I>>, dk), true)
     , NotExpiredAt(exp)                  // guarded by the restriction below
+    , AcceptedUnder($R, $I, dk)
+    , Accepted($R, $I, $S, sk, iat, exp, role) ]->
+    [ ]
+
+// FIELD 8 ABSENT: the signature is checked against the issuer's own key.
+rule Accept_Currency_Signed_By_The_Identity:
+    [ In(<'currency', $S, sk, iat, exp, role, $I, att, 'self'>)
+    , !Kh($I, khI)
+    , In(kmI)
+    , !Authorised($R, $I, $S, role) ]
+  --[ Eq(h(kmI), khI)
+    , Eq(verify(att, <'rhtn/1:currency', <$S, sk, iat, exp, role, $I>>, fst(kmI)), true)
+    , NotExpiredAt(exp)
     , Accepted($R, $I, $S, sk, iat, exp, role) ]->
     [ ]
 
@@ -419,7 +484,8 @@ lemma currency_requires_unexpired_issuance:
      Accepted(R, I, S, sk, iat, exp, role) @ #i
      ==> ( ( (Ex #j. Issued(I, S, sk, iat, exp) @ #j & #j < #i)
            & not(Ex #x. Expired(exp) @ #x & #x < #i) )
-         | (Ex #k. Compromised(I) @ #k & #k < #i) )"
+         | (Ex #k. Compromised(I) @ #k & #k < #i)
+         | (Ex #k. NodeKeyTaken(I) @ #k & #k < #i) )"
 
 /*  ISSUED_AT IS GUARDED TOO, and until 2026-09-07 it was not.  Both
     timestamps sat inside the signed term and the note above claimed
@@ -432,7 +498,8 @@ lemma the_accepted_issue_time_is_the_signed_one:
   "All R I S sk iat exp role #i.
      Accepted(R, I, S, sk, iat, exp, role) @ #i
      ==> ( (Ex #j. Issued(I, S, sk, iat, exp) @ #j & #j < #i)
-         | (Ex #k. Compromised(I) @ #k & #k < #i) )"
+         | (Ex #k. Compromised(I) @ #k & #k < #i)
+         | (Ex #k. NodeKeyTaken(I) @ #k & #k < #i) )"
 
 /*  THE ISSUER AND ROLE ARE INSIDE THE SIGNATURE.  An attestation issued as a
     sibling cannot be re-presented as a patron's, and one issuer's cannot be
@@ -454,7 +521,8 @@ lemma an_attestation_binds_its_issuer_and_role:
   "All R I S sk iat exp role #i.
      Accepted(R, I, S, sk, iat, exp, role) @ #i
      ==> ( (Ex #j. IssuedAttestation(I, S, sk, iat, exp, role) @ #j & #j < #i)
-         | (Ex #k. Compromised(I) @ #k & #k < #i) )"
+         | (Ex #k. Compromised(I) @ #k & #k < #i)
+         | (Ex #k. NodeKeyTaken(I) @ #k & #k < #i) )"
 
 /*  AND THE RELYING PARTY CHECKED ITS OWN RECORDS.  Acceptance names an issuer
     that THIS party records as authorised for THIS subject in THIS role.  Not
@@ -488,5 +556,41 @@ rule Compromise_Patron:
     [ !PatronKey($P, ~psk) ]
   --[ Compromised($P) ]->
     [ Out(~psk) ]
+
+rule Compromise_Patron_PQ:
+    [ !PatronPQ($P, ~ppq) ]
+  --[ CompromisedPQ($P) ]->
+    [ Out(~ppq) ]
+
+/*  A NODE KEY TAKEN IS NOT THE IDENTITY TAKEN.  `infra-client-requirements.md`
+    Section 7: "a seized disk yields a credential that expires, not an
+    identity".  The carve-outs above name this event beside the identity's
+    own compromise, so a lemma says which of the two it rests on.          */
+rule Take_Node_Key:
+    [ !NodeKey($I, ~dk) ]
+  --[ NodeKeyTaken($I) ]->
+    [ Out(~dk) ]
+
+/*  FIELD 8 IS WHAT JOINS THE SIGNING KEY TO THE ISSUER.  An attestation
+    accepted under a delegated key names a key the issuer's identity
+    delegated, by a delegation signed with BOTH its halves.  Drop the
+    classical check of the delegation and this falsifies, the post-quantum
+    half alone then forging one.                                           */
+lemma a_delegated_attestation_names_a_key_the_issuer_delegated:
+  "All R I dk #i.
+     AcceptedUnder(R, I, dk) @ #i
+     ==> ( (Ex #j. Delegated(I, dk) @ #j & #j < #i)
+         | ( (Ex #x. Compromised(I) @ #x & #x < #i)
+           & (Ex #y. CompromisedPQ(I) @ #y & #y < #i) ) )"
+
+/*  NOT ESTABLISHED, AND NOT EXCLUDED: A FORK ACROSS ISSUERS.  Nothing above
+    forbids two issuers a party records as authorised from vouching different
+    keys for one subject, and the party accepting both attestations.
+    `wire-format.md` Section 7.1: one "holding divergent field 2s from
+    different issuers has a fork ... reported and neither chosen".  Reporting
+    it is the relying party's conduct and no property of the bytes.  It is
+    stated here and not shown: a reachability lemma for it was written
+    2026-11-29 and the search for its trace, two issuances and two
+    acceptances, did not end in five minutes.                              */
 
 end

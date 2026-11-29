@@ -62,14 +62,14 @@ rule (modulo E) Session_Ends:
 rule (modulo E) Enqueue:
    [ Fr( ~m ), !Cred( $C, k ) ]
   --[ Enqueued( $N, $C, k, ~m ) ]->
-   [ Queued( $N, $C, k, ~m ) ]
+   [ !Queued( $N, $C, k, ~m ) ]
 
   /* has exactly the trivial AC variant */
 
 rule (modulo E) Deliver:
    [
    Session( $N, $C, k, role, s ), Binding( $N, $C, k ),
-   Queued( $N, $C, k, m )
+   !Queued( $N, $C, k, m )
    ]
   --[
   Delivered( $N, $C, k, m ), ServedUnder( $N, $C, k ),
@@ -121,7 +121,7 @@ next
     case case_1
     solve( ServedAs( N, C, k, role, s ) @ #j )
       case Deliver
-      solve( Queued( $N, $C, k, m ) ▶₂ #j )
+      solve( !Queued( $N, $C, k, m ) ▶₂ #j )
         case Enqueue
         solve( Session( $N, $C, ~k, role, s ) ▶₀ #j )
           case Attach_Primary
@@ -169,7 +169,7 @@ guarded formula characterizing all counter-examples:
   ∀ #e. (Enqueued( N, C, k, m ) @ #e) ⇒ ¬(#e < #j)"
 */
 simplify
-solve( Queued( $N, $C, k, m ) ▶₂ #j )
+solve( !Queued( $N, $C, k, m ) ▶₂ #j )
   case Enqueue
   by contradiction /* from formulas */
 qed
@@ -237,7 +237,7 @@ guarded formula characterizing all satisfying traces:
 "∃ N C k m #i. (Delivered( N, C, k, m ) @ #i)"
 */
 simplify
-solve( Queued( $N, $C, k, m ) ▶₂ #i )
+solve( !Queued( $N, $C, k, m ) ▶₂ #i )
   case Enqueue
   solve( ServingAs( $N, $C, ~k, role, s ) @ #i.1 )
     case Attach_Primary
@@ -300,7 +300,7 @@ guarded formula characterizing all satisfying traces:
 simplify
 solve( Binding( $N, $C, k ) ▶₀ #a )
   case Attach_Primary
-  solve( Queued( $N.1, $C, k, m ) ▶₂ #b )
+  solve( !Queued( $N.1, $C, k, m ) ▶₂ #b )
     case Enqueue
     solve( ServingAs( $N.1, $C, ~k, role, s ) @ #i )
       case Attach_Primary
@@ -514,7 +514,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/tamarin/compliant/attach.spthy
 
-  processing time: 5.30s
+  processing time: 5.62s
   
   service_follows_an_attach (all-traces): verified (15 steps)
   delivery_is_to_the_credential_it_was_queued_for (all-traces): verified (3 steps)

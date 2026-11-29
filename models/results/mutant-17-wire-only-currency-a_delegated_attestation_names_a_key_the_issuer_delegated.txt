@@ -1,0 +1,584 @@
+maude tool: 'maude'
+ checking version: 3.5.1. OK.
+ checking installation: OK.
+[Theory RHTNCurrency] Theory loaded
+[Theory RHTNCurrency] Theory translated
+[Theory RHTNCurrency] Derivation checks started
+[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
+[Theory RHTNCurrency] Derivation checks ended
+[Theory RHTNCurrency] Theory closed
+[Saturating Sources] Step 1 (Max 5)
+[Open Chains] Too many chain constraints, stopping precomputation. Open Chains limits (can be changed with -c=): 10
+[Saturating Sources] Step 2 (Max 5)
+[Saturating Sources] Done
+theory RHTNCurrency
+
+begin
+
+// Function signature and definition of the equational theory E
+
+functions: fst/1, h/1, pair/2, pk/1, sign/2, snd/1, true/0, verify/3
+equations:
+    fst(<x.1, x.2>) = x.1,
+    snd(<x.1, x.2>) = x.2,
+    verify(sign(x.1, x.2), x.1, pk(x.2)) = true
+
+rule (modulo E) Register_Patron:
+   [ Fr( ~psk ), Fr( ~ppq ) ]
+  --[ PatronReg( $P ), OnlyOnce( $P ) ]->
+   [
+   !PatronKey( $P, ~psk ), !PatronPQ( $P, ~ppq ),
+   !Kh( $P, h(<pk(~psk), pk(~ppq)>) ), Out( <pk(~psk), pk(~ppq)> )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Subject_Key:
+   [ Fr( ~sk ) ]
+  --[ SubjectKey( $S, ~sk ) ]->
+   [ !SubjKey( $S, ~sk ), Out( pk(~sk) ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) New_Epoch:
+   [ Fr( ~iat ), Fr( ~exp ) ]
+  --[ EpochStart( ~iat, ~exp ) ]->
+   [ !Epoch( ~iat, ~exp ), Out( <~iat, ~exp> ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Expire_Epoch:
+   [ !Epoch( ~iat, ~exp ) ] --[ Expired( ~exp ) ]-> [ ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Records_Patron:
+   [ ]
+  --[ AuthorisedBy( $R, $I, $S, 'patron' ) ]->
+   [ !Authorised( $R, $I, $S, 'patron' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Records_Sibling:
+   [ ]
+  --[ AuthorisedBy( $R, $I, $S, 'sibling' ) ]->
+   [ !Authorised( $R, $I, $S, 'sibling' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Records_Grandpatron:
+   [ ]
+  --[ AuthorisedBy( $R, $I, $S, 'grandpatron' ) ]->
+   [ !Authorised( $R, $I, $S, 'grandpatron' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Records_Downline:
+   [ ]
+  --[ AuthorisedBy( $R, $I, $S, 'downline' ) ]->
+   [ !Authorised( $R, $I, $S, 'downline' ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Delegate_To_A_Node_Key:
+   [ !PatronKey( $I, ~isk ), !PatronPQ( $I, ~ipq ), Fr( ~dk ) ]
+  --[ Delegated( $I, pk(~dk) ) ]->
+   [
+   !NodeKey( $I, ~dk ),
+   !Delegation( $I, pk(~dk), sign(<'rhtn/1:delegation', pk(~dk), $I>, ~isk),
+                sign(<'rhtn/1:delegation', pk(~dk), $I>, ~ipq)
+   ),
+   Out( <pk(~dk), sign(<'rhtn/1:delegation', pk(~dk), $I>, ~isk), 
+         sign(<'rhtn/1:delegation', pk(~dk), $I>, ~ipq)>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Issue_Currency:
+   [
+   !NodeKey( $I, ~dk ), !Delegation( $I, dkpub, delc, delp ),
+   !SubjKey( $S, sk ), !Epoch( iat, exp ), In( role )
+   ]
+  --[
+  Issued( $I, $S, pk(sk), iat, exp ), IssuedAs( $I, $S, role ),
+  IssuedAttestation( $I, $S, pk(sk), iat, exp, role ),
+  IssuedFresh( $I, $S, exp ), Eq( dkpub, pk(~dk) )
+  ]->
+   [
+   Out( <'currency', $S, pk(sk), iat, exp, role, $I, 
+         sign(<'rhtn/1:currency', $S, pk(sk), iat, exp, role, $I>, ~dk), 
+         'delegated', dkpub, delc, delp>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Issue_Currency_Arbitrary:
+   [
+   !NodeKey( $I, ~dk ), !Delegation( $I, dkpub, delc, delp ),
+   !Epoch( iat, exp ), In( <$S, kh, role> )
+   ]
+  --[
+  Issued( $I, $S, kh, iat, exp ), IssuedAs( $I, $S, role ),
+  IssuedAttestation( $I, $S, kh, iat, exp, role ),
+  SignedWithoutTransition( $I ), Eq( dkpub, pk(~dk) )
+  ]->
+   [
+   Out( <'currency', $S, kh, iat, exp, role, $I, 
+         sign(<'rhtn/1:currency', $S, kh, iat, exp, role, $I>, ~dk), 'delegated', 
+         dkpub, delc, delp>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Issue_Currency_Under_The_Identity:
+   [ !PatronKey( $I, ~isk ), !Epoch( iat, exp ), In( <$S, kh, role> ) ]
+  --[
+  Issued( $I, $S, kh, iat, exp ), IssuedAs( $I, $S, role ),
+  IssuedAttestation( $I, $S, kh, iat, exp, role ),
+  SignedWithoutTransition( $I )
+  ]->
+   [
+   Out( <'currency', $S, kh, iat, exp, role, $I, 
+         sign(<'rhtn/1:currency', $S, kh, iat, exp, role, $I>, ~isk), 'self'>
+   )
+   ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Accept_Currency:
+   [
+   In( <'currency', $S, sk, iat, exp, role, $I, att, 'delegated', dk, delc, 
+        delp>
+   ),
+   !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
+   ]
+  --[
+  Eq( h(kmI), khI ), Eq( true, true ),
+  Eq( verify(delp, <'rhtn/1:delegation', dk, $I>, snd(kmI)), true ),
+  Eq( verify(att, <'rhtn/1:currency', $S, sk, iat, exp, role, $I>, dk),
+      true
+  ),
+  NotExpiredAt( exp ), AcceptedUnder( $R, $I, dk ),
+  Accepted( $R, $I, $S, sk, iat, exp, role )
+  ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Accept_Currency:
+     [
+     In( <'currency', $S, sk, iat, exp, role, $I, att, 'delegated', dk, delc, 
+          delp>
+     ),
+     !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
+     ]
+    --[
+    Eq( h(kmI), khI ), Eq( true, true ), Eq( z, true ), Eq( z.1, true ),
+    NotExpiredAt( exp ), AcceptedUnder( $R, $I, dk ),
+    Accepted( $R, $I, $S, sk, iat, exp, role )
+    ]->
+     [ ]
+    variants (modulo AC)
+    1. $I    = $I.31
+       $S    = $S.33
+       att   = att.34
+       delp  = delp.36
+       dk    = dk.37
+       exp   = exp.38
+       iat   = iat.39
+       kmI   = kmI.41
+       role  = role.42
+       sk    = sk.43
+       z     = verify(delp.36, <'rhtn/1:delegation', dk.37, $I.31>, snd(kmI.41))
+       z.1   = verify(att.34,
+                      <'rhtn/1:currency', $S.33, sk.43, iat.39, exp.38, role.42, $I.31>, dk.37)
+    
+    2. $I    = $I.37
+       $S    = $S.39
+       att   = att.40
+       delp  = delp.42
+       dk    = dk.43
+       exp   = exp.44
+       iat   = iat.45
+       kmI   = <x.71, x.72>
+       role  = role.48
+       sk    = sk.49
+       z     = verify(delp.42, <'rhtn/1:delegation', dk.43, $I.37>, x.72)
+       z.1   = verify(att.40,
+                      <'rhtn/1:currency', $S.39, sk.49, iat.45, exp.44, role.48, $I.37>, dk.43)
+    
+    3. $I    = $I.43
+       $S    = $S.45
+       att   = sign(<'rhtn/1:currency', $S.45, sk.55, iat.51, exp.50, role.54, 
+                     $I.43>,
+                    x.84)
+       delp  = delp.48
+       dk    = pk(x.84)
+       exp   = exp.50
+       iat   = iat.51
+       kmI   = kmI.53
+       role  = role.54
+       sk    = sk.55
+       z     = verify(delp.48, <'rhtn/1:delegation', pk(x.84), $I.43>,
+                      snd(kmI.53))
+       z.1   = true
+    
+    4. $I    = $I.46
+       $S    = $S.48
+       att   = att.49
+       delp  = sign(<'rhtn/1:delegation', dk.52, $I.46>, x.86)
+       dk    = dk.52
+       exp   = exp.53
+       iat   = iat.54
+       kmI   = <x.90, pk(x.86)>
+       role  = role.57
+       sk    = sk.58
+       z     = true
+       z.1   = verify(att.49,
+                      <'rhtn/1:currency', $S.48, sk.58, iat.54, exp.53, role.57, $I.46>, dk.52)
+    
+    5. $I    = $I.47
+       $S    = $S.49
+       att   = sign(<'rhtn/1:currency', $S.49, sk.59, iat.55, exp.54, role.58, 
+                     $I.47>,
+                    x.88)
+       delp  = sign(<'rhtn/1:delegation', pk(x.88), $I.47>, x.90)
+       dk    = pk(x.88)
+       exp   = exp.54
+       iat   = iat.55
+       kmI   = <x.92, pk(x.90)>
+       role  = role.58
+       sk    = sk.59
+       z     = true
+       z.1   = true
+    
+    6. $I    = $I.48
+       $S    = $S.50
+       att   = sign(<'rhtn/1:currency', $S.50, sk.60, iat.56, exp.55, role.59, 
+                     $I.48>,
+                    x.89)
+       delp  = delp.53
+       dk    = pk(x.89)
+       exp   = exp.55
+       iat   = iat.56
+       kmI   = <x.93, x.94>
+       role  = role.59
+       sk    = sk.60
+       z     = verify(delp.53, <'rhtn/1:delegation', pk(x.89), $I.48>, x.94)
+       z.1   = true
+  */
+
+rule (modulo E) Accept_Currency_Signed_By_The_Identity:
+   [
+   In( <'currency', $S, sk, iat, exp, role, $I, att, 'self'> ),
+   !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
+   ]
+  --[
+  Eq( h(kmI), khI ),
+  Eq( verify(att, <'rhtn/1:currency', $S, sk, iat, exp, role, $I>,
+             fst(kmI)),
+      true
+  ),
+  NotExpiredAt( exp ), Accepted( $R, $I, $S, sk, iat, exp, role )
+  ]->
+   [ ]
+
+  /*
+  rule (modulo AC) Accept_Currency_Signed_By_The_Identity:
+     [
+     In( <'currency', $S, sk, iat, exp, role, $I, att, 'self'> ),
+     !Kh( $I, khI ), In( kmI ), !Authorised( $R, $I, $S, role )
+     ]
+    --[
+    Eq( h(kmI), khI ), Eq( z, true ), NotExpiredAt( exp ),
+    Accepted( $R, $I, $S, sk, iat, exp, role )
+    ]->
+     [ ]
+    variants (modulo AC)
+    1. $I    = $I.24
+       $S    = $S.26
+       att   = att.27
+       exp   = exp.28
+       iat   = iat.29
+       kmI   = kmI.31
+       role  = role.32
+       sk    = sk.33
+       z     = verify(att.27,
+                      <'rhtn/1:currency', $S.26, sk.33, iat.29, exp.28, role.32, $I.24>,
+                      fst(kmI.31))
+    
+    2. $I    = $I.29
+       $S    = $S.31
+       att   = att.32
+       exp   = exp.33
+       iat   = iat.34
+       kmI   = <x.55, x.56>
+       role  = role.37
+       sk    = sk.38
+       z     = verify(att.32,
+                      <'rhtn/1:currency', $S.31, sk.38, iat.34, exp.33, role.37, $I.29>, x.55)
+    
+    3. $I    = $I.37
+       $S    = $S.39
+       att   = sign(<'rhtn/1:currency', $S.39, sk.46, iat.42, exp.41, role.45, 
+                     $I.37>,
+                    x.70)
+       exp   = exp.41
+       iat   = iat.42
+       kmI   = <pk(x.70), x.72>
+       role  = role.45
+       sk    = sk.46
+       z     = true
+  */
+
+restriction OneKeyPerName:
+  "∀ a #i #j. ((OnlyOnce( a ) @ #i) ∧ (OnlyOnce( a ) @ #j)) ⇒ (#i = #j)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ a #i #j. ((OnlyOnce( a ) @ #i) ∧ (OnlyOnce( a ) @ #j)) ⇒ (#i = #j)"
+  */
+
+restriction Equality:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ x y #i. (Eq( x, y ) @ #i) ⇒ (x = y)"
+  */
+
+restriction IssueFreshNotStale:
+  "∀ P S e #j.
+    (IssuedFresh( P, S, e ) @ #j) ⇒
+    (¬(∃ #x. (Expired( e ) @ #x) ∧ (#x < #j)))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ P S e #j.
+    (IssuedFresh( P, S, e ) @ #j) ⇒
+    (¬(∃ #x. (Expired( e ) @ #x) ∧ (#x < #j)))"
+  */
+
+restriction NotExpiredBeforeAccept:
+  "∀ e #a.
+    (NotExpiredAt( e ) @ #a) ⇒ (¬(∃ #x. (Expired( e ) @ #x) ∧ (#x < #a)))"
+  // safety formula
+
+  /*
+  expanded formula:
+  "∀ e #a.
+    (NotExpiredAt( e ) @ #a) ⇒ (¬(∃ #x. (Expired( e ) @ #x) ∧ (#x < #a)))"
+  */
+
+lemma currency_is_usable:
+  exists-trace
+  "∃ R I S sk iat exp role #i.
+    Accepted( R, I, S, sk, iat, exp, role ) @ #i"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ R I S sk iat exp role #i.
+  (Accepted( R, I, S, sk, iat, exp, role ) @ #i)"
+*/
+by sorry
+
+lemma currency_is_usable_honestly:
+  exists-trace
+  "∃ R I S kh iat exp role #j #i.
+    ((((Issued( I, S, kh, iat, exp ) @ #j) ∧
+       (Accepted( R, I, S, kh, iat, exp, role ) @ #i)) ∧
+      (#j < #i)) ∧
+     (¬(∃ A #k. Compromised( A ) @ #k))) ∧
+    (¬(∃ X #t. SignedWithoutTransition( X ) @ #t))"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ R I S kh iat exp role #j #i.
+  (Issued( I, S, kh, iat, exp ) @ #j) ∧
+  (Accepted( R, I, S, kh, iat, exp, role ) @ #i)
+ ∧
+  (#j < #i) ∧
+  (∀ A #k. (Compromised( A ) @ #k) ⇒ ⊥) ∧
+  (∀ X #t. (SignedWithoutTransition( X ) @ #t) ⇒ ⊥)"
+*/
+by sorry
+
+lemma expiry_is_reachable:
+  exists-trace "∃ e #x. Expired( e ) @ #x"
+/*
+guarded formula characterizing all satisfying traces:
+"∃ e #x. (Expired( e ) @ #x)"
+*/
+by sorry
+
+lemma currency_requires_unexpired_issuance:
+  all-traces
+  "∀ R I S sk iat exp role #i.
+    (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
+    ((((∃ #j. (Issued( I, S, sk, iat, exp ) @ #j) ∧ (#j < #i)) ∧
+       (¬(∃ #x. (Expired( exp ) @ #x) ∧ (#x < #i)))) ∨
+      (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i))) ∨
+     (∃ #k. (NodeKeyTaken( I ) @ #k) ∧ (#k < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R I S sk iat exp role #i.
+  (Accepted( R, I, S, sk, iat, exp, role ) @ #i)
+ ∧
+  (((∀ #j. (Issued( I, S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i)) ∨
+    (∃ #x. (Expired( exp ) @ #x) ∧ #x < #i))) ∧
+  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i)) ∧
+  (∀ #k. (NodeKeyTaken( I ) @ #k) ⇒ ¬(#k < #i))"
+*/
+by sorry
+
+lemma the_accepted_issue_time_is_the_signed_one:
+  all-traces
+  "∀ R I S sk iat exp role #i.
+    (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
+    (((∃ #j. (Issued( I, S, sk, iat, exp ) @ #j) ∧ (#j < #i)) ∨
+      (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i))) ∨
+     (∃ #k. (NodeKeyTaken( I ) @ #k) ∧ (#k < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R I S sk iat exp role #i.
+  (Accepted( R, I, S, sk, iat, exp, role ) @ #i)
+ ∧
+  (∀ #j. (Issued( I, S, sk, iat, exp ) @ #j) ⇒ ¬(#j < #i)) ∧
+  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i)) ∧
+  (∀ #k. (NodeKeyTaken( I ) @ #k) ⇒ ¬(#k < #i))"
+*/
+by sorry
+
+lemma an_attestation_binds_its_issuer_and_role:
+  all-traces
+  "∀ R I S sk iat exp role #i.
+    (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
+    (((∃ #j.
+        (IssuedAttestation( I, S, sk, iat, exp, role ) @ #j) ∧ (#j < #i)) ∨
+      (∃ #k. (Compromised( I ) @ #k) ∧ (#k < #i))) ∨
+     (∃ #k. (NodeKeyTaken( I ) @ #k) ∧ (#k < #i)))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R I S sk iat exp role #i.
+  (Accepted( R, I, S, sk, iat, exp, role ) @ #i)
+ ∧
+  (∀ #j.
+    (IssuedAttestation( I, S, sk, iat, exp, role ) @ #j) ⇒ ¬(#j < #i)) ∧
+  (∀ #k. (Compromised( I ) @ #k) ⇒ ¬(#k < #i)) ∧
+  (∀ #k. (NodeKeyTaken( I ) @ #k) ⇒ ¬(#k < #i))"
+*/
+by sorry
+
+lemma acceptance_names_an_issuer_this_party_recorded_as_authorised:
+  all-traces
+  "∀ R I S sk iat exp role #i.
+    (Accepted( R, I, S, sk, iat, exp, role ) @ #i) ⇒
+    (∃ #a. (AuthorisedBy( R, I, S, role ) @ #a) ∧ (#a < #i))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R I S sk iat exp role #i.
+  (Accepted( R, I, S, sk, iat, exp, role ) @ #i)
+ ∧
+  ∀ #a. (AuthorisedBy( R, I, S, role ) @ #a) ⇒ ¬(#a < #i)"
+*/
+by sorry
+
+rule (modulo E) Compromise_Patron:
+   [ !PatronKey( $P, ~psk ) ] --[ Compromised( $P ) ]-> [ Out( ~psk ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Compromise_Patron_PQ:
+   [ !PatronPQ( $P, ~ppq ) ] --[ CompromisedPQ( $P ) ]-> [ Out( ~ppq ) ]
+
+  /* has exactly the trivial AC variant */
+
+rule (modulo E) Take_Node_Key:
+   [ !NodeKey( $I, ~dk ) ] --[ NodeKeyTaken( $I ) ]-> [ Out( ~dk ) ]
+
+  /* has exactly the trivial AC variant */
+
+lemma a_delegated_attestation_names_a_key_the_issuer_delegated:
+  all-traces
+  "∀ R I dk #i.
+    (AcceptedUnder( R, I, dk ) @ #i) ⇒
+    ((∃ #j. (Delegated( I, dk ) @ #j) ∧ (#j < #i)) ∨
+     ((∃ #x. (Compromised( I ) @ #x) ∧ (#x < #i)) ∧
+      (∃ #y. (CompromisedPQ( I ) @ #y) ∧ (#y < #i))))"
+/*
+guarded formula characterizing all counter-examples:
+"∃ R I dk #i.
+  (AcceptedUnder( R, I, dk ) @ #i)
+ ∧
+  (∀ #j. (Delegated( I, dk ) @ #j) ⇒ ¬(#j < #i)) ∧
+  (((∀ #x. (Compromised( I ) @ #x) ⇒ ¬(#x < #i)) ∨
+    (∀ #y. (CompromisedPQ( I ) @ #y) ⇒ ¬(#y < #i))))"
+*/
+simplify
+solve( (∀ #x. (Compromised( $I ) @ #x) ⇒ ¬(#x < #i))  ∥
+       (∀ #y. (CompromisedPQ( $I ) @ #y) ⇒ ¬(#y < #i)) )
+  case case_1
+  solve( !Kh( $I, h(<x.2, pk(x.1)>) ) ▶₁ #i )
+    case Register_Patron
+    solve( !Authorised( $R, $I, $S, role ) ▶₃ #i )
+      case Records_Downline
+      solve( !KU( sign(<'rhtn/1:delegation', pk(x), $I>, ~ppq) ) @ #vk.22 )
+        case c_sign
+        solve( !KU( ~ppq ) @ #vk.28 )
+          case Compromise_Patron_PQ
+          solve( !KU( sign(<'rhtn/1:currency', $S, sk, iat, exp, 'downline', $I>,
+                           x)
+                 ) @ #vk.20 )
+            case Issue_Currency_Under_The_Identity
+            solve( !KU( ~iat ) @ #vk.14 )
+              case Issue_Currency
+              solve( !KU( ~exp ) @ #vk.18 )
+                case Issue_Currency
+                solve( !KU( pk(~psk) ) @ #vk.26 )
+                  case Register_Patron
+                  solve( !KU( pk(~ppq) ) @ #vk.29 )
+                    case Register_Patron
+                    SOLVED // trace found
+                  qed
+                qed
+              qed
+            qed
+          qed
+        qed
+      qed
+    qed
+  qed
+qed
+
+/* All wellformedness checks were successful. */
+
+/*
+Generated from:
+Tamarin version 1.12.0
+Maude version 3.5.1
+Git revision: 82780bbaf3328a45f624ddb41e51bf75425f851c (with uncommited changes), branch: master
+Compiled at: 2026-03-07 14:22:39.174278293 UTC
+*/
+
+end
+
+==============================================================================
+summary of summaries:
+
+analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-17-wire-only-currency-a_delegated_attestation_names_a_key_the_issuer_delegated.spthy
+
+  processing time: 8.75s
+  
+  currency_is_usable (exists-trace): analysis incomplete (1 steps)
+  currency_is_usable_honestly (exists-trace): analysis incomplete (1 steps)
+  expiry_is_reachable (exists-trace): analysis incomplete (1 steps)
+  currency_requires_unexpired_issuance (all-traces): analysis incomplete (1 steps)
+  the_accepted_issue_time_is_the_signed_one (all-traces): analysis incomplete (1 steps)
+  an_attestation_binds_its_issuer_and_role (all-traces): analysis incomplete (1 steps)
+  acceptance_names_an_issuer_this_party_recorded_as_authorised (all-traces): analysis incomplete (1 steps)
+  a_delegated_attestation_names_a_key_the_issuer_delegated (all-traces): falsified - found trace (12 steps)
+
+==============================================================================

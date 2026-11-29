@@ -16,7 +16,7 @@ verification result comes from the tool." Re-run everything with
 
 Current status: 3 Python assertion families, 5 TLA+ models (invariants +
 temporal properties), and **12 Tamarin theories in three trees** —
-`wire-only/` (52 lemmas), `compliant/` (33) and `local/` (7). Counted from
+`wire-only/` (55 lemmas), `compliant/` (33) and `local/` (7). Counted from
 what the tool reported in `results/`, not from the source: the
 `compliant/` figure had stood at 29 since before `attach.spthy` and
 `recovery.spthy` grew, and is corrected here [2026-09-29]; `local/` had
@@ -390,8 +390,19 @@ the honest protocol and so proves every security lemma vacuously.
   relying party's own records authorise** for that subject in that role.
   `!Authorised` is indexed by the relying party, because trust is per-observer
   (§16.1) and no topology is shared — a party outside the horizon holds no
-  such record and accepts nothing on this ground. Seven lemmas; both new ones
-  mutation-tested.
+  such record and accepts nothing on this ground. **The attestation is signed
+  under the issuer's node's delegated key, with the delegation beside it**
+  (`wire-format.md` §7.1, fields 7 and 8), modelled since 2026-11-29: a
+  verifier checks the signature against the key the delegation names and
+  the delegation, hybrid, against the issuer's key material, and an
+  attestation accepted that way names a key the issuer's identity delegated
+  (`a_delegated_attestation_names_a_key_the_issuer_delegated`; drop the
+  classical check of the delegation and it falsifies). A node key taken is
+  an event of its own in every carve-out, apart from the identity's. Until
+  then every issuance in the theory was under the identity's own key, which
+  is the section's other branch. Two issuers vouching different keys for one
+  subject is stated in the file as not excluded and is not shown: the search
+  for that trace did not end. Eight lemmas; both new ones mutation-tested.
 
   **Known limitation, stated in the file:** there is no notion of a *current*
   key here, so an issuer can mint a fresh attestation for a key the subject
@@ -435,11 +446,21 @@ the honest protocol and so proves every security lemma vacuously.
   **Attributability**: a record a third party accepts was really signed, over
   the body as modelled, by each party the model names — both participants and
   the witness — or that party's key was stolen
-  (`an_accepted_record_is_attributable`, and the formation counterpart). Six
-  lemmas. The signed term is a **projection** of the wire body and the signer
-  set is **one witness** against the wire's sixteen; both limits are stated in
-  the file, and no refinement argument connects the projection to arbitrary
-  permitted bodies.
+  (`an_accepted_record_is_attributable`, and the formation counterpart).
+  **A normal record with no witness is a third shape, valid since 2026-10-19**
+  (`wire-format.md` §3.2, "There is no witness floor"), added 2026-11-29 with
+  its own attributability lemma. On the wire it is a formation record's
+  shape, so that lemma is also **the cross-subtype property**: what a
+  validator accepts as a normal record, each participant signed as one. The
+  mutation that has a formation signed under subtype 0 falsifies it, a
+  formation's two signatures then passing as a normal record's. That
+  property was carried until 2026-09-07 and removed as an artefact of the
+  model while a normal record always had a witness; the floor's removal made
+  it a property of the bytes. Eight lemmas. The signed term is a
+  **projection** of the wire body, with no back-pointers, and the signer set
+  is **one witness or none** against the wire's sixteen; both limits are
+  stated in the file, and no refinement argument connects the projection to
+  arbitrary permitted bodies.
 
   **Not co-presence.** design §7 says *"bilateral collusion is unpreventable"*
   and §7 that proof of presence is *"a cost, not an unforgeable primitive"*,
@@ -956,7 +977,11 @@ own session, bundle and mail (design §12.9; `light-client-requirements.md`
   session `Session($N, $C, k, role, s)`, with `OneRecordPerBinding`
   quantified over `N C k`. A client bound at two nodes is two bindings with
   nothing shared but `k`, which is the address model exactly; supersession
-  terminates `Binding($N, $C, k)` at that node alone. **Unchanged.**
+  terminates `Binding($N, $C, k)` at that node alone. **Unchanged** by the
+  address model. Since 2026-11-29 a queued item is kept across deliveries
+  (`!Queued`), as design §14.1.6 has a delivered message stay so that every
+  device of the identity collects it; the delivery lemma no longer argues
+  from an entry consumed once.
 - **`tla/SupersessionDiscipline.tla`**: `serving[n]` is per node, each
   holding its own copy. **Unchanged.**
 - **`tla/IssuerAuthorisation.tla`** and the rest: no serving relationship

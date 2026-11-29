@@ -238,7 +238,7 @@ summary of summaries:
 
 analyzed: /home/aspiringsavage/Documents/FuerosNet/models/results/mutant-14-wire-only-seal-tag-an_attributed_message_was_sealed_by_its_sender_to_this_recipient.spthy
 
-  processing time: 2.40s
+  processing time: 2.47s
   
   a_sealed_message_is_attributed (exists-trace): analysis incomplete (1 steps)
   an_attributed_message_was_sealed_by_its_sender_to_this_recipient (all-traces): falsified - found trace (6 steps)
