@@ -32,3 +32,4 @@
 uniffi::setup_scaffolding!();
 
 pub mod relocate;
+pub mod sizing;

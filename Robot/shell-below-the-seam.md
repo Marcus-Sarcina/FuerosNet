@@ -31,9 +31,9 @@ four read-only inventories:
 
 | # | Piece | State |
 |---|---|---|
-| 0 | The crate, the binding, the JVM tests' access to the host library | in the working tree, 2026-11-29 |
-| 1 | Relocation | in the working tree: `shell/src/relocate.rs`, 4 tests; `Relocate.kt` removed; desktop calls `blocks` |
-| 2 | Sizing (move as it is; the desktop has no picker to change) | not started |
+| 0 | The crate, the binding, the JVM tests' access to the host library | done, `5b7ba5b9` |
+| 1 | Relocation | done, `5b7ba5b9`: `shell/src/relocate.rs`, 4 tests; `Relocate.kt` removed; desktop calls `blocks` |
+| 2 | Sizing | in the working tree: `shell/src/sizing.rs`, 8 tests; `launch_pickers` returns both lists with their lines and the words beneath, so the phone's screen sets adapters and no more; `Sizing.kt` removed. Not carried, the phone never calling them: `described`, `picked`, `whyAbsent` |
 | 3 | Acts | not started; differences below |
 | 4 | Threads | not started; differences below, three are his |
 | 5 | Offering | not started; differences below |
@@ -160,5 +160,5 @@ Stale: `Frames.resource` is cited in `window.rs` and `Frames.kt` and no longer e
 | S2 | Threads 11: a message that could not be kept is sent anyway (phone) or not sent (desktop) | settled by S1: the phone's |
 | S3 | Threads 8: whether "unverified" survives a restart | settled by S1: the phone's |
 | S4 | Acts 14: the Maintenance fold on the phone | not a disagreement but an unfinished piece of his 2026-11-28 vocabulary ruling: the shared form says which acts are advanced and the phone draws the fold; to tell him |
-| S6 | Acts 1: with two apps on a node the phone validates a grant against the first app's roles | a defect, to put to him when Acts is reached |
+| S6 | Acts 1: with two apps on a node the phone validates a grant against the first app's roles | **decided 2026-11-29: "Look under the named app"** |
 | S5 | Offering 2 and 3: the default port, and what is shown before the act | settled by S1: the phone's |

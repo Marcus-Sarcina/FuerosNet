@@ -12,6 +12,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.comptus.fueros.OperatorStore.Instance
 import uniffi.rhtn_shell.hostOf
+import uniffi.rhtn_shell.Crowded
+import uniffi.rhtn_shell.OfferedRegion
+import uniffi.rhtn_shell.OfferedSize
+import uniffi.rhtn_shell.launchPickers
 
 /**
  * **H3: the provisioning pages** (`Robot/light-client-screens.md`,
@@ -801,43 +805,31 @@ class OperatorActivity : Activity() {
          * disguise.
          */
         fun narrowPickers(regions: android.widget.Spinner, sizes: android.widget.Spinner) {
-            val forSize = heldSize?.let { held ->
-                allSizes.firstOrNull { it.slug == held }?.regions ?: listOf()
-            } ?: listOf()
-            regionRows = Sizing.regionsByRecommended(
-                Sizing.regionsFor(forSize, allRegions) { it.slug },
-                allSizes,
-                { it.slug },
-                { it.memoryMb.toLong() },
-                { it.regions },
-                { crowding[it.slug]?.first ?: 0 },
+            // **the order, the narrowing, the marks and the words are
+            // `rhtn-shell`'s** [author, 2026-11-29], so every shell draws
+            // the same two lists; what is this screen's is the widgets
+            val drawn = launchPickers(
+                allRegions.map { OfferedRegion(it.slug, it.name) },
+                allSizes.map {
+                    OfferedSize(it.slug, it.memoryMb.toULong(), it.vcpus.toULong(), it.monthly, it.regions)
+                },
+                heldSize,
+                heldRegion,
+                crowding.map { (zone, held) -> Crowded(zone, held.first.toUInt(), held.second) },
             )
-            sizeRows = heldRegion?.let { Sizing.sizesIn(it, allSizes) { z -> z.regions } } ?: allSizes
+            regionRows = drawn.regions.mapNotNull { row -> allRegions.firstOrNull { it.slug == row.slug } }
+            sizeRows = drawn.sizes.mapNotNull { row -> allSizes.firstOrNull { it.slug == row.slug } }
             regions.adapter = android.widget.ArrayAdapter(
                 this@OperatorActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                regionRows.map { reg ->
-                    val ok = Sizing.meetsRecommended(
-                        reg.slug, allSizes, { it.memoryMb.toLong() }, { it.regions },
-                    )
-                    // **the count is shown and the region is not hidden**
-                    // (PRD-11): the marks are what the ordering rests on,
-                    // said rather than left to be inferred
-                    val (n, crowded) = crowding[reg.slug] ?: (0 to false)
-                    "${reg.slug}  ${reg.name}" +
-                        (if (crowded) "  — $n in your horizon" else "") +
-                        (if (ok) "" else "  — too small here")
-                },
+                drawn.regions.map { it.label },
             )
             sizes.adapter = android.widget.ArrayAdapter(
                 this@OperatorActivity,
                 android.R.layout.simple_spinner_dropdown_item,
-                sizeRows.map { z ->
-                    val mark = if (Sizing.recommended(z.memoryMb.toLong())) "★ " else ""
-                    "$mark${z.slug}  ${z.memoryMb} MB, ${z.vcpus} vcpu, \$${z.monthly}/month"
-                },
+                drawn.sizes.map { it.label },
             )
-            about.text = Sizing.note() + "\n\n" + Sizing.whyBehind()
+            about.text = drawn.about
         }
         fun describe() {
             val (count, crowded) = Gateway.crowded(by, provider.asn)
