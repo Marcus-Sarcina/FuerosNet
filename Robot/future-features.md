@@ -531,15 +531,23 @@ identity attaches (`Upkeep.kt`, OPS-038).
 - **Section 9's projection** to say when, and by how much.
 - **The notice** to the operator that the pool grew, and what it now costs.
 
-**The question inside it, which is his.** Buying storage needs the provider's
-credential, and today that is held by the operator's client and by nothing
-else: the node is given no way to reach its host or its provider, so that a
-seized instance cannot. "No operator action" can be met two ways.
+**Who buys the storage: the operator's client, when it attaches, with
+nobody asked** [author, 2026-11-28]. Buying storage needs the provider's
+credential, which the operator's client holds and nothing else does: the node
+is given no way to reach its host or its provider, so that a seized instance
+cannot. Put to him as that or a credential on the machine, he chose the
+client: *"Our general guideline is to impose as few actions on the operator as
+possible after they have authorized the first instance of a thing. There are
+many implications to participating in the network or in operating a node, but
+for the most part these things are a bundle. The documentation should describe
+them, but the UI is not there to nag users about cuation and responsibility
+once they have made the consequential decision to join/adopt/launch/etc."*
 
-| | How | What it costs |
-|---|---|---|
-| the operator's client, on attach | the visit OPS-038 already makes reads the projection, resizes, asks the runner to grow, and says so afterwards | growth waits for the operator's identity to attach; a node whose operator is away for the whole of the margin fills |
-| the node itself | the node, or its host, holds a provider credential and resizes with no client present | a credential on the machine; not checked whether either provider can limit one to resizing a single volume |
+So the visit OPS-038 already makes reads the projection, resizes the volume,
+asks the runner to grow the filesystem, and says afterwards that the pool
+grew. No credential goes on the machine. **What that leaves**: growth waits
+for the operator's identity to attach, so the margin section 9 projects
+against has to be longer than an operator is ordinarily away.
 
 **Also open, each his**: the step a growth takes (a fixed amount, or a
 proportion); a ceiling on what may be bought with nobody asked, and what

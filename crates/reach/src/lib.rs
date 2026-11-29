@@ -16,13 +16,21 @@
 //! socket through it; and run one command for what it prints, which is how
 //! a client reads why a machine it launched is not serving yet.
 //!
+//! **A session carries as many exchanges as it is asked for**, each on a
+//! channel of its own, and [`Sessions`] keeps the one a client just used
+//! for the exchange that follows it: a renewal is some forty exchanges,
+//! and a session opened for each spent most of its half second on the
+//! handshake [bench, 2026-11-28].
+//!
 //! **The key is used here and kept nowhere**: it is derived by the caller
 //! for the call, parsed for the session's one authentication, and dropped.
+//! A kept session holds no key.
 
 use russh::client;
 use russh::keys::PrivateKeyWithHashAlg;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Where a launched instance's surface listens: the path the launch
@@ -41,6 +49,15 @@ pub const OPENING: Duration = Duration::from_secs(20);
 /// The most one answer may carry: the surface's own pages and
 /// declarations are a few tens of kilobytes, and a log a bounded tail.
 pub const MAX_ANSWER: usize = 4 << 20;
+
+/// How long a session is kept after its last exchange, for the next one
+/// ([`Sessions`]).
+pub const KEEPING: Duration = Duration::from_secs(30);
+
+/// How long a kept session may take to open a channel before it is taken
+/// for gone: one round trip on a session that lives, and a wait that never
+/// ends on one whose network went away under it.
+pub const REOPENING: Duration = Duration::from_secs(5);
 
 /// Why a machine was not reached, in the terms a person can act on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,6 +220,23 @@ impl Session {
         }
     }
 
+    /// Whether the session has ended: the machine closed it, or the
+    /// connection under it went.
+    #[must_use]
+    pub fn ended(&self) -> bool {
+        self.handle.is_closed()
+    }
+
+    /// A channel to the socket at `socket`, or why none opened. **Nothing
+    /// of a request has crossed yet**, which is what lets [`Sessions`] ask
+    /// again on a fresh session.
+    async fn channel_to(&self, socket: &str) -> Result<russh::Channel<client::Msg>, Failure> {
+        self.handle
+            .channel_open_direct_streamlocal(socket)
+            .await
+            .map_err(|e| Failure::NoSurface(e.to_string()))
+    }
+
     /// **One HTTP/1.1 exchange with the surface at `socket`**, through
     /// this session: the status and the body.
     pub async fn exchange(
@@ -215,48 +249,21 @@ impl Session {
         budget: Duration,
     ) -> Result<(u16, Vec<u8>), Failure> {
         let exchanged = async {
-            let channel = self
-                .handle
-                .channel_open_direct_streamlocal(socket)
-                .await
-                .map_err(|e| Failure::NoSurface(e.to_string()))?;
-            let mut stream = channel.into_stream();
-            let mut head = format!(
-                "{method} {path} HTTP/1.1\r\nhost: surface\r\ncontent-length: {}\r\nconnection: close\r\n",
-                body.len()
-            );
-            if let Some(m) = media {
-                head.push_str(&format!("content-type: {m}\r\n"));
-            }
-            head.push_str("\r\n");
-            let wrote = async {
-                stream.write_all(head.as_bytes()).await?;
-                stream.write_all(body).await?;
-                stream.flush().await
-            };
-            wrote.await.map_err(|e| Failure::Protocol(e.to_string()))?;
-            let mut out = Vec::new();
-            let mut chunk = [0u8; 8192];
-            loop {
-                let n = stream
-                    .read(&mut chunk)
-                    .await
-                    .map_err(|e| Failure::Protocol(e.to_string()))?;
-                if n == 0 {
-                    break;
-                }
-                out.extend_from_slice(&chunk[..n]);
-                if out.len() > MAX_ANSWER {
-                    return Err(Failure::Protocol(
-                        "the answer is larger than this client takes".into(),
-                    ));
-                }
-            }
-            answer_of(&out)
+            let channel = self.channel_to(socket).await?;
+            converse(channel, method, path, media, body).await
         };
         tokio::time::timeout(budget, exchanged)
             .await
             .unwrap_or(Err(Failure::TimedOut))
+    }
+
+    /// A channel a command runs on, or why none opened; nothing has been
+    /// asked of the machine yet.
+    async fn channel_for_a_command(&self) -> Result<russh::Channel<client::Msg>, Failure> {
+        self.handle
+            .channel_open_session()
+            .await
+            .map_err(|e| Failure::Protocol(e.to_string()))
     }
 
     /// **Run `command` on the machine for what it prints**: its exit
@@ -268,27 +275,8 @@ impl Session {
         budget: Duration,
     ) -> Result<(Option<u32>, Vec<u8>), Failure> {
         let ran = async {
-            let mut channel = self
-                .handle
-                .channel_open_session()
-                .await
-                .map_err(|e| Failure::Protocol(e.to_string()))?;
-            channel
-                .exec(true, command)
-                .await
-                .map_err(|e| Failure::Protocol(e.to_string()))?;
-            let mut out = Vec::new();
-            let mut status = None;
-            while let Some(msg) = channel.wait().await {
-                match msg {
-                    russh::ChannelMsg::Data { data } => out.extend_from_slice(&data),
-                    russh::ChannelMsg::ExtendedData { data, .. } => out.extend_from_slice(&data),
-                    russh::ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
-                    _ => {}
-                }
-                out.truncate(MAX_ANSWER);
-            }
-            Ok((status, out))
+            let channel = self.channel_for_a_command().await?;
+            said_by(channel, command).await
         };
         tokio::time::timeout(budget, ran)
             .await
@@ -301,6 +289,294 @@ impl Session {
             .handle
             .disconnect(russh::Disconnect::ByApplication, "", "en")
             .await;
+    }
+}
+
+/// One HTTP/1.1 request written to `channel` and its answer read whole.
+async fn converse(
+    channel: russh::Channel<client::Msg>,
+    method: &str,
+    path: &str,
+    media: Option<&str>,
+    body: &[u8],
+) -> Result<(u16, Vec<u8>), Failure> {
+    let mut stream = channel.into_stream();
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nhost: surface\r\ncontent-length: {}\r\nconnection: close\r\n",
+        body.len()
+    );
+    if let Some(m) = media {
+        head.push_str(&format!("content-type: {m}\r\n"));
+    }
+    head.push_str("\r\n");
+    let wrote = async {
+        stream.write_all(head.as_bytes()).await?;
+        stream.write_all(body).await?;
+        stream.flush().await
+    };
+    wrote.await.map_err(|e| Failure::Protocol(e.to_string()))?;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = stream
+            .read(&mut chunk)
+            .await
+            .map_err(|e| Failure::Protocol(e.to_string()))?;
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&chunk[..n]);
+        if out.len() > MAX_ANSWER {
+            return Err(Failure::Protocol(
+                "the answer is larger than this client takes".into(),
+            ));
+        }
+    }
+    answer_of(&out)
+}
+
+/// `command` run on `channel`: its exit status and what it printed.
+async fn said_by(
+    mut channel: russh::Channel<client::Msg>,
+    command: &str,
+) -> Result<(Option<u32>, Vec<u8>), Failure> {
+    channel
+        .exec(true, command)
+        .await
+        .map_err(|e| Failure::Protocol(e.to_string()))?;
+    let mut out = Vec::new();
+    let mut status = None;
+    while let Some(msg) = channel.wait().await {
+        match msg {
+            russh::ChannelMsg::Data { data } => out.extend_from_slice(&data),
+            russh::ChannelMsg::ExtendedData { data, .. } => out.extend_from_slice(&data),
+            russh::ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
+            _ => {}
+        }
+        out.truncate(MAX_ANSWER);
+    }
+    Ok((status, out))
+}
+
+/// What a channel is opened for.
+enum Want<'a> {
+    /// The socket at this path.
+    Socket(&'a str),
+    /// A command.
+    Command,
+}
+
+impl Want<'_> {
+    /// The channel, on `session`: nothing has crossed it yet.
+    async fn on(&self, session: &Session) -> Result<russh::Channel<client::Msg>, Failure> {
+        match self {
+            Want::Socket(socket) => session.channel_to(socket).await,
+            Want::Command => session.channel_for_a_command().await,
+        }
+    }
+}
+
+/// One kept session and when it was last used.
+type Kept = HashMap<(String, u16), (Session, Instant)>;
+
+/// **The sessions a client keeps between exchanges**, one to a machine.
+///
+/// An exchange takes the session kept for its machine, where one was used
+/// within [`KEEPING`], has not ended, and showed the host key the caller
+/// pins; it opens one otherwise. A session that carried an exchange to its
+/// end is kept for the next, and one that failed is closed.
+///
+/// **A kept session that will not open a channel is replaced, and the
+/// request asked once more**: nothing of the request had crossed, so the
+/// machine sees it once. A request that failed after its channel opened is
+/// not asked again, since the machine may have acted on it.
+///
+/// **A session is closed [`KEEPING`] after its last exchange**, where a
+/// runtime is there to do it; [`Sessions::forget`] closes them all at
+/// once, which is what a change of network asks for.
+#[derive(Default, Clone)]
+pub struct Sessions {
+    kept: Arc<Mutex<Kept>>,
+}
+
+impl Sessions {
+    /// None kept.
+    #[must_use]
+    pub fn new() -> Sessions {
+        Sessions::default()
+    }
+
+    /// How many sessions are kept now.
+    #[must_use]
+    pub fn kept(&self) -> usize {
+        self.kept.lock().unwrap().len()
+    }
+
+    /// The session kept for `machine`, taken out of the keeping: none
+    /// where it is too old, has ended, or showed another key than the one
+    /// now pinned, and then it is closed.
+    async fn take(&self, machine: &Machine) -> Option<Session> {
+        let held = self
+            .kept
+            .lock()
+            .unwrap()
+            .remove(&(machine.host.clone(), machine.port));
+        let (session, used) = held?;
+        let pinned = machine
+            .pinned
+            .as_deref()
+            .is_none_or(|p| bare(p) == session.host_key);
+        if used.elapsed() <= KEEPING && !session.ended() && pinned {
+            Some(session)
+        } else {
+            session.close().await;
+            None
+        }
+    }
+
+    /// Keep `session` for the next exchange with `machine`, closing any
+    /// kept there meanwhile, and close it in its turn once it has gone
+    /// unused for [`KEEPING`].
+    async fn keep(&self, machine: &Machine, session: Session) {
+        let at = (machine.host.clone(), machine.port);
+        let displaced = self
+            .kept
+            .lock()
+            .unwrap()
+            .insert(at.clone(), (session, Instant::now()));
+        if let Some((old, _)) = displaced {
+            old.close().await;
+        }
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let kept = self.kept.clone();
+            runtime.spawn(async move {
+                tokio::time::sleep(KEEPING + Duration::from_millis(100)).await;
+                let stale = {
+                    let mut kept = kept.lock().unwrap();
+                    match kept.get(&at) {
+                        Some((_, used)) if used.elapsed() >= KEEPING => kept.remove(&at),
+                        _ => None,
+                    }
+                };
+                if let Some((session, _)) = stale {
+                    session.close().await;
+                }
+            });
+        }
+    }
+
+    /// A session to `machine` and the channel `want` names on it: the kept
+    /// session where it opens one within [`REOPENING`], a fresh session
+    /// otherwise.
+    async fn channel(
+        &self,
+        machine: &Machine,
+        key: &rhtn_crypto::ssh::HostControlKey,
+        want: &Want<'_>,
+    ) -> Result<(Session, russh::Channel<client::Msg>), Failure> {
+        if let Some(session) = self.take(machine).await {
+            match tokio::time::timeout(REOPENING, want.on(&session)).await {
+                Ok(Ok(channel)) => return Ok((session, channel)),
+                // the machine answered, on a session that lives: what was
+                // asked for is not there, and a fresh session would hear
+                // the same
+                Ok(Err(e)) if !session.ended() => {
+                    self.keep(machine, session).await;
+                    return Err(e);
+                }
+                // the kept session is gone
+                _ => session.close().await,
+            }
+        }
+        let session = Session::open(machine, key).await?;
+        match tokio::time::timeout(OPENING, want.on(&session)).await {
+            Ok(Ok(channel)) => Ok((session, channel)),
+            Ok(Err(e)) => {
+                // the machine answered and its surface did not: the
+                // session is good, and the next asking need not open one
+                self.keep(machine, session).await;
+                Err(e)
+            }
+            Err(_) => {
+                session.close().await;
+                Err(Failure::TimedOut)
+            }
+        }
+    }
+
+    /// **One exchange with the surface at `socket` on `machine`**, over
+    /// the session kept for it or one opened now: the answer, and the host
+    /// key the machine showed.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn exchange(
+        &self,
+        machine: &Machine,
+        key: &rhtn_crypto::ssh::HostControlKey,
+        socket: &str,
+        method: &str,
+        path: &str,
+        media: Option<&str>,
+        body: &[u8],
+        budget: Duration,
+    ) -> Result<((u16, Vec<u8>), String), Failure> {
+        let (session, channel) = self.channel(machine, key, &Want::Socket(socket)).await?;
+        let answered = tokio::time::timeout(budget, converse(channel, method, path, media, body))
+            .await
+            .unwrap_or(Err(Failure::TimedOut));
+        self.settle(machine, session, answered).await
+    }
+
+    /// **Run `command` on `machine` for what it prints**, over the session
+    /// kept for it or one opened now: what it said, and the host key the
+    /// machine showed.
+    pub async fn run(
+        &self,
+        machine: &Machine,
+        key: &rhtn_crypto::ssh::HostControlKey,
+        command: &str,
+        budget: Duration,
+    ) -> Result<((Option<u32>, Vec<u8>), String), Failure> {
+        let (session, channel) = self.channel(machine, key, &Want::Command).await?;
+        let ran = tokio::time::timeout(budget, said_by(channel, command))
+            .await
+            .unwrap_or(Err(Failure::TimedOut));
+        self.settle(machine, session, ran).await
+    }
+
+    /// Keep the session where its exchange ended in an answer, and close
+    /// it where the exchange broke.
+    async fn settle<T>(
+        &self,
+        machine: &Machine,
+        session: Session,
+        answered: Result<T, Failure>,
+    ) -> Result<(T, String), Failure> {
+        let host_key = session.host_key.clone();
+        match answered {
+            Ok(a) => {
+                self.keep(machine, session).await;
+                Ok((a, host_key))
+            }
+            Err(e) => {
+                session.close().await;
+                Err(e)
+            }
+        }
+    }
+
+    /// **Close every kept session**: the network changed under them, or
+    /// the client is done.
+    pub async fn forget(&self) {
+        let all: Vec<Session> = self
+            .kept
+            .lock()
+            .unwrap()
+            .drain()
+            .map(|(_, (session, _))| session)
+            .collect();
+        for session in all {
+            session.close().await;
+        }
     }
 }
 

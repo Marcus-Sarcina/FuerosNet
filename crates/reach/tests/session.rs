@@ -157,6 +157,12 @@ impl server::Handler for Host {
         data: &[u8],
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        // a machine that ends the session under its client, for the test
+        // of a kept session that is gone
+        if data == b"hangup" {
+            session.disconnect(russh::Disconnect::ByApplication, "", "en")?;
+            return Ok(());
+        }
         session.channel_success(channel)?;
         session.data(
             channel,
@@ -325,5 +331,196 @@ async fn a_machine_whose_node_is_not_up_says_so_and_a_command_is_read() {
     assert_eq!(status, Some(3));
     assert_eq!(String::from_utf8_lossy(&out), "ran: cloud-init status\n");
     session.close().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A machine that counts the sessions opened to it.
+async fn counted(authorized: &str) -> (u16, Arc<std::sync::atomic::AtomicUsize>) {
+    let host = russh::keys::decode_secret_key(
+        &rhtn_crypto::ssh::HostControlKey::from_seed_named(&[9u8; 32], "rhtn-host").private_key,
+        None,
+    )
+    .unwrap();
+    let config = Arc::new(server::Config {
+        auth_rejection_time: Duration::from_millis(10),
+        auth_rejection_time_initial: Some(Duration::ZERO),
+        keys: vec![host],
+        ..Default::default()
+    });
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut h = Counted {
+        host: Host {
+            authorized: authorized.to_string(),
+        },
+        opened: opened.clone(),
+    };
+    tokio::spawn(async move {
+        let _ = h.run_on_socket(config, &socket).await;
+    });
+    (port, opened)
+}
+
+/// [`Host`], counting each client that connects.
+struct Counted {
+    host: Host,
+    opened: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl server::Server for Counted {
+    type Handler = Host;
+    fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> Host {
+        self.opened
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.host.clone()
+    }
+}
+
+// functional: OPS-035
+/// **A session is kept for the exchange that follows it** [bench,
+/// 2026-11-28]: a run of exchanges and a command open one session between
+/// them; a session the machine ended is replaced and the request still
+/// answered; a surface that is not there is said on the session held; a
+/// machine pinned by another key than the kept session showed is not
+/// reached over it; and forgetting closes what is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_is_kept_for_the_next_exchange_and_replaced_where_it_ended() {
+    use rhtn_reach::Sessions;
+    use std::sync::atomic::Ordering::SeqCst;
+    let dir = scratch("kept");
+    let socket = dir.join("admin.sock");
+    surface(&socket);
+    let sock = socket.to_str().unwrap();
+    let key = operator(1).host_control_key();
+    let (port, opened) = counted(&key.public_line).await;
+    let sessions = Sessions::new();
+    let budget = Duration::from_secs(10);
+
+    // twelve exchanges and a command, one session
+    let mut shown = String::new();
+    for n in 0..12 {
+        let ((status, body), host_key) = sessions
+            .exchange(
+                &at(port, None),
+                &key,
+                sock,
+                "PUT",
+                &format!("/node/run?n={n}"),
+                Some("application/octet-stream"),
+                b"abc",
+                budget,
+            )
+            .await
+            .expect("answered");
+        assert_eq!(status, 200);
+        assert!(
+            String::from_utf8_lossy(&body).contains(&format!("PUT /node/run?n={n}")),
+            "each request crossed as itself"
+        );
+        shown = host_key;
+    }
+    let ((status, out), _) = sessions
+        .run(
+            &at(port, None),
+            &key,
+            "cat /var/lib/rhtn-boot/status",
+            budget,
+        )
+        .await
+        .expect("ran");
+    assert_eq!(status, Some(3));
+    assert_eq!(
+        String::from_utf8_lossy(&out),
+        "ran: cat /var/lib/rhtn-boot/status\n"
+    );
+    assert_eq!(opened.load(SeqCst), 1, "one session carried all of it");
+    assert_eq!(sessions.kept(), 1);
+
+    // a surface that is not there is said over the session held
+    let nowhere = dir.join("none.sock");
+    assert!(matches!(
+        sessions
+            .exchange(
+                &at(port, None),
+                &key,
+                nowhere.to_str().unwrap(),
+                "GET",
+                "/node/acts",
+                None,
+                b"",
+                budget
+            )
+            .await,
+        Err(Failure::NoSurface(_))
+    ));
+    assert_eq!(
+        opened.load(SeqCst),
+        1,
+        "and no session was opened to hear it"
+    );
+    assert_eq!(sessions.kept(), 1, "the session is good and is kept");
+
+    // pinned by the key it showed, the kept session serves; pinned by
+    // another, it does not, and the machine is refused
+    sessions
+        .exchange(
+            &at(port, Some(shown.clone())),
+            &key,
+            sock,
+            "GET",
+            "/node/acts",
+            None,
+            b"",
+            budget,
+        )
+        .await
+        .expect("the pin is the key the session showed");
+    assert_eq!(opened.load(SeqCst), 1);
+    let other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmT3Cm0Yx0bP0kXv3tq0fXcS9rQ0iWm8f8l0qv1c2d3";
+    assert!(matches!(
+        sessions
+            .exchange(
+                &at(port, Some(other.to_string())),
+                &key,
+                sock,
+                "GET",
+                "/node/acts",
+                None,
+                b"",
+                budget
+            )
+            .await,
+        Err(Failure::HostChanged { .. })
+    ));
+    assert_eq!(
+        sessions.kept(),
+        0,
+        "a session shown under another key is not kept"
+    );
+
+    // a session the machine ended is replaced, and the request answered
+    sessions
+        .exchange(&at(port, None), &key, sock, "GET", "/a", None, b"", budget)
+        .await
+        .expect("answered");
+    let before = opened.load(SeqCst);
+    let _ = sessions.run(&at(port, None), &key, "hangup", budget).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let ((status, _), _) = sessions
+        .exchange(&at(port, None), &key, sock, "GET", "/b", None, b"", budget)
+        .await
+        .expect("answered over a session opened for it");
+    assert_eq!(status, 200);
+    assert_eq!(
+        opened.load(SeqCst),
+        before + 1,
+        "one session more, and no second asking"
+    );
+
+    // and forgetting closes what is kept
+    assert_eq!(sessions.kept(), 1);
+    sessions.forget().await;
+    assert_eq!(sessions.kept(), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }

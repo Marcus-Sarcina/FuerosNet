@@ -100,6 +100,11 @@ impl DeviceLink {
 pub struct Participant {
     handle: Handle,
     net: Net,
+    /// **The ssh sessions kept to the machines this identity's instances
+    /// run on** (`rhtn_reach::Sessions`): the one an exchange just used,
+    /// for the exchange that follows it, closed thirty seconds after the
+    /// last and when the network changes. They hold no key.
+    machines: rhtn_reach::Sessions,
     /// Where the client's state goes between runs, under [`STATE`].
     storage: Arc<dyn crate::device::Storage>,
     /// **The application's sealing key** (`light-client-requirements.md` §9,
@@ -1380,6 +1385,7 @@ impl Participant {
             let p = Participant {
                 handle,
                 net,
+                machines: rhtn_reach::Sessions::new(),
                 storage,
                 app_key,
                 sink,
@@ -1545,6 +1551,9 @@ impl Participant {
     /// reached for, as [`Participant::contact_peers`] does.
     pub fn network_changed(&self) -> Result<Vec<PeerContact>, Refused> {
         self.call("network_changed", || {
+            // a session to a machine was opened over the network that
+            // went: the next exchange opens one over the network there is
+            self.net.drive(self.machines.forget());
             let restood = self.net.refresh_detached(&self.handle)?;
             tracing::info!(target: "pay", restood, "pay.network_changed");
             self.contact_peers()
@@ -1864,6 +1873,7 @@ impl Participant {
             let p = Participant {
                 handle,
                 net,
+                machines: rhtn_reach::Sessions::new(),
                 storage,
                 app_key,
                 sink,
@@ -3583,9 +3593,10 @@ impl Participant {
             let m = rhtn_reach::Machine::at(&machine_of(&machine)?, pinned);
             let ((status, body), host_key) = self
                 .net
-                .drive(rhtn_reach::exchange(
+                .drive(self.machines.exchange(
                     &m,
                     &key,
+                    rhtn_reach::SURFACE_SOCKET,
                     &method,
                     &path,
                     media.as_deref(),
@@ -3617,18 +3628,13 @@ impl Participant {
             let m = rhtn_reach::Machine::at(&machine_of(&machine)?, pinned);
             let budget = std::time::Duration::from_secs(u64::from(seconds.clamp(5, 600)));
             self.net
-                .drive(async {
-                    let session = rhtn_reach::Session::open(&m, &key).await?;
-                    let ran = session.run(&command, budget).await;
-                    let host_key = session.host_key.clone();
-                    session.close().await;
-                    ran.map(|(status, out)| MachineSaid {
-                        status,
-                        said: String::from_utf8_lossy(&out).into_owned(),
-                        host_key,
-                    })
+                .drive(self.machines.run(&m, &key, &command, budget))
+                .map(|((status, out), host_key)| MachineSaid {
+                    status,
+                    said: String::from_utf8_lossy(&out).into_owned(),
+                    host_key,
                 })
-                .map_err(|e: rhtn_reach::Failure| Refused::new(e.to_string()))
+                .map_err(|e| Refused::new(e.to_string()))
         })
     }
 
