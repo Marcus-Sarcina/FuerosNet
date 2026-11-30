@@ -13,10 +13,10 @@ only.
 
 **Your node runs unattended.** Design Appendix A.3 (*What a client does without asking*) is
 the rule: serve, queue, acknowledge, replicate and issue credentials from standing
-policy, hold an adoption awaiting your operator's countersignature with the rest of
-what is queued for their client until it next attaches, so that it signs it then
-(design Appendix A.3), and interrupt your operator only for a live two-person act or
-for configuring their own node.
+policy, hold a former-patron vouching request awaiting your operator's
+countersignature with the rest of what is queued for their client until it next
+attaches, so that it signs it then (design §6.1.1, Appendix A.3), and interrupt
+your operator only for a live two-person act or for configuring their own node.
 
 **The infra node is the front door.** It serves sessions, holds queues, issues
 currency, hosts resources, and decides who may use them. It is the one component
@@ -1303,10 +1303,14 @@ every other package you host serve as before.
   for it, which its sender keeps as it keeps any its far side has not
   taken; start nothing of it. Show it on your surface
   as sealed and waiting for its operator.
-- **Your operator's client reopens it whenever it attaches to you**
+- **Your operator's signing client reopens it whenever it attaches to you**
   [author, 2026-11-22: *"every ordinary connection to the node"*], which is
   every new network connection it makes (`light-client-requirements.md`
-  §10). Tell them, and nobody else, which sealed packages are closed, in
+  §10). A paired desktop holds no identity seed and therefore reopens no sealed
+  package (design §23.3). Because a host kernel security update takes effect
+  only after a machine restart, applying a kernel fix closes every sealed
+  package on that machine until the operator's signing client next attaches.
+  Tell them, and nobody else, which sealed packages are closed, in
   your acknowledgement (`wire-format.md` §8.2 field 8), and take each key
   they answer with (control frame 8) for a package installed sealed and for
   nothing else. **The first key a package is given seals its storage**,
@@ -1732,8 +1736,11 @@ not who answers for it (design §11.5), and that asker may see. Nothing floods, 
 - **Answer a member's asking for what it missed with the posts in its own
   band and no others**, and refuse an asker with no session attached to you
   (`wire-format.md` §10.3).
-- **Carry a sibling's member attached to you in failover as far as you can**
-  [author, 2026-11-24] (`wire-format.md` §10.3): what reaches you from above
-  that would have reached them at their own node, and their own posts sent on
-  upstream. You promise them nothing, and you do not hold a queue on their
-  node's behalf (§2).
+- **Carry a member attached to you in failover as far as you can**
+  [author, 2026-11-24] (design §14.4, `wire-format.md` §10.3):
+  - **As a sibling's node**, forward what reaches you from above that would have
+    reached them at their own node, and send their own posts on upstream. You
+    promise them nothing, and you do not hold a catch-up queue on their node's
+    behalf (§2), so posts missed before failing over wait for their own node.
+  - **As a grandpatron node**, you already sit on their patron chain, so your
+    own queue and band calculation cover your downline as usual.

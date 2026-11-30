@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import uniffi.rhtn_model.UtilityAsk
 
 /**
  * **A resource's notification, shown** (`light-client-requirements.md`
@@ -54,7 +55,7 @@ object Notify {
      * is a resource's keyhash and means nothing on a notification, so the
      * utility is the title and the resource's own purpose is the line.
      */
-    fun words(ask: Gateway.Ask): Pair<String, String> {
+    fun words(ask: UtilityAsk): Pair<String, String> {
         val title = when (ask.utility) {
             "notify" -> "A resource asks to notify you"
             "export" -> "A resource has a file for you"
@@ -146,8 +147,8 @@ object Notify {
      * platform allows it.  Whether anything was posted, so a screen can
      * say so in a diagnostic line and never pretend.
      */
-    fun post(context: Context, ask: Gateway.Ask): Boolean {
-        if (!allowed(context, ask.resource)) return false
+    fun post(context: Context, ask: UtilityAsk): Boolean {
+        if (!allowed(context, ask.resource.hex())) return false
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -167,14 +168,14 @@ object Notify {
             )
             val (title, line) = words(ask)
             val open = Intent(context, ResourceActivity::class.java)
-                .putExtra("node", ask.node)
-                .putExtra("resource", ask.resource)
+                .putExtra("node", ask.node.hex())
+                .putExtra("resource", ask.resource.hex())
                 .putExtra("name", "A resource")
                 .putExtra("path", "/")
                 .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val tap = PendingIntent.getActivity(
                 context,
-                ask.resource.hashCode(),
+                ask.resource.hex().hashCode(),
                 open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -188,7 +189,7 @@ object Notify {
                 .build()
             // one per resource, replaced rather than stacked: a second ask
             // from the same resource is the same waiting thing
-            manager.notify(ask.resource.hashCode(), built)
+            manager.notify(ask.resource.hex().hashCode(), built)
             Diag.event("utility", "which" to ask.utility, "state" to "notified")
             true
         }.getOrDefault(false)

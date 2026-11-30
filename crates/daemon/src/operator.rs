@@ -814,6 +814,8 @@ pub fn page(
                border: 1px solid rgba(127,127,127,.5); border-radius: 4px }}\n\
          div.act {{ display: flex; flex-wrap: wrap; gap: .5rem;\n\
                align-items: center }}\n\
+         nav {{ display: flex; flex-wrap: wrap; gap: .75rem; margin: 0 0 1rem }}\n\
+         nav a.on {{ font-weight: 600 }}\n\
          </style></head><body>\n",
         &hex(&status.keyhash)[..16]
     );
@@ -1267,7 +1269,7 @@ fn tabs(resources: &[ResourceView], showing: Option<&Keyhash>) -> String {
     for r in resources {
         let _ = write!(
             out,
-            "<a href=\"/?resource={}\"{}>{}</a>",
+            " <a href=\"/?resource={}\"{}>{}</a>",
             hex(&r.resource),
             on(showing == Some(&r.resource)),
             escape(&r.authority)
@@ -1445,4 +1447,40 @@ pub fn waiting_page(
         escape(endpoint_record),
         escape(anchor_entry),
     )
+}
+
+#[cfg(test)]
+mod tab_tests {
+    use super::*;
+
+    #[test]
+    fn nav_tabs_separate_node_and_resource_links() {
+        let view = |byte: u8, auth: &str| ResourceView {
+            resource: [byte; 32],
+            authority: auth.into(),
+            owner: [0; 32],
+            hosted: true,
+            roles: vec![],
+            grants: vec![],
+            templates: vec![],
+            rows: vec![],
+            sessions: 0,
+            throttled: 0,
+            admin: vec![],
+            sealed: None,
+            federation: None,
+        };
+        let html = tabs(
+            &[view(1, "testapp.internal"), view(2, "stream.internal")],
+            None,
+        );
+        assert!(
+            html.contains(">The node</a> <a "),
+            "links must be separated: {html}"
+        );
+        assert!(
+            html.contains(">testapp.internal</a> <a "),
+            "resource links must be separated: {html}"
+        );
+    }
 }

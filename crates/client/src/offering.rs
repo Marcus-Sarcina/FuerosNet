@@ -277,12 +277,12 @@ fn unescape(s: &str) -> String {
                 out.push(b' ');
                 i += 1;
             }
-            b'%' if i + 2 < b.len() => match u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                Ok(v) => {
-                    out.push(v);
+            b'%' if i + 2 < b.len() => match (hex_nibble(b[i + 1]), hex_nibble(b[i + 2])) {
+                (Some(hi), Some(lo)) => {
+                    out.push((hi << 4) | lo);
                     i += 3;
                 }
-                Err(_) => {
+                _ => {
                     out.push(b'%');
                     i += 1;
                 }
@@ -294,6 +294,15 @@ fn unescape(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -487,5 +496,15 @@ mod tests {
             let bytes = &all[..n];
             assert_eq!(unbase64url(&base64url(bytes)).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn unescape_never_panics_on_multibyte_utf8_after_percent() {
+        // `%aé` has bytes [0x25, 0x61, 0xc3, 0xa9]; slicing `&str` at `i+1..i+3`
+        // previously panicked on the non-char boundary inside `é`.
+        assert_eq!(unescape("%aé"), "%aé");
+        assert_eq!(unescape("%é"), "%é");
+        assert_eq!(unescape("%20%aé+ok"), " %aé ok");
+        assert_eq!(unescape("caf%C3%A9"), "café");
     }
 }

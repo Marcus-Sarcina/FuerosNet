@@ -991,6 +991,11 @@ class ShellActivity : Activity() {
             }
             is Chrome.Place.Options -> {
                 column.addView(bar("Options", back = Chrome.Place.Home))
+                column.addView(
+                    row("Scan a code", "package offering, node invitation, desktop pairing, or meeting") {
+                        startActivity(Intent(this, ScanActivity::class.java).putExtra("by", Identities.focused()))
+                    },
+                )
                 val line = TextView(this).apply {
                     textSize = 12f
                     typeface = Type.mono

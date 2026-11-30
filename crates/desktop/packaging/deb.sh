@@ -7,9 +7,9 @@
 #
 #    crates/desktop/packaging/deb.sh [<out dir>]     # target/deb by default
 #
-# Recommended, not required: `openssh-client`, which administering a node
-# this identity runs reaches it through, and `sane-utils`, whose
-# `scanimage` answers a resource's scan. The maintainer named is whoever
+# Recommended, not required: `sane-utils`, whose `scanimage` answers a
+# resource's scan. Node administration now travels over `rhtn-reach` in-process,
+# so `openssh-client` is no longer needed. The maintainer named is whoever
 # builds it, from their git identity.
 set -euo pipefail
 
@@ -67,7 +67,7 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: $WHO
 Depends: $DEPENDS
-Recommends: openssh-client, sane-utils
+Recommends: sane-utils
 Section: net
 Priority: optional
 Description: FuerosNet desktop client

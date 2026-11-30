@@ -1,19 +1,52 @@
 # Future features
 
-**What is wanted and not built.** Not a decision register — `deferred-decisions.md`
-holds the questions that are the author's and are waiting on him. This holds
-features he has asked for whose turn has not come, each with what already exists to
-build on, so the work can start cold.
+**The single consolidated list of post-v1 and planned future features** [author,
+2026-11-29]. Previously future items were split across this file,
+`Robot/burn-down.md`, `Robot/deferred-decisions.md`, and `network-design.md`
+§23.1. Protocol-level deferrals remain authoritative in `network-design.md`
+§23.1 (root documents never cite `Robot/`); everything else — and an index to
+`network-design.md` §23.1 — is consolidated here. Open parameter decisions for v1 stay in
+`Robot/deferred-decisions.md`.
 
-A feature leaves this file when it lands (the change-log records it) or when he
-withdraws it (say so in the row rather than deleting it, so a reference resolves).
+A feature leaves the open set when it lands (marked **built** with date;
+`change-log.md` records the commit) or when the author withdraws it (kept as a
+tombstone so section numbers are never reused).
 
 Every section reference names its document, since `Robot/refcheck.py` resolves an
 unqualified section number against the citing file's own headings.
 
+## Status index
+
+| § | Feature | Status |
+|---|---|---|
+| 1 | Consolidated universal QR scan interface (`rhtn_shell::scan`, `ScanActivity`) | **Built 2026-11-29** |
+| 2 | Launch pickers constrain each other (`Sizing`) | **Built 2026-11-06** |
+| 3 | Enrolment form fills itself from unenrolled instance row | **Built 2026-11-29** |
+| 4 | Attach form fills itself / member learns node without cable | **Built** (by sections 1, 5, 6 of this file & adoption-carried node) |
+| 5 | Known node on attach screen is selectable (`AttachActivity`) | **Built 2026-11-29** |
+| 6 | Side channel for node invite from patron's handset (SMS composer) | **Built 2026-11-17** |
+| 7 | Socket-backed package storage block with project quota | **Built 2026-11-15** |
+| 8 | Third-party federation on a port of the package's own | **Post-v1** |
+| 9 | Per-resource storage growth monitoring against baseline | **Post-v1** |
+| 10 | Automatic volume growth (client-driven upkeep + provider resize) | **Post-v1** |
+| 11 | Fixed-size volume attached at launch | **Post-v1** |
+| 12 | Presence-record archive review UI (`MET-12`) | **Post-v1** (`network-design.md` §16.7, §23.1) |
+| 13 | DigitalOcean token launch flow (`B-45`) | **Post-v1** |
+| 14 | iOS client and iOS background failover (`B-27`, `CER-55`) | **Post-v1** (after Android/Desktop/Node freeze) |
+| 15 | Android Web Push / UnifiedPush doorbell client (`B-27`) | **Post-v1** |
+| 16 | Per-party direct-path refusal / blacklist | **Post-v1** (`network-design.md` §12.6.3) |
+| 17 | Protocol-level deferrals index (`network-design.md` §23.1) | **Post-v1** |
+
 ---
 
-## 1. One scan interface, for everything a code can carry [author, 2026-11-02]
+## 1. One scan interface, for everything a code can carry — **built 2026-11-29**
+
+**Built** (`rhtn_shell::scan::ScanKind`, `scan_classify`, `scan_classify_text`;
+Android `ScanActivity.kt` reachable from Options → *Scan a code*): reads one QR
+code or pasted `fueros://` link, classifies package offerings, node invitations,
+desktop pairing offers, and ceremony codes without asking the user ahead of time,
+and dispatches to the corresponding confirmation screen. Nothing is acted on
+automatically. What follows is the original specification.
 
 **Asked for alongside the package offering**: *"we'll want to build that out with
 accepting a locator or a meeting invite into a consolidated QR scan interface."*
@@ -113,7 +146,13 @@ must keep arriving in the provider's own words, as it does now.
 
 ---
 
-## 3. The enrolment form fills itself [author, 2026-11-02]
+## 3. The enrolment form fills itself — **built 2026-11-29**
+
+**Built** (`OperatorActivity.kt`): each unenrolled or stalled launched instance
+row offers an **Enrol** button that pre-fills the surface address, stored
+enrolment token, and endpoint into the enrolment form and opens the collapsible
+*Maintenance* section while still requiring proof verification and operator
+confirmation. What follows is the original specification.
 
 **Asked for from the bench**, after enrolling a machine whose launch had not
 enrolled it: the form had to be filled by hand, and **the one field an operator
@@ -215,7 +254,13 @@ notice is neither.
 
 ---
 
-## 5. A known node on the attach screen is selectable [author, 2026-11-03]
+## 5. A known node on the attach screen is selectable — **built 2026-11-29**
+
+**Built** (`AttachActivity.kt`): each known node is rendered as a clickable
+button that populates the node keyhash and address fields (with `QUIC_PORT`
+rather than the administration port) while keeping manual entry available for
+unknown nodes. Automatic re-attach for unchanged known nodes is handled by the
+kernel. What follows is the original specification.
 
 **Found on the bench**, re-entering the same sixty-four hex digits for the third
 time: *"it's displaying on the screen as a known node, but it is not selectable
@@ -285,7 +330,13 @@ entitled to know which they are looking at.
 
 ---
 
-## 6. A side channel for a node invite, from the patron's own handset [author, 2026-11-03]
+## 6. A side channel for a node invite, from the patron's own handset — **built 2026-11-17**
+
+**Built** (`OperatorActivity.sendInvitations`, `InviteActivity.kt`,
+`light-client-requirements.md` §1.5): member phone numbers cross optionally at
+the meeting, and the patron's client formats invitation links into the system
+SMS composer one at a time without requiring `SEND_SMS`. What follows is the
+original specification.
 
 **Asked for** [author, 2026-11-03]: *"we'll need a side channel for distributing
 server invites. It might make sense to capture an email or phone number along with
@@ -585,3 +636,79 @@ to our project."*
 
 **Open when it is taken up**, each his: the size, and whether the operator
 chooses it; and whether destroying a machine deletes the volume or keeps it.
+
+---
+
+## 12. Presence-record archive review UI (`MET-12`) [deferred post-v1, author 2026-11-09 & 2026-11-29]
+
+**Deferred from v1** (`network-design.md` §16.7, §23.1). Reviewing a candidate's
+presence records before forming an initial trust state is part of the full
+design, but deferred from the initial release to avoid premature UI complexity.
+The underlying protocol and kernel hooks (archive serving, structural
+verification, `ArchiveView` fetching) remain built and tested; `MET-12` is
+deferred alongside this entry until the review UI is taken up post-v1.
+
+---
+
+## 13. DigitalOcean token launch flow (`B-45`) [deferred post-v1, author 2026-11-29]
+
+**Deferred from v1** (previously `B-45` in `Robot/burn-down.md`). The
+DigitalOcean provider adapter and token walkthrough exist in `rhtn-launch`, and
+live end-to-end validation of the DigitalOcean token flow remains on hold post-v1
+while Hetzner covers the v1 launch path.
+
+---
+
+## 14. iOS client and iOS background failover (`B-27`, `CER-55`) [deferred post-v1, author 2026-11-17 & 2026-11-29]
+
+**Deferred until Android, Desktop, Node, and `rhtn-ffi`/`rhtn-shell` are
+complete and frozen**, so iOS work deals strictly with platform impedance rather
+than moving features. Includes:
+
+- The Swift shell over `rhtn-ffi` (`crates/mobile/ios/`).
+- `CER-55` (platform-specific ceremony capture on iOS).
+- iOS failover cadence (`Robot/deferred-decisions.md`): because iOS does not
+  keep background connections alive, failover target cycling on cold open must
+  finish within a user's glance (seconds rather than the 3-minute kept-session
+  threshold).
+
+---
+
+## 15. Android Web Push / UnifiedPush doorbell client (`B-27`) [deferred post-v1, author 2026-11-17]
+
+**Deferred from v1** (`Robot/deferred-decisions.md`). The node-side RFC 8291
+`aes128gcm` doorbell (`crates/daemon` `doorbell::Bell`) is built and verified
+against RFC vectors; Android push registration and the choice of default
+UnifiedPush server (`ntfy.sh`, author-hosted, or user-supplied) are deferred
+post-v1 while Android's kept foreground session, sibling/grandpatron failover,
+and SMS composer invitations cover v1.
+
+---
+
+## 16. Per-party direct-path refusal / blacklist [deferred post-v1, author 2026-10-24]
+
+**Deferred from v1** (`network-design.md` §12.6.3, `Robot/deferred-decisions.md`).
+Direct paths currently admit any held contact; the transport already honours a
+local refusal (`TRV-08`), so adding a per-party blacklist is a local table and
+UI screen with no wire change.
+
+---
+
+## 17. Protocol-level deferrals (`network-design.md` §23.1)
+
+Authoritative definitions stay in `network-design.md` §23.1 (root documents
+never cite `Robot/`). Summarised here so every post-v1 item is reachable from
+one place:
+
+- **Autonomous participation and attention-denominated agent trust**
+  (`network-design.md` §23.1, §23.2) — not to be implemented in this or any
+  intervening version.
+- **Transaction types beyond the current six** (`network-design.md` §23.1) —
+  seven numbers allocated, type 6 is a tombstone.
+- **IPv6 endpoints and prefix-based reputation** (`network-design.md` §4, §23.1)
+  — v1 requires IPv4.
+- **Hard-fork departure and forwarding** (`network-design.md` §4, §23.1) —
+  unspecified delivery notice and post-departure linkability window.
+- **Upline queuing for an unreachable section of the tree**
+  (`network-design.md` §14.1.6, §23.1) — requires non-local queue partitioning
+  and re-review of `network-design.md` §14.

@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -46,6 +47,11 @@ class OperatorActivity : Activity() {
     private lateinit var controlKey: Button
     private lateinit var offering: Button
     private lateinit var roll: LinearLayout
+    private lateinit var atField: EditText
+    private lateinit var tokenField: EditText
+    private lateinit var endpointField: EditText
+    private lateinit var maintenanceBox: LinearLayout
+    private lateinit var maintenanceToggle: Button
     private var pageAt: String? = null
     private var chosen: Meet.Scope? = null
 
@@ -274,6 +280,25 @@ class OperatorActivity : Activity() {
                     },
                 )
             }
+            // **enrol a launched/unenrolled instance directly from its row**
+            // (`Robot/future-features.md` §3): fills address, token, and endpoint
+            // and opens the Maintenance section.
+            val savedToken = tokenFor(i.at)
+            if (savedToken != null || stalled(i.label)) {
+                roll.addView(
+                    Button(this).apply {
+                        text = "Enrol"
+                        setOnClickListener {
+                            atField.setText(i.at)
+                            if (savedToken != null) tokenField.setText(savedToken)
+                            if (i.endpoint.isNotEmpty()) endpointField.setText(i.endpoint)
+                            maintenanceBox.visibility = View.VISIBLE
+                            maintenanceToggle.text = "Maintenance ▾"
+                            narration.text = "Filled enrolment fields for ${i.at}; review and tap \"Check the proof, then enrol\"."
+                        }
+                    },
+                )
+            }
             roll.addView(
                 Button(this).apply {
                     text = "Forget it here"
@@ -446,6 +471,9 @@ class OperatorActivity : Activity() {
         val token = field("its enrolment token — 64 hex digits")
         val credentials = field("credentials, 48 hours each", "7", numeric = true)
         val endpoint = field("the address to publish — host:port, or blank")
+        atField = at
+        tokenField = token
+        endpointField = endpoint
 
         narration = TextView(this).apply {
             textSize = 13f
@@ -625,7 +653,6 @@ class OperatorActivity : Activity() {
             )
             roll = LinearLayout(this@OperatorActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(roll)
-            drawInstances()
             addView(
                 TextView(this@OperatorActivity).apply {
                     setPadding(0, 32, 0, 8)
@@ -650,39 +677,6 @@ class OperatorActivity : Activity() {
                 TextView(this@OperatorActivity).apply {
                     setPadding(0, 32, 0, 8)
                     textSize = 12f
-                    typeface = Type.bold
-                    setTextColor(Palette.now.sub)
-                    text = "Enrol one by hand"
-                },
-            )
-            listOf(at, token, credentials, endpoint).forEach { addView(it) }
-            addView(go)
-            addView(open)
-            addView(
-                TextView(this@OperatorActivity).apply {
-                    setPadding(0, 32, 0, 8)
-                    textSize = 12f
-                    typeface = Type.bold
-                    setTextColor(Palette.now.sub)
-                    text = "Your way in to the machines you rent"
-                },
-            )
-            addView(
-                TextView(this@OperatorActivity).apply {
-                    textSize = 13f
-                    setTextColor(Palette.now.sub)
-                    text = "Every machine you launch takes an ssh key this identity " +
-                        "derives, so you have a shell on it. It is derived from your own " +
-                        "signing key: restore this identity from its phrase on any device " +
-                        "and the same key comes back, which is how a machine outlives the " +
-                        "phone that launched it."
-                },
-            )
-            addView(controlKey)
-            addView(
-                TextView(this@OperatorActivity).apply {
-                    setPadding(0, 32, 0, 8)
-                    textSize = 12f
                     typeface = Type.mono
                     setTextColor(Palette.now.sub)
                     text = "A package's distributor publishes one link or code carrying the " +
@@ -693,6 +687,55 @@ class OperatorActivity : Activity() {
                 },
             )
             addView(offering)
+            // **Maintenance: manual enrolment and derived SSH key** — tucked behind
+            // one toggle so routine operators stay on the guided launch path.
+            maintenanceBox = LinearLayout(this@OperatorActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                addView(
+                    TextView(this@OperatorActivity).apply {
+                        setPadding(0, 16, 0, 8)
+                        textSize = 12f
+                        typeface = Type.bold
+                        setTextColor(Palette.now.sub)
+                        text = "Enrol one by hand"
+                    },
+                )
+                listOf(at, token, credentials, endpoint).forEach { addView(it) }
+                addView(go)
+                addView(open)
+                addView(
+                    TextView(this@OperatorActivity).apply {
+                        setPadding(0, 32, 0, 8)
+                        textSize = 12f
+                        typeface = Type.bold
+                        setTextColor(Palette.now.sub)
+                        text = "Your way in to the machines you rent"
+                    },
+                )
+                addView(
+                    TextView(this@OperatorActivity).apply {
+                        textSize = 13f
+                        setTextColor(Palette.now.sub)
+                        text = "Every machine you launch takes an ssh key this identity " +
+                            "derives, so you have a shell on it. It is derived from your own " +
+                            "signing key: restore this identity from its phrase on any device " +
+                            "and the same key comes back, which is how a machine outlives the " +
+                            "phone that launched it."
+                    },
+                )
+                addView(controlKey)
+            }
+            maintenanceToggle = Button(this@OperatorActivity).apply {
+                text = "Maintenance ▸"
+                setOnClickListener {
+                    val opening = maintenanceBox.visibility != View.VISIBLE
+                    maintenanceBox.visibility = if (opening) View.VISIBLE else View.GONE
+                    text = if (opening) "Maintenance ▾" else "Maintenance ▸"
+                }
+            }
+            addView(maintenanceToggle)
+            addView(maintenanceBox)
             addView(
                 TextView(this@OperatorActivity).apply {
                     setPadding(0, 32, 0, 8)
@@ -703,6 +746,7 @@ class OperatorActivity : Activity() {
                 },
             )
             addView(narration)
+            drawInstances()
         }
         // **the bars are the frame's, not the scrolling content's**
         // ([`Screen`]): an inset applied inside a `ScrollView`

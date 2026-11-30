@@ -1,5 +1,7 @@
 package com.comptus.fueros
 
+import uniffi.rhtn_model.UtilityAsk
+
 /**
  * **How this device gives what a resource asked for** — the pure half
  * (`light-client-requirements.md` §8.1; `resource-requirements.md` §3.4).
@@ -108,7 +110,7 @@ object Giving {
      * utility, the channel and media the resource asked for, and what
      * this device has.
      */
-    fun plan(ask: Gateway.Ask, has: Facts): Plan {
+    fun plan(ask: UtilityAsk, has: Facts): Plan {
         val photograph = Plan(
             Way.PHOTOGRAPH,
             listOf(CAMERA),
@@ -168,7 +170,7 @@ object Giving {
                 // of a kilometre or more does not need the fine one, and
                 // asking for less is the whole of what this can do about
                 // the most sensitive field there is (design §8.1.1)
-                if ((ask.precision ?: 0) >= 7) listOf(FINE, COARSE) else listOf(COARSE),
+                if ((ask.precision?.toInt() ?: 0) >= 7) listOf(FINE, COARSE) else listOf(COARSE),
                 "This device finds where it is, and you see exactly what would be sent " +
                     "before anything is.",
             )
@@ -247,11 +249,11 @@ object Giving {
 
     /** Whether the ask will take `media`: an ask naming none takes what
      *  it is given. */
-    fun takes(ask: Gateway.Ask, media: String): Boolean =
+    fun takes(ask: UtilityAsk, media: String): Boolean =
         ask.media.isEmpty() || ask.media.any { it == media || it == "*/*" || it == media.substringBefore('/') + "/*" }
 
     /** The types a picker offers for an ask: what it named, or anything. */
-    fun types(ask: Gateway.Ask): Array<String> =
+    fun types(ask: UtilityAsk): Array<String> =
         if (ask.media.isEmpty()) arrayOf("*/*") else ask.media.toTypedArray()
 
     // ---- a place ------------------------------------------------------

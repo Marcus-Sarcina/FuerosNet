@@ -1,9 +1,9 @@
 {
  "specs": {
-  "network-design.md": "c1471478f471ec8add9baf04fdfc41f660bf9e968e9f5f1bd746cd1a6b0cab8b",
+  "network-design.md": "24b8e109a7077ce306528285286a880a434da3e3a99a8d63ec2b6f088b6967fc",
   "wire-format.md": "8c567414b6fb425e7c45943c87f5b255dac7c64f19e6de535f5fbcf6beffe2d7",
   "light-client-requirements.md": "fb14ff60eafd601d72a9e1094195181e57e2ab049723fc04382fb9ff8b68b3c7",
-  "infra-client-requirements.md": "f8bb3c86a9a63d2187df8b0b218ed65a23bc8c2c23be428ac055f1da4eb44488",
+  "infra-client-requirements.md": "c5cb960021d78eb52dd21439403d4d4572b08e1bcff24a52066ec85316b16e08",
   "resource-requirements.md": "85672edfcd740ce5d5808d8f9cc32feb4a3817277408333409eb4a8dd02e417b",
   "functional_tests.md": "05cb2635433467fab36fb31ac9906149ff7f604e0e6313db6a137705da6577c9"
  },

@@ -1,34 +1,59 @@
 //! **What the operator window would reach, without the window**: the
-//! tunnel `operate::Tunnel` opens, the declaration it reads, and the
+//! `operate::Surface` (`rhtn-reach`) handle, the declaration it reads, and the
 //! instance's own page, against a live instance.
 //!
 //! ```text
-//! cargo run -p rhtn-desktop --example operate_check -- <machine> <control key file>
+//! cargo run -p rhtn-desktop --example operate_check -- <machine> <phrase file> [<entry>]
 //! ```
 //!
-//! The key file is the private half of the host control key, in the form
-//! `ssh -i` reads; it is read and not kept. Run by hand against a bench
-//! instance, not by the gate, which reaches no machine.
+//! Run by hand against a bench instance, not by the gate, which reaches no machine.
 
-use rhtn_desktop::operate;
+use rhtn_desktop::{operate, phrase, platform};
+use rhtn_ffi::client::Participant;
+use rhtn_ffi::device::Custody;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use zeroize::Zeroizing;
+
+#[derive(Default)]
+struct Held(Mutex<Option<Vec<u8>>>);
+impl Custody for Held {
+    fn key(&self) -> Option<Vec<u8>> {
+        self.0.lock().unwrap().clone()
+    }
+    fn keep(&self, key: Vec<u8>) -> bool {
+        *self.0.lock().unwrap() = Some(key);
+        true
+    }
+    fn unsealed(&self) -> bool {
+        false
+    }
+}
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args().skip(1);
-    let (Some(machine), Some(key)) = (args.next(), args.next()) else {
-        return Err("operate_check <machine> <control key file>".into());
+    let (Some(machine), Some(phrase_file)) = (args.next(), args.next()) else {
+        return Err("operate_check <machine> <phrase file> [<entry>]".into());
     };
-    let key = Zeroizing::new(std::fs::read_to_string(&key).map_err(|e| format!("{key}: {e}"))?);
+    let entry = args.next();
+    let text = std::fs::read_to_string(&phrase_file).map_err(|e| format!("{phrase_file}: {e}"))?;
+    let words = phrase::from_file(&text, entry.as_deref())?;
+    let seeds = phrase::seeds(&words)?;
     let private = std::env::temp_dir().join(format!("rhtn-operate-check-{}", std::process::id()));
-    let tunnel = operate::Tunnel::open(&machine, &key, &private)?;
-    drop(key);
+    let desk = platform::Desk::new(&private, Arc::new(|_| true), Arc::new(|_| {}))?;
+    let p = Arc::new(
+        Participant::start(
+            seeds.to_vec(),
+            vec![],
+            desk.platform(Arc::new(Held::default())),
+        )
+        .map_err(|e| e.to_string())?,
+    );
+    let surface = operate::Surface::open(machine.clone(), p.clone(), &private)?;
     println!(
-        "tunnel  127.0.0.1:{} -> {machine}:{}",
-        tunnel.port,
+        "surface {machine}:{} (via rhtn-reach)",
         operate::SURFACE_SOCKET
     );
-    let (code, body) = tunnel.exchange("GET", "/node/acts", None, b"", Duration::from_secs(15))?;
+    let (code, body) = surface.exchange("GET", "/node/acts", None, b"", Duration::from_secs(15))?;
     println!("acts    {code}, {} bytes", body.len());
     let d = operate::read(&String::from_utf8_lossy(&body))?;
     println!("surface {} (understood: {})", d.surface, d.understood());
@@ -68,7 +93,7 @@ fn main() -> Result<(), String> {
         page.matches("<form class=\"act\"").count(),
         page.len()
     );
-    let (code, own) = tunnel.exchange("GET", "/", None, b"", Duration::from_secs(15))?;
+    let (code, own) = surface.exchange("GET", "/", None, b"", Duration::from_secs(15))?;
     let own = String::from_utf8_lossy(&own);
     let bounces = own.matches("href=\"rhtn-act:").count();
     println!("own     {code}, {} bytes, {bounces} act links", own.len());
@@ -90,16 +115,16 @@ fn main() -> Result<(), String> {
             None => println!("bounce  {link} not read"),
         }
     }
-    // **one act sent as the window sends it**, where a runner key is
-    // given: `running`, which changes nothing and brings the key
-    if let Some(runner) = args.next() {
-        let runner =
-            Zeroizing::new(std::fs::read_to_string(&runner).map_err(|e| format!("{runner}: {e}"))?);
-        let act = d.act("running", None).ok_or("no `running` declared")?;
+    // **one act sent as the window sends it**: `running`, which changes
+    // nothing and brings the runner key derived by the participant
+    if let Some(act) = d.act("running", None) {
         let mut fields = operate::body(act, &[])?;
-        fields.push(("key".into(), runner.to_string()));
+        fields.push((
+            "key".into(),
+            p.host_runner_private_key().map_err(|e| e.to_string())?,
+        ));
         let sent = operate::form(&fields);
-        let (code, said) = tunnel.exchange(
+        let (code, said) = surface.exchange(
             "POST",
             "/node/act/running",
             Some("application/x-www-form-urlencoded"),

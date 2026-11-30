@@ -477,6 +477,7 @@ async fn trn_27_a_resumption_after_the_delegation_lapses_is_refused_and_the_next
 }
 
 // acceptance: TRN-18
+// functional: SES-014
 #[tokio::test]
 async fn trn_18_binds_by_a_held_delegation_with_no_attach_and_no_frame() {
     let t = now();

@@ -13,6 +13,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import uniffi.rhtn_shell.FrameGoing
 
 /**
  * **The two frames, on a real `WebView`, fed a hostile page** (PRD-12,
@@ -155,22 +156,22 @@ class FrameIsolationTest {
         for (where in seen.navigations) {
             assertEquals(
                 "the node's frame would have gone to $where",
-                Frames.Going.REFUSE,
+                FrameGoing.REFUSE,
                 Frames.nodeGoing(origin, where, bounced = false),
             )
         }
         // and the origin itself is where it does go, or the operator's own
         // pages would not load at all
         assertEquals(
-            Frames.Going.INSIDE,
+            FrameGoing.INSIDE,
             Frames.nodeGoing(origin, "$origin/page", bounced = false),
         )
         assertEquals(
-            Frames.Going.REFUSE,
+            FrameGoing.REFUSE,
             Frames.nodeGoing(origin, "file:///etc/hosts", bounced = false),
         )
         assertEquals(
-            Frames.Going.REFUSE,
+            FrameGoing.REFUSE,
             Frames.nodeGoing(origin, "http://127.0.0.1:7449.example.invalid/", bounced = false),
         )
     }

@@ -19,3 +19,4 @@ serde_json = { workspace = true }
 # an origin's label is a digest of the identity and the resource
 sha2 = { workspace = true }
 uniffi = { version = "0.32", optional = true }
+zeroize = { workspace = true }

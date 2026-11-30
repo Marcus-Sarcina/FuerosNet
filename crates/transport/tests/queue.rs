@@ -851,6 +851,7 @@ async fn at_the_cap_the_oldest_delivered_goes_before_anything_is_refused() {
         node.enqueue(kh("carol"), extra[2].clone(), 1),
         Err(Refusal::AtCap)
     );
+    // functional: MAIL-032
     // a device attaching with no field 5 is handed the k now held, every
     // undelivered one among them
     let mut s = attach_ok(&client_cfg("carol"), "alice", addr).await;

@@ -159,8 +159,8 @@ python3 ../Robot/modelpincheck.py
 reports any result whose source has moved since (STALE), any result with no
 source recorded (UNSTAMPED), and any stamped source that is gone (MISSING).
 Run it before citing a green lemma in a document; a stale result reads
-exactly like a current one [2026-09-30]. It is not in `crates/check.sh`,
-which does not run the models and would fail on a machine that has not.
+exactly like a current one [2026-09-30]. `crates/check.sh` runs it as
+stage 1b on every gate pass.
 
 ## What is not modelled
 

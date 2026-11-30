@@ -256,10 +256,20 @@ impl Courier {
     }
 
     async fn profile_first(&self, b: &[u8]) -> Option<Vec<u8>> {
-        match self.first() {
-            Some(s) => s.profile(b).await,
-            None => None,
+        let mut fallback = None;
+        for s in self.servings() {
+            if let Some(reply) = s.profile(b).await {
+                if rhtn_archive::profile::ProfileReply::decode(&reply)
+                    .is_ok_and(|r| r.profile.is_some())
+                {
+                    return Some(reply);
+                }
+                if fallback.is_none() {
+                    fallback = Some(reply);
+                }
+            }
         }
+        fallback
     }
 
     /// A resource is asked of the node that served its entry, else the first.
@@ -785,16 +795,20 @@ impl Courier {
                 ) else {
                     continue;
                 };
-                let reply = match self.serving_for(&node) {
-                    Some(held) => held.minted(REQUEST_NODE_KEY, req.encode()).await,
-                    None => {
-                        let beyond = self.beyond.lock().unwrap().clone();
-                        match beyond {
-                            Some(b) => b.minted_at(node, REQUEST_NODE_KEY, req.encode()).await,
-                            None => None,
-                        }
-                    }
+                let encoded = req.encode();
+                let mut reply = match self.serving_for(&node) {
+                    Some(held) => held.minted(REQUEST_NODE_KEY, encoded.clone()).await,
+                    None => None,
                 };
+                // An attached wire session (`AttachedNode`) declines `minted`
+                // because minted requests travel on a fresh anonymous
+                // connection via `beyond.minted_at` (B-46).
+                if reply.is_none() {
+                    let beyond = self.beyond.lock().unwrap().clone();
+                    if let Some(b) = beyond {
+                        reply = b.minted_at(node, REQUEST_NODE_KEY, encoded).await;
+                    }
+                }
                 let asked = req.recipients();
                 let Some(reply) = reply else {
                     tracing::info!(target: "pay", node = %hex4(&node), n = asked.len(), "pay.node_key.batch_unanswered");

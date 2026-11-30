@@ -203,6 +203,15 @@ impl Client {
         }
         let h = self.payload.relocations.remove(node)?;
         self.payload.agreed.insert(*node, vec![h.to.clone()]);
+        // Record the accepted node as serving the invitation's subnet so
+        // `serving_in` immediately names a node two levels up instead of
+        // falling back to the direct patron (B-47).
+        if let Some(subnet) = h.subnet
+            && let Some(pos) = self.position_in(&subnet)
+        {
+            self.payload.serving_at.insert(pos.anchor, *node);
+        }
+        self.refresh_card();
         self.changed.insert(rhtn_model::Noun::Subnets);
         Some(h.to)
     }

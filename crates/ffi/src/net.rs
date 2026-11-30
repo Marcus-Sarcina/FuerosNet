@@ -1109,8 +1109,17 @@ impl Net {
             // and whether it answered as the node this identity is served
             // by, which is whom a placement under another patron is from
             let serving = session.ack.mode == 0;
+            // **ingest the serving node's delegation into the client horizon**
+            // so `NodeKey` replies signed by a delegated node's transport key
+            // verify immediately at attach (and after every renewal).
+            let ack_delegation = session.ack.delegation.clone();
             handle_for_task
                 .with(move |c| {
+                    if let Some(raw) = ack_delegation {
+                        let known = c.known.clone();
+                        c.horizon
+                            .ingest_serving_delegation(&serving_node, &raw, &known[..]);
+                    }
                     c.attached_through(serving_node, vec![landed]);
                     if let Some(p) = placement
                         && let Err(why) = c.placed_by(serving_node, p, serving)
@@ -1133,6 +1142,19 @@ impl Net {
                 serving: serving_node,
                 primary: mode == 0,
             }));
+            // **register the live session before `attach_at` sweeps**:
+            // `attach_at` immediately fires minted node-key fetches and
+            // profile requests that ask `beyonder.held_sessions` for this
+            // node's address/connection (B-46).
+            attachments.lock().unwrap().push((
+                serving_node,
+                Attachment {
+                    _serving: serving.clone(),
+                    current: current.clone(),
+                    status: status.clone(),
+                    tasks: Vec::new(),
+                },
+            ));
             let carried = courier_for_task.attach_at(serving_node, population).await;
             let tasks = vec![
                 attached::follow(
@@ -1157,23 +1179,26 @@ impl Net {
                     events_tx,
                     courier_for_task.clone(),
                     serving.clone(),
-                    attachments,
+                    attachments.clone(),
                 )),
             ];
+            if let Some((_, entry)) = attachments
+                .lock()
+                .unwrap()
+                .iter_mut()
+                .rev()
+                .find(|(k, _)| *k == serving_node)
+            {
+                entry.tasks = tasks;
+            }
             Ok::<_, Refused>((
-                Attachment {
-                    _serving: serving,
-                    current,
-                    status,
-                    tasks,
-                },
                 serving_node,
                 mode,
                 queued,
                 (carried.left.len(), carried.refused.len()),
             ))
         })?;
-        let (attachment, serving_node, mode, queued, (left, refused)) = built;
+        let (serving_node, mode, queued, (left, refused)) = built;
         // **an undelivered message does not undo the attach** [author,
         // 2026-11-23: "there should be no dropped sessions"]: what waits on
         // a node key stays with the client and maintenance asks again, and
@@ -1194,10 +1219,6 @@ impl Net {
             .note_hops_with(self.handle_for_hops(handle.clone()));
         // the answer tells the shell; no event, as before — an event is
         // what a change the shell did not ask for raises
-        self.attachments
-            .lock()
-            .unwrap()
-            .push((serving_node, attachment));
         Ok(Attached {
             serving: id_of(&serving_node),
             primary: mode == 0,
@@ -1751,11 +1772,20 @@ async fn watch(
         let (deliveries, frames) = take_readers(&mut sess);
         reopen_sealed(&handle, to, &sess).await;
         let mode = sess.ack.mode;
+        let ack_delegation = sess.ack.delegation.clone();
         let sess = Arc::new(sess);
         *current.lock().unwrap() = Some(sess.clone());
         serving.moved_to(to);
         let from = peer;
-        handle.with(move |c| c.moved_tab(from, to)).await;
+        handle
+            .with(move |c| {
+                if let Some(raw) = ack_delegation {
+                    let known = c.known.clone();
+                    c.horizon.ingest_serving_delegation(&to, &raw, &known[..]);
+                }
+                c.moved_tab(from, to);
+            })
+            .await;
         if from != to {
             let mut all = attachments.lock().unwrap();
             if let Some(i) = all.iter().position(|(k, _)| *k == from) {

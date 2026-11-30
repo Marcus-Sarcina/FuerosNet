@@ -587,6 +587,7 @@ fn sibling(name: &str, port: u16) -> SiblingRef {
 }
 
 // acceptance: TRN-09
+// functional: SES-006
 #[tokio::test]
 async fn trn_09_malformed_sibling_update_is_discarded_whole_and_the_next_one_applies() {
     let l1 = vec![sibling("carol", 4001)];

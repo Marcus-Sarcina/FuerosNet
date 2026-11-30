@@ -17,6 +17,7 @@
 //! records are generated from these definitions and the shell holds none.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 /// Thirty-two bytes: a keyhash or a transaction id. Across the FFI it is
 /// the bytes themselves, never hex.
@@ -49,12 +50,19 @@ uniffi::custom_type!(Hash32, Vec<u8>, {
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 #[repr(u8)]
 pub enum How {
+    /// Met directly in a Proof-of-Presence ceremony.
     Counterparty = 0,
+    /// Learned via a card or introduction.
     Introduced = 1,
+    /// Nominated as a witness during a ceremony.
     Nominee = 2,
+    /// Selected as a verifier for a ceremony query.
     Verifier = 3,
+    /// Infrastructure node serving or adjacent to this client.
     Infra = 4,
+    /// Counterparty or candidate explicitly declined.
     Declined = 5,
+    /// Provisioned out of band (e.g., bench or operator seed list).
     Provisioned = 6,
 }
 
@@ -81,10 +89,12 @@ impl How {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Contact {
+    /// The party's 32-byte identity keyhash.
     pub keyhash: Keyhash,
     /// The alias they published, or none: the keyhash stands in, and a
     /// name that has not been received is never shown.
     pub alias: Option<String>,
+    /// How this party entered the contact store.
     pub how: How,
     /// Whether a locator of theirs is held.
     pub located: bool,
@@ -121,7 +131,9 @@ pub struct Contact {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Rank {
+    /// Whether this key is the root of the subnet.
     pub root: bool,
+    /// Whether this key operates an infrastructure node in the subnet.
     pub operator: bool,
     /// The direct lines this key issued here and no deeper figure
     /// [author, 2026-10-28].
@@ -133,8 +145,11 @@ pub struct Rank {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Position {
+    /// Keyhash of the anchor node this path descends from.
     pub anchor: Keyhash,
+    /// Packed slot nibbles from the anchor down to this position.
     pub path: Vec<u8>,
+    /// Number of valid nibbles in `path`.
     pub nibbles: u64,
 }
 
@@ -144,11 +159,13 @@ pub struct Position {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Subnet {
+    /// The subnet's identifier (txid of its anchoring adoption).
     pub id: Txid,
     /// The subnet's alias, where its profile is held.
     pub alias: Option<String>,
     /// This client's own alias there, where it published one.
     pub own_alias: Option<String>,
+    /// This identity's rank within the subnet.
     pub rank: Rank,
     /// None for the root of a subnet whose own position is the self-anchor.
     pub position: Option<Position>,
@@ -172,6 +189,7 @@ pub struct Relocation {
     pub from: Vec<String>,
     /// Where the invitation says it answers now.
     pub to: String,
+    /// Current verification and user-decision standing of the move.
     pub standing: Standing,
     /// What answered at `to` instead of the node, where something did.
     pub why: Option<String>,
@@ -202,7 +220,9 @@ pub enum Standing {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Placed {
+    /// Keyhash of the placed party.
     pub node: Keyhash,
+    /// Resolved position of that party.
     pub position: Position,
 }
 
@@ -212,9 +232,13 @@ pub struct Placed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Line {
+    /// Keyhash of the patron who issued this line.
     pub patron: Keyhash,
+    /// Sequence series number for this patron relationship.
     pub series: u32,
+    /// Anchor keyhash of the subnet.
     pub anchor: Keyhash,
+    /// Depth in nibbles below `anchor`.
     pub nibbles: u64,
 }
 
@@ -223,7 +247,9 @@ pub struct Line {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Instance {
+    /// Identity keyhash of the infrastructure node.
     pub keyhash: Keyhash,
+    /// Socket addresses where this instance answers.
     pub addresses: Vec<String>,
 }
 
@@ -235,11 +261,17 @@ pub struct Instance {
 pub struct Resource {
     /// The node that served the entry, which is the node asked for it.
     pub node: Keyhash,
+    /// Keyhash identifying the resource.
     pub resource: Keyhash,
+    /// Keyhash of the operator or owner whose horizon governs grants.
     pub owner: Keyhash,
+    /// Declared service type identifier.
     pub service_type: String,
+    /// Human-readable instance name or authority label.
     pub instance: String,
+    /// Encoded endpoint bytes from the catalog entry.
     pub endpoint: Vec<u8>,
+    /// Optional data-practice tag declared by the resource owner.
     pub data_practice: Option<u64>,
     /// The portion it came in was cut short.
     pub truncated: bool,
@@ -269,12 +301,19 @@ pub struct Resource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Profile {
+    /// Keyhash of the identity (or subnet root) the profile describes.
     pub subject: Keyhash,
+    /// Subnet txid the profile applies to.
     pub subnet: Txid,
+    /// Profile kind (0 for member profile, 1 for subnet profile).
     pub kind: u64,
+    /// Display alias published by `subject`.
     pub alias: String,
+    /// Optional image format tag (1 PNG, 2 JPEG, 3 WebP).
     pub image_format: Option<u64>,
+    /// Optional avatar image bytes in `image_format`.
     pub image: Option<Vec<u8>>,
+    /// Publication timestamp in seconds since the Unix epoch.
     pub published_at: u64,
 }
 
@@ -290,6 +329,7 @@ pub struct Profile {
 pub struct Meeting {
     /// The presence record.
     pub record: Txid,
+    /// Keyhash of the other participant met in person.
     pub counterparty: Keyhash,
     /// When the record finalised, by the proposer's clock.
     pub finalized_at: u64,
@@ -315,11 +355,17 @@ pub enum LossReason {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Loss {
+    /// Keyhash of the resource that would be lost.
     pub resource: Keyhash,
+    /// Keyhash of the node serving the resource.
     pub node: Keyhash,
+    /// Keyhash of the resource's owner.
     pub owner: Keyhash,
+    /// Declared service type identifier.
     pub service_type: String,
+    /// Human-readable instance name.
     pub instance: String,
+    /// Why this resource is lost on departure.
     pub reason: LossReason,
 }
 
@@ -331,13 +377,25 @@ pub enum Limit {
     /// A predicate no client holds, so a resource may be lost unseen.
     PredicateNotHeld,
     /// A node's portion is stale.
-    Stale { node: Keyhash },
+    Stale {
+        /// Keyhash of the node with a stale catalog portion.
+        node: Keyhash,
+    },
     /// A node's portion was cut short.
-    Truncated { node: Keyhash },
+    Truncated {
+        /// Keyhash of the node with a truncated catalog portion.
+        node: Keyhash,
+    },
     /// A node in the horizon never swept.
-    Unswept { node: Keyhash },
+    Unswept {
+        /// Keyhash of the unswept node.
+        node: Keyhash,
+    },
     /// This key holds several lines; the cost is one of them.
-    SeveralLines { lines: u32 },
+    SeveralLines {
+        /// Total number of authority lines held.
+        lines: u32,
+    },
     /// This key's own adoption has not propagated back to it.
     NotInTable,
 }
@@ -348,9 +406,13 @@ pub enum Limit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct Cost {
+    /// Resources that become unreachable upon departure.
     pub losing: Vec<Loss>,
+    /// Number of resources that remain reachable through other lines.
     pub keeping: u32,
+    /// Keyhashes of parties that fall outside the horizon.
     pub leaving: Vec<Keyhash>,
+    /// Reasons why this cost computation is a lower bound.
     pub limits: Vec<Limit>,
 }
 
@@ -368,10 +430,27 @@ impl Cost {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum Connection {
+    /// No active session to any serving node.
     Detached,
-    Attached { serving: Keyhash, primary: bool },
-    Reconnecting { from: Keyhash },
-    Lost { from: Keyhash, reason: String },
+    /// Attached to a serving node.
+    Attached {
+        /// Keyhash of the node currently serving this session.
+        serving: Keyhash,
+        /// `true` when attached to the primary serving node (mode 0), `false` on sibling failover.
+        primary: bool,
+    },
+    /// Re-establishing a dropped session.
+    Reconnecting {
+        /// Keyhash of the node being reconnected to.
+        from: Keyhash,
+    },
+    /// Session ended and could not be recovered automatically.
+    Lost {
+        /// Keyhash of the node whose session was lost.
+        from: Keyhash,
+        /// Human-readable cause of the loss.
+        reason: String,
+    },
 }
 
 /// **A thread on a subnet's board** (design §14.4;
@@ -422,19 +501,125 @@ pub struct BoardPost {
     pub read: bool,
 }
 
+/// **What a resource answered a request with**, as the kernel read it
+/// (`light-client-requirements.md` §8): whether anything was delivered,
+/// and what, where it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct ResourceAnswer {
+    /// 0 delivered, 1 refused, 2 unavailable, 3 malformed, 4 no subtree
+    /// acknowledgement, 5 no matching role.
+    pub status: u64,
+    /// The application's answer, **read by the kernel and not above the
+    /// boundary**, where one was delivered and could be read.
+    pub page: Option<ResourcePage>,
+    /// Why the delivered message could not be read, where it could not.
+    /// A shell shows this and renders nothing.
+    pub unreadable: Option<String>,
+    /// **A typed ask of this client** (`light-client-requirements.md`
+    /// §8.1), where the resource answered with one instead of a page: read
+    /// by the kernel, held under its number, and put to the person by the
+    /// shell as a question.
+    pub ask: Option<UtilityAsk>,
+}
+
+/// **What a resource asked of this client**, read by the kernel and shown
+/// whole: the utility, its purpose and retention in the resource's own
+/// words, and what the utility needs. The resource and node are the ones
+/// the answer goes back to; a shell shows them and cannot change them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct UtilityAsk {
+    /// The number the answer names.
+    pub id: u64,
+    /// The utility: `scan`, `capture`, `location`, `check-in`, `tag`,
+    /// `sign`, `live`, `notify`, `export`, `import`.
+    pub utility: String,
+    /// What it is for, in the resource's words.
+    pub purpose: String,
+    /// How long the resource says it keeps the result.
+    pub retention: String,
+    /// The resource that asked.
+    pub resource: Keyhash,
+    /// The node that served it.
+    pub node: Keyhash,
+    /// `sign`: the exact bytes to be approved and signed.
+    pub payload: Option<Vec<u8>>,
+    /// `location`: the geohash length asked for.
+    pub precision: Option<u8>,
+    /// `scan`, `capture`, `import`: the media types the resource takes.
+    pub media: Vec<String>,
+    /// `check-in`, `tag`: the channel the resource minds.
+    pub channel: Option<String>,
+    /// `live`: the seconds asked for.
+    pub seconds: Option<u64>,
+}
+
+/// **What a client may show of a resource's answer**
+/// (`light-client-requirements.md` §8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
+pub enum PageShape {
+    /// `text/html`: a page, for the frame.
+    Page,
+    /// `text/plain`: text, which is not a page and takes no frame.
+    Text,
+    /// Anything else, and anything undeclared: named to the person rather
+    /// than rendered. **Nothing is sniffed** — a body inspected to find out
+    /// what it is arrives as something nobody agreed to see.
+    Other,
+}
+
+/// A resource's answer, parsed out of the one HTTP/1.1 message
+/// `wire-format.md` §11 carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct ResourcePage {
+    /// The application's own HTTP status — **not** the answer's, which
+    /// says whether anything was delivered at all.
+    pub http_status: u32,
+    /// The declared media type, lower-cased and without parameters, or
+    /// none where the resource declared none.
+    pub media: Option<String>,
+    /// The declared charset, lower-cased, where there was one.
+    pub charset: Option<String>,
+    /// What may be shown of it.
+    pub shape: PageShape,
+    /// The page's own `content-security-policy`, as the resource sent it:
+    /// a frame hands it to the engine, so the page runs under the policy
+    /// its author wrote.
+    pub policy: Option<String>,
+    /// **Whether the page declares that it runs script**: its policy names
+    /// `script-src` (`light-client-requirements.md` §8) [author,
+    /// 2026-11-15]. A shell runs none without this, and puts it to the
+    /// person once per resource with it.
+    pub runs_script: bool,
+    /// The body as it arrived.
+    pub body: Vec<u8>,
+}
+
 /// **Which noun changed**, for a client keeping a copy in step with the
 /// kernel [author, 2026-10-29: update logic that keeps them in sync].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Enum))]
 pub enum Noun {
+    /// Contact list and per-contact metadata.
     Contacts,
+    /// Subnets this identity participates in.
     Subnets,
+    /// Authority lines held by this identity.
     Lines,
+    /// Known infrastructure node instances.
     Instances,
+    /// Catalog resources reachable by this identity.
     Resources,
+    /// Published member and subnet profiles.
     Profiles,
+    /// Serving-node connection state.
     Connection,
+    /// Finalised Proof-of-Presence meetings.
     Meetings,
+    /// Subnet board threads and posts.
     Board,
 }
 

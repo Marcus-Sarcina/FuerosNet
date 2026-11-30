@@ -5,6 +5,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.rhtn_model.PageShape
 
 /**
  * **What the frame's one proxy reads and answers** ([Carrier]), on the
@@ -89,7 +90,7 @@ class CarrierTest {
         val resource = "c".repeat(64)
         val nobody = "e".repeat(64)
         val origin = Frames.host(nobody, resource)
-        val page = Gateway.Page(200, "text/html", "utf-8", Gateway.Shape.PAGE, "<p>framed</p>".toByteArray())
+        val page = testPage(200, "text/html", "utf-8", PageShape.PAGE, "<p>framed</p>".toByteArray())
         Carrier.serve(Carrier.Serving(resource, nobody, "node", "/" to page))
         // as the engine marks the screen's own load of the page
         val secret = "Proxy-Authorization: ${Carrier.credential()}\r\nSec-Fetch-Site: none\r\n"
@@ -117,7 +118,7 @@ class CarrierTest {
     }
 
     private fun page(body: String) =
-        Gateway.Page(200, "text/html", "utf-8", Gateway.Shape.PAGE, body.toByteArray())
+        testPage(200, "text/html", "utf-8", PageShape.PAGE, body.toByteArray())
 
     /** One request as the engine would send it for `host`, marked as given. */
     private fun asked(host: String, vararg marks: String): String = exchange(
@@ -202,11 +203,11 @@ class CarrierTest {
 
     @Test
     fun of_an_answer_the_engine_is_given_its_status_type_policy_and_body() {
-        val page = Gateway.Page(
+        val page = testPage(
             httpStatus = 200,
             media = "text/html",
             charset = "utf-8",
-            shape = Gateway.Shape.PAGE,
+            shape = PageShape.PAGE,
             body = "<p>hi</p>".toByteArray(),
             policy = "script-src 'self'",
             runsScript = true,
@@ -231,7 +232,7 @@ class CarrierTest {
         assertTrue(bare.contains("content-type: application/octet-stream\r\n"))
         assertTrue(bare.contains("${Carrier.UNDECLARED}: 1\r\n"))
         // a redirect is handed over as the answer it carried
-        assertTrue(text(Carrier.page(page.copy(httpStatus = 302))).startsWith("HTTP/1.1 200 "))
+        assertTrue(text(Carrier.page(page.copy(httpStatus = 302u))).startsWith("HTTP/1.1 200 "))
         // a policy cannot carry a second header in with it
         assertTrue(text(Carrier.page(page.copy(policy = "a\r\nset-cookie: x=1"))).contains("content-security-policy: a  set-cookie: x=1\r\n"))
     }
@@ -244,12 +245,12 @@ class CarrierTest {
     // functional: CAT-026
     @Test
     fun an_ask_answered_to_a_pages_own_request_is_the_screens_and_not_the_pages() {
-        val ask = Gateway.Ask(
+        val ask = testAsk(
             id = 7u, utility = "live", purpose = "p", retention = "r",
             resource = "c".repeat(64), node = "n", payload = null, precision = null,
             media = emptyList(), channel = null, seconds = 30u,
         )
-        val asked = Gateway.Answered(status = 0u, page = null, unreadable = null, ask = ask)
+        val asked = testAnswered(status = 0u, page = null, unreadable = null, ask = ask)
         assertTrue(Carrier.asks(asked))
         // undelivered, unreadable, or a page: not an ask
         assertTrue(!Carrier.asks(null))

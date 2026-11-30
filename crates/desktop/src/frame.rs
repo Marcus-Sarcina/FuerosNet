@@ -43,7 +43,7 @@ pub const SCHEME: &str = "rhtnr";
 // scheme round the label, the policy this engine is given and the window's
 // answers.
 use rhtn_ffi::shell::frame as shared;
-pub use rhtn_ffi::shell::frame::{CARRIED, LABEL, METHODS, UNDECLARED, delivery, sheet};
+pub use rhtn_ffi::shell::frame::{CARRIED, LABEL, MAX_BODY, METHODS, UNDECLARED, delivery, sheet};
 
 /// **The reason a declined ask carries** (§8.1): a capability this device
 /// has not got is a refusal saying so, never a silence.
@@ -428,13 +428,85 @@ fn page_served(page: &ResourcePage, allowed: bool) -> Served {
         (PageShape::Page, Ok(markup)) if utf8 => styled(markup).into_bytes(),
         _ => page.body.clone(),
     };
+    if body.len() > MAX_BODY {
+        return not_carried("the answer is larger than this frame carries");
+    }
+    let status = u16::try_from(shared::engine_status(page.http_status)).unwrap_or(502);
+    headers.push(("content-length".into(), body.len().to_string()));
+    if status == 200 {
+        headers.push(("accept-ranges".into(), "bytes".into()));
+    }
     Served {
-        status: u16::try_from(page.http_status)
-            .ok()
-            .filter(|s| (100..=599).contains(s))
-            .unwrap_or(502),
+        status,
         headers,
         body,
+    }
+}
+
+/// **Byte-range slicing for WebKitGTK media playback** (`B-54`): GStreamer's
+/// `webkitwebsrc` issues `Range: bytes=...` requests for whole `<video>` and
+/// `<audio>` clips over the custom URI scheme and refuses `200` answers that
+/// omit `Content-Length` / `Accept-Ranges` or ignore a byte range.
+pub fn slice_range(mut served: Served, range: Option<&str>) -> Served {
+    if served.status != 200 {
+        return served;
+    }
+    let Some(spec) = range.and_then(|r| r.trim().strip_prefix("bytes=")) else {
+        return served;
+    };
+    let first = spec.split(',').next().unwrap_or("").trim();
+    let Some((a, b)) = first.split_once('-') else {
+        return served;
+    };
+    let total = served.body.len();
+    let bounds = if a.is_empty() {
+        b.parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0 && total > 0)
+            .map(|n| (total.saturating_sub(n), total - 1))
+    } else if b.is_empty() {
+        a.parse::<usize>()
+            .ok()
+            .filter(|&start| start < total)
+            .map(|start| (start, total - 1))
+    } else {
+        match (a.parse::<usize>(), b.parse::<usize>()) {
+            (Ok(start), Ok(end)) if start < total && start <= end => {
+                Some((start, end.min(total - 1)))
+            }
+            _ => None,
+        }
+    };
+    match bounds {
+        Some((start, end)) => {
+            served.status = 206;
+            served.body = served.body[start..=end].to_vec();
+            served.headers.retain(|(k, _)| {
+                !k.eq_ignore_ascii_case("content-length")
+                    && !k.eq_ignore_ascii_case("content-range")
+            });
+            served.headers.push((
+                "content-range".into(),
+                format!("bytes {start}-{end}/{total}"),
+            ));
+            served
+                .headers
+                .push(("content-length".into(), served.body.len().to_string()));
+            served
+        }
+        None => {
+            served.status = 416;
+            served.body.clear();
+            served.headers.retain(|(k, _)| {
+                !k.eq_ignore_ascii_case("content-length")
+                    && !k.eq_ignore_ascii_case("content-range")
+            });
+            served
+                .headers
+                .push(("content-range".into(), format!("bytes */{total}")));
+            served.headers.push(("content-length".into(), "0".into()));
+            served
+        }
     }
 }
 
@@ -456,11 +528,11 @@ pub fn named(page: &ResourcePage) -> String {
 }
 
 /// **The question, once per resource**, where a page declares that it
-/// runs code and the person has not answered yet: the phone's words.
-pub const SCRIPT_ASKS: &str = "This resource's pages run their own code. In its window, code \
-     reaches the resource it came from and nothing else — not this desktop, not your files, \
-     not another resource — and keeps storage of its own on this computer. Allow it for this \
-     resource?";
+/// runs code and the person has not answered yet: delegated to
+/// `rhtn_shell::frame::script_asks`.
+pub fn script_asks() -> String {
+    shared::script_asks()
+}
 
 /// **Where one resource's frames keep what they keep**: the person's
 /// answer about its code, and beneath it what its pages stored as each
@@ -901,5 +973,63 @@ mod tests {
         assert!(js.contains(&format!("const ORIGIN = \"{o}\"")));
         assert!(js.contains(r#"["GET","POST","PUT","PATCH","DELETE"]"#));
         assert_eq!(js.matches("defineProperty").count(), 1);
+    }
+
+    #[test]
+    fn byte_ranges_slice_media_answers_cleanly() {
+        let full = Served {
+            status: 200,
+            headers: vec![
+                ("content-type".into(), "video/mp4".into()),
+                ("content-length".into(), "10".into()),
+                ("accept-ranges".into(), "bytes".into()),
+            ],
+            body: b"0123456789".to_vec(),
+        };
+        let r1 = slice_range(full.clone(), Some("bytes=0-3"));
+        assert_eq!(r1.status, 206);
+        assert_eq!(r1.body, b"0123");
+        assert_eq!(header(&r1, "content-range"), ["bytes 0-3/10"]);
+        assert_eq!(header(&r1, "content-length"), ["4"]);
+
+        let r2 = slice_range(full.clone(), Some("bytes=6-"));
+        assert_eq!(r2.status, 206);
+        assert_eq!(r2.body, b"6789");
+        assert_eq!(header(&r2, "content-range"), ["bytes 6-9/10"]);
+
+        let r3 = slice_range(full.clone(), Some("bytes=-3"));
+        assert_eq!(r3.status, 206);
+        assert_eq!(r3.body, b"789");
+        assert_eq!(header(&r3, "content-range"), ["bytes 7-9/10"]);
+
+        let bad = slice_range(full.clone(), Some("bytes=20-30"));
+        assert_eq!(bad.status, 416);
+        assert!(bad.body.is_empty());
+        assert_eq!(header(&bad, "content-range"), ["bytes */10"]);
+
+        let plain = slice_range(full.clone(), None);
+        assert_eq!(plain.status, 200);
+        assert_eq!(plain.body, b"0123456789");
+    }
+
+    #[test]
+    fn responses_over_the_shared_body_cap_are_refused() {
+        let oversized = ResourceAnswer {
+            status: 0,
+            unreadable: None,
+            ask: None,
+            page: Some(ResourcePage {
+                http_status: 200,
+                media: Some("application/octet-stream".into()),
+                charset: None,
+                shape: PageShape::Other,
+                policy: None,
+                runs_script: false,
+                body: vec![0u8; MAX_BODY + 1],
+            }),
+        };
+        let s = served(&oversized, false);
+        assert_eq!(s.status, 502);
+        assert!(!header(&s, CARRIED).is_empty());
     }
 }

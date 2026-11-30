@@ -381,6 +381,34 @@ impl Horizon {
         self.me
     }
 
+    /// Take the delegation of a serving node this client has actively attached
+    /// to (`wire-format.md` §8.2 field 6): verified under `ids` and required
+    /// to name `serving`, so `NodeKey` replies signed by a delegated serving
+    /// node verify even before a topology record places `serving` in the
+    /// horizon. Does not widen [`ingest_delegation`] for propagated gossip.
+    pub fn ingest_serving_delegation<L: Lookup + ?Sized>(
+        &mut self,
+        serving: &Keyhash,
+        bytes: &[u8],
+        ids: &L,
+    ) -> Took {
+        let Ok(d) = verify::delegation(ids, bytes) else {
+            return Took::Refused;
+        };
+        if d.keyhash != *serving {
+            return Took::Refused;
+        }
+        if self
+            .delegations
+            .get(&d.keyhash)
+            .is_some_and(|held| held.not_before >= d.not_before)
+        {
+            return Took::Duplicate;
+        }
+        self.delegations.insert(d.keyhash, d);
+        Took::Applied
+    }
+
     /// Take a delegation the serving node propagated (`wire-format.md`
     /// §10.1): stored when it verifies under the delegating keyhash's
     /// material and that keyhash is a party this client can place, the

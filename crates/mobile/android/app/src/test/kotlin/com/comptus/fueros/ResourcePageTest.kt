@@ -6,6 +6,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import uniffi.rhtn_model.PageShape
+import uniffi.rhtn_shell.Showing
+import uniffi.rhtn_shell.FrameGoing
 
 /**
  * **The resource page's frame policy** (the screens sheet's F;
@@ -21,10 +24,10 @@ import org.junit.Test
 class ResourcePageTest {
 
     private fun page(
-        shape: Gateway.Shape,
+        shape: PageShape,
         body: String,
         media: String? = "text/html",
-    ) = Gateway.Page(
+    ) = testPage(
         httpStatus = 200,
         media = media,
         charset = "utf-8",
@@ -34,30 +37,30 @@ class ResourcePageTest {
 
     private fun answered(
         status: ULong = 0UL,
-        page: Gateway.Page? = null,
+        page: uniffi.rhtn_model.ResourcePage? = null,
         unreadable: String? = null,
-    ) = Gateway.Answered(status, page, unreadable)
+    ) = testAnswered(status, page, unreadable)
 
     // ---- what is shown, and what is not -------------------------------
 
     @Test
     fun html_is_framed_text_is_not_and_everything_else_is_named() {
-        val html = ResourcePage.showing(answered(page = page(Gateway.Shape.PAGE, "<p>hi</p>")))
-        assertTrue(html.toString(), html is ResourcePage.Showing.Page)
+        val html = ResourcePage.showing(answered(page = page(PageShape.PAGE, "<p>hi</p>")))
+        assertTrue(html.toString(), html is Showing.Page)
 
         val text = ResourcePage.showing(
-            answered(page = page(Gateway.Shape.TEXT, "the yard tap", "text/plain")),
+            answered(page = page(PageShape.TEXT, "the yard tap", "text/plain")),
         )
         assertEquals(
             "text is not a page and takes no frame",
-            ResourcePage.Showing.Text("the yard tap"),
+            Showing.Text("the yard tap"),
             text,
         )
 
         val other = ResourcePage.showing(
-            answered(page = page(Gateway.Shape.OTHER, "%PDF", "application/pdf")),
+            answered(page = page(PageShape.OTHER, "%PDF", "application/pdf")),
         )
-        val said = (other as ResourcePage.Showing.Said).why
+        val said = (other as Showing.Said).why
         assertTrue(said, said.contains("application/pdf") && said.contains("4 bytes"))
         assertTrue("it says it is not guessing: $said", said.contains("not guessed at"))
     }
@@ -65,9 +68,9 @@ class ResourcePageTest {
     @Test
     fun an_undeclared_body_is_named_as_declaring_nothing_rather_than_sniffed() {
         val other = ResourcePage.showing(
-            answered(page = page(Gateway.Shape.OTHER, "<p>hi</p>", media = null)),
+            answered(page = page(PageShape.OTHER, "<p>hi</p>", media = null)),
         )
-        val said = (other as ResourcePage.Showing.Said).why
+        val said = (other as Showing.Said).why
         assertTrue("the absence is named: $said", said.contains("with nothing,"))
         assertFalse(
             "markup that declared nothing is not framed as a page: $said",
@@ -80,12 +83,12 @@ class ResourcePageTest {
     fun an_answer_that_was_not_delivered_says_which_of_the_six_it_was() {
         for (s in 1..5) {
             val said = (ResourcePage.showing(answered(status = s.toULong()))
-                as ResourcePage.Showing.Said).why
+                as Showing.Said).why
             assertTrue(said, said.startsWith("Not delivered: "))
             assertEquals(ResourcePage.delivery(s.toULong()) + ".", said.removePrefix("Not delivered: "))
         }
         // and nothing carried at all is its own answer, not a status
-        val none = ResourcePage.showing(null) as ResourcePage.Showing.Said
+        val none = ResourcePage.showing(null) as Showing.Said
         assertTrue(none.why, none.why.contains("did not carry"))
     }
 
@@ -95,7 +98,7 @@ class ResourcePageTest {
         val said = (
             ResourcePage.showing(
                 answered(unreadable = "content-length twice", page = null),
-            ) as ResourcePage.Showing.Said
+            ) as Showing.Said
             ).why
         assertTrue(said, said.contains("content-length twice"))
         assertTrue(
@@ -142,8 +145,8 @@ class ResourcePageTest {
     // functional: CAT-027
     @Test
     fun a_page_runs_only_where_it_declared_and_the_person_allowed() {
-        val declared = Gateway.Page(200, "text/html", null, Gateway.Shape.PAGE, ByteArray(0), "script-src 'self'", true)
-        val plain = Gateway.Page(200, "text/html", null, Gateway.Shape.PAGE, ByteArray(0))
+        val declared = testPage(200, "text/html", null, PageShape.PAGE, ByteArray(0), "script-src 'self'", true)
+        val plain = testPage(200, "text/html", null, PageShape.PAGE, ByteArray(0))
         assertEquals("declared, not yet asked: the question is owed", null, ResourcePage.runs(declared, null))
         assertEquals(true, ResourcePage.runs(declared, true))
         assertEquals(false, ResourcePage.runs(declared, false))
@@ -222,14 +225,14 @@ class ResourcePageTest {
             assertTrue(runCatching { Frames.host(bad, a) }.isFailure)
             assertTrue(runCatching { Frames.host(me, bad) }.isFailure)
         }
-        assertEquals(Frames.Going.INSIDE, Frames.resourceGoing(Frames.origin(me, a), Frames.origin(me, a) + "/x?y"))
-        assertEquals(Frames.Going.REFUSE, Frames.resourceGoing(Frames.origin(me, a), Frames.origin(me, b) + "/x"))
-        assertEquals(Frames.Going.REFUSE, Frames.resourceGoing(Frames.origin(me, a), Frames.origin(other, a) + "/x"))
-        assertEquals(Frames.Going.REFUSE, Frames.resourceGoing(Frames.origin(me, a), "https://example.invalid/"))
-        assertEquals(Frames.Going.REFUSE, Frames.resourceGoing(Frames.origin(me, a), "file:///etc/hosts"))
+        assertEquals(FrameGoing.INSIDE, Frames.resourceGoing(Frames.origin(me, a), Frames.origin(me, a) + "/x?y"))
+        assertEquals(FrameGoing.REFUSE, Frames.resourceGoing(Frames.origin(me, a), Frames.origin(me, b) + "/x"))
+        assertEquals(FrameGoing.REFUSE, Frames.resourceGoing(Frames.origin(me, a), Frames.origin(other, a) + "/x"))
+        assertEquals(FrameGoing.REFUSE, Frames.resourceGoing(Frames.origin(me, a), "https://example.invalid/"))
+        assertEquals(FrameGoing.REFUSE, Frames.resourceGoing(Frames.origin(me, a), "file:///etc/hosts"))
         assertEquals(
             "a prefix of the host is another host",
-            Frames.Going.REFUSE,
+            FrameGoing.REFUSE,
             Frames.resourceGoing(Frames.origin(me, a), Frames.origin(me, a) + ".example.invalid/"),
         )
     }

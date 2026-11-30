@@ -12,7 +12,8 @@ stages:
 # runs its round trip here rather than skipping it.
 gate:
   stage: test
-  image: rust:1-bookworm
+  # Digest-pinned to match crates/packaging/Containerfile (`ARG RUST`).
+  image: rust:1.98-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e
   # **A gate a newer push has superseded is cancelled** [author,
   # 2026-11-27]: the runner is the author's own machine, and two gates
   # compiling there at once stalled it. With the project's "Auto-cancel

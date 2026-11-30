@@ -461,6 +461,7 @@ mod tests {
         assert!(d.runs_node(&[5, 5, 5]));
     }
 
+    // functional: TOP-048
     #[test]
     fn who_runs_a_node_is_what_the_node_actual_rows_say() {
         // light members only, to any depth the table shows: no node beneath

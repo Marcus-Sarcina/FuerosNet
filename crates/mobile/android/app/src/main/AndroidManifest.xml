@@ -140,6 +140,8 @@
              touched an Activity. `ManifestTest` holds every one a source
              names. -->
         <activity android:name=".AttachActivity" android:exported="false" />
+        <!-- Universal QR code scanner and link dispatcher (rhtn_shell::scan). -->
+        <activity android:name=".ScanActivity" android:exported="false" />
         <!-- E3: the lines this key holds, what leaving one costs, and the
              departure behind it. Reached from a subnet's options. -->
         <activity android:name=".LeavingActivity" android:exported="false" />

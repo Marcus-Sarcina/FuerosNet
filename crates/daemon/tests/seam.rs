@@ -483,3 +483,254 @@ fn a_daemon_restarted_in_one_process_serves_the_port_it_served_before() {
     let _ = daemon.stop();
     let _ = std::fs::remove_dir_all(&l.dir);
 }
+
+/// **Delegated enrolment, attach-driven upkeep renewal, and restart across the
+/// real `Participant` ↔ `rhtnd` seam**: a delegated `rhtnd` boots with no
+/// identity seed, is enrolled over its administration Unix socket using
+/// `Participant::delegate`, serves `alice` and `carol` over QUIC, renews its
+/// run via `Participant::own_delegation` + `Participant::delegate` without
+/// needing the enrolment token again, and restarts on disk serving clients
+/// without re-enrolling.
+#[cfg(unix)]
+#[test]
+fn delegated_enrolment_upkeep_renewal_and_restart_work_end_to_end() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::unix::net::UnixStream;
+    use std::process::{Child, Command, Stdio};
+
+    let token: [u8; 32] = [0x42; 32];
+    let quic_port = common::unclaimed_port();
+    let dir = std::env::temp_dir().join(format!("rhtnd-seam-deleg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = dir.join("rhtnd.conf");
+    let peers = dir.join("peers");
+    let admin_sock = dir.join("admin.sock");
+
+    std::fs::write(
+        dir.join("operator"),
+        format!("{}\n", hex(&test_identity(NODE).public.key_material())),
+    )
+    .unwrap();
+    std::fs::write(
+        &peers,
+        ["alice", "carol"]
+            .map(|n| format!("{}\n", hex(&test_identity(n).public.key_material())))
+            .concat(),
+    )
+    .unwrap();
+    std::fs::write(dir.join("hosting"), "").unwrap();
+    std::fs::write(
+        &config,
+        format!(
+            "operator = \"{}\"\n\
+             transport-key = \"{}\"\n\
+             delegations = \"{}\"\n\
+             listen = \"127.0.0.1:{quic_port}\"\n\
+             endpoint-record = \"{}\"\n\
+             anchor-entry = \"{}\"\n\
+             queue = \"{}\"\n\
+             keys = \"{}\"\n\
+             topology = \"{}\"\n\
+             archive = \"{}\"\n\
+             resources = \"{}\"\n\
+             grants = \"{}\"\n\
+             state = \"{}\"\n\
+             heartbeat = 30\n\
+             ingestion = \"unverified-gossip\"\n\
+             [allowance]\nrequests = 120\nseconds = 60\n\
+             [administration]\nlisten = \"{}\"\ntoken = \"{}\"\n",
+            dir.join("operator").display(),
+            dir.join("transport.key").display(),
+            dir.join("delegations").display(),
+            dir.join("endpoint.record").display(),
+            dir.join("anchor.entry").display(),
+            dir.join("queue").display(),
+            dir.join("keys").display(),
+            dir.join("topology").display(),
+            dir.join("archive").display(),
+            dir.join("hosting").display(),
+            dir.join("grants").display(),
+            dir.join("state").display(),
+            admin_sock.display(),
+            hex(&token),
+        ),
+    )
+    .unwrap();
+
+    struct Proc(
+        Child,
+        BufReader<std::process::ChildStdout>,
+        Arc<Mutex<Vec<String>>>,
+    );
+    impl Drop for Proc {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let spawn = || -> Proc {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rhtnd"))
+            .arg(&config)
+            .arg(&peers)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn rhtnd");
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let stderr = Arc::new(Mutex::new(Vec::new()));
+        let sink = stderr.clone();
+        let err = child.stderr.take().unwrap();
+        std::thread::spawn(move || {
+            for line in BufReader::new(err).lines().map_while(Result::ok) {
+                sink.lock().unwrap().push(line);
+            }
+        });
+        Proc(child, stdout, stderr)
+    };
+    let ask = |head: &str, body: &[u8]| -> String {
+        let mut s = UnixStream::connect(&admin_sock).expect("connect admin.sock");
+        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let req = format!(
+            "{head}\r\nhost: surface\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            body.len()
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        s.write_all(body).unwrap();
+        s.flush().unwrap();
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        out
+    };
+    let status_of = |resp: &str| -> u16 {
+        resp.lines()
+            .next()
+            .and_then(|l| l.split(' ').nth(1).and_then(|c| c.parse().ok()))
+            .unwrap_or(0)
+    };
+    let field_of = |resp: &str, name: &str| -> Option<String> {
+        resp.lines()
+            .find_map(|l| l.strip_prefix(&format!("{name} ")))
+            .map(|v| v.trim().to_string())
+    };
+    let unhex = |s: &str| -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    };
+
+    // 1. Boot delegated rhtnd and wait for admin.sock
+    let mut proc = spawn();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !admin_sock.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        admin_sock.exists(),
+        "admin.sock came up; stderr: {:?}",
+        proc.2.lock().unwrap()
+    );
+
+    // 2. Fetch transport key + verify HMAC enrolment proof, then sign run via Participant
+    let nonce: [u8; 16] = [0x11; 16];
+    let info = ask(&format!("GET /node?nonce={} HTTP/1.1", hex(&nonce)), b"");
+    assert_eq!(status_of(&info), 200, "{info}");
+    let transport_hex = field_of(&info, "transport").expect("transport key");
+    let proof_hex = field_of(&info, "proof").expect("proof");
+    let transport_bytes = unhex(&transport_hex);
+    let key32: [u8; 32] = transport_bytes.clone().try_into().unwrap();
+    assert_eq!(
+        hex(&rhtn_daemon::administration::proof(&token, &nonce, &key32)),
+        proof_hex
+    );
+
+    let bob = kernel(NODE);
+    let now_s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let run = bob
+        .delegate(transport_bytes.clone(), now_s - 60, 2)
+        .expect("bob signs initial run");
+    for cred in &run {
+        let put = ask("PUT /node/run HTTP/1.1", cred);
+        assert_eq!(status_of(&put), 200, "PUT /node/run: {put}");
+    }
+
+    let mut line = String::new();
+    proc.1.read_line(&mut line).expect("serving line");
+    assert!(
+        line.contains("serving on 127.0.0.1:"),
+        "expected serving line, got {line:?}"
+    );
+    let addr = format!("127.0.0.1:{quic_port}");
+
+    // 3. Real clients attach to the delegated daemon and exchange a message
+    let (alice, carol) = (kernel("alice"), kernel("carol"));
+    for (p, q) in [(&alice, &carol), (&carol, &alice)] {
+        p.take_introduction(q.own_introduction().unwrap()).unwrap();
+    }
+    attach(&carol, &addr, &[]);
+    attach(&alice, &addr, &["carol"]);
+    attach(&carol, &addr, &["alice"]);
+    alice
+        .send(id("carol"), KIND_APPLICATION, b"over delegated".to_vec())
+        .unwrap_or_else(|e| {
+            panic!(
+                "sent over delegated daemon: {e:?}; rhtnd stderr: {:?}",
+                proc.2.lock().unwrap()
+            )
+        });
+    assert_eq!(payload(&carol), (id("alice"), b"over delegated".to_vec()));
+
+    // 4. Upkeep renewal: inspect live credential via Participant::own_delegation
+    //    and extend the run over the verified transport key without reusing the token
+    let live = ask(
+        &format!("GET /node?nonce={} HTTP/1.1", hex(&[0x22; 16])),
+        b"",
+    );
+    assert_eq!(status_of(&live), 200, "{live}");
+    let cred_hex = field_of(&live, "credential").expect("active credential hex");
+    let own = bob
+        .own_delegation(unhex(&cred_hex))
+        .expect("bob verifies its own delegation");
+    assert_eq!(own.transport_key, transport_bytes);
+    let renewed = bob
+        .delegate(own.transport_key, own.not_after, 2)
+        .expect("bob signs contiguous renewal");
+    for cred in &renewed {
+        let put = ask("PUT /node/run HTTP/1.1", cred);
+        assert_eq!(status_of(&put), 200, "renewal PUT /node/run: {put}");
+    }
+    let after_renew = ask(
+        &format!("GET /node?nonce={} HTTP/1.1", hex(&[0x33; 16])),
+        b"",
+    );
+    let count: usize = field_of(&after_renew, "credentials")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(count >= 3, "renewed run added credentials: {after_renew}");
+
+    // 5. Restart the delegated daemon on disk and verify clients re-attach without re-enrolling
+    alice.detach().unwrap();
+    carol.detach().unwrap();
+    drop(proc);
+    let _ = std::fs::remove_file(&admin_sock);
+    std::thread::sleep(Duration::from_millis(200));
+
+    let mut restarted = spawn();
+    let mut again = String::new();
+    restarted
+        .1
+        .read_line(&mut again)
+        .expect("restarted serving line");
+    assert!(
+        again.contains("serving on 127.0.0.1:"),
+        "restarted delegated daemon served immediately without re-enrolling: {again:?}"
+    );
+    attach(&alice, &addr, &[]);
+    drop(restarted);
+    let _ = std::fs::remove_dir_all(&dir);
+}

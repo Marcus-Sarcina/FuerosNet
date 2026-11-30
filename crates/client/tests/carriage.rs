@@ -546,6 +546,7 @@ fn opened(s: &mut Setup, a: &str, b: &str) {
     s.client(a).take_intent_carriage(kh(b), &carried).unwrap();
 }
 
+// acceptance: CER-75
 // functional: NET-036
 /// **The patron's node crosses beside its intent and is held by the member
 /// as an invitation once the adoption is** [author, 2026-11-21]: *"auto-
@@ -660,6 +661,7 @@ fn subnet_under(s: &mut Setup, who: &str, patron: &str) -> rhtn_client::Txid {
         .id
 }
 
+// acceptance: CER-75
 // functional: NET-036
 /// **A patron with no node of its own carries its patron's, with what
 /// proves it** [author, 2026-11-22]: *"If it's necessary to prove the
@@ -794,6 +796,7 @@ fn a_carried_operators_material_is_kept_with_the_invitation_and_the_agreement() 
     assert!(!knows_carol(&a), "gone with the last of the two");
 }
 
+// acceptance: CER-75
 // functional: NET-036
 /// **A patron's node whose adoption does not prove it leaves nothing**
 /// [author, 2026-11-22]: material not that of the patron the adoption
@@ -923,6 +926,7 @@ fn a_node_declared_is_own_or_a_patrons_with_what_proves_it() {
     assert_eq!(s.client("alice").take_adoption_invited(), None);
 }
 
+// acceptance: CER-75
 // functional: NET-036
 /// **A node from anybody who is not this identity's patron after the
 /// ceremony is dropped with nothing kept**: one carried at a meeting with

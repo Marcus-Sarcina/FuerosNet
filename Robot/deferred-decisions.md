@@ -1,11 +1,14 @@
 # Decisions the author has explicitly deferred
 
-**This file holds only what he has deferred on purpose** [author,
-2026-10-16]. A decision that is his gets asked in the output when it
-arises — at the moment if it blocks the current task, in the same output
-if it does not — and asked again in every output until he answers.
-Nothing arrives here because it was inconvenient to ask; the rule is in
-`CLAUDE.md`.
+**This file holds only design/parameter decisions the author has deferred on
+purpose** [author, 2026-10-16]. **All post-v1 future features are consolidated
+in `Robot/future-features.md`** [author, 2026-11-29] (including the direct-path
+blacklist, UnifiedPush default server, iOS failover, `MET-12`, and `B-45`); the
+entries below that overlap those features are retained only as decision history.
+A decision that is his gets asked in the output when it arises — at the moment
+if it blocks the current task, in the same output if it does not — and asked
+again in every output until he answers. Nothing arrives here because it was
+inconvenient to ask; the rule is in `CLAUDE.md`.
 
 Each entry is written to be decided **cold**, months later:
 

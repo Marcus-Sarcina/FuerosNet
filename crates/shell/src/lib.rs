@@ -34,5 +34,7 @@ uniffi::setup_scaffolding!();
 pub mod acts;
 pub mod frame;
 pub mod offering;
+pub mod phrase;
 pub mod relocate;
+pub mod scan;
 pub mod sizing;

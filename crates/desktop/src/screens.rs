@@ -2301,6 +2301,7 @@ mod tests {
         }
     }
 
+    // functional: UX-035
     #[test]
     fn a_subnets_page_lists_its_board_beside_its_launchers() {
         let s = snap();

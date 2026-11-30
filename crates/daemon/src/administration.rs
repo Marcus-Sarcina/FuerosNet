@@ -691,7 +691,10 @@ impl Surface {
             Ok(k) => k,
             Err(e) => return e,
         };
-        let mut want = match asked(&f) {
+        let used_ports: Vec<u16> = crate::packages::read(&hosting)
+            .map(|list| list.into_iter().map(|pkg| pkg.port).collect())
+            .unwrap_or_default();
+        let mut want = match asked(&f, &used_ports) {
             Ok(w) => w,
             Err(why) => return (400, format!("{why}\n")),
         };
@@ -2542,8 +2545,23 @@ fn runner_key(f: &[(String, String)]) -> Result<zeroize::Zeroizing<String>, (u16
     Ok(zeroize::Zeroizing::new(key.to_string()))
 }
 
-/// What an install asked for, checked.
-fn asked(f: &[(String, String)]) -> Result<crate::packages::Package, String> {
+/// Pick a free loopback port starting at 7460, skipping ports already assigned
+/// to installed packages or currently bound on `127.0.0.1`.
+fn allocate_port(used: &[u16]) -> Result<u16, String> {
+    for candidate in 7460u16..=65535 {
+        if used.contains(&candidate) {
+            continue;
+        }
+        if std::net::TcpListener::bind(("127.0.0.1", candidate)).is_ok() {
+            return Ok(candidate);
+        }
+    }
+    Err("no free loopback port is available for this package".into())
+}
+
+/// What an install asked for, checked. When `port` is omitted, empty, or
+/// `"auto"`, a free loopback port is allocated automatically.
+fn asked(f: &[(String, String)], used_ports: &[u16]) -> Result<crate::packages::Package, String> {
     let keyhash = |name: &str| -> Result<[u8; 32], String> {
         let given = field(f, name);
         if given.len() != 64 || given.bytes().any(|b| b.is_ascii_uppercase()) {
@@ -2553,12 +2571,18 @@ fn asked(f: &[(String, String)]) -> Result<crate::packages::Package, String> {
             .and_then(|b| <[u8; 32]>::try_from(b.as_slice()).ok())
             .ok_or_else(|| format!("`{name}` is 64 lower-case hex digits"))
     };
-    let port: u16 = field(f, "port")
-        .parse()
-        .map_err(|_| "`port` is a number between 1 and 65535".to_string())?;
-    if port == 0 {
-        return Err("`port` is a number between 1 and 65535".into());
-    }
+    let port_raw = field(f, "port").trim();
+    let port: u16 = if port_raw.is_empty() || port_raw.eq_ignore_ascii_case("auto") {
+        allocate_port(used_ports)?
+    } else {
+        let parsed: u16 = port_raw
+            .parse()
+            .map_err(|_| "`port` is a number between 1 and 65535".to_string())?;
+        if parsed == 0 {
+            return Err("`port` is a number between 1 and 65535".into());
+        }
+        parsed
+    };
     Ok(crate::packages::Package {
         resource: keyhash("resource")?,
         owner: keyhash("owner")?,
@@ -2660,12 +2684,12 @@ fn unescape(s: &str) -> String {
                 out.push(b' ');
                 i += 1;
             }
-            b'%' if i + 2 < b.len() => match u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                Ok(v) => {
-                    out.push(v);
+            b'%' if i + 2 < b.len() => match (hex_nibble(b[i + 1]), hex_nibble(b[i + 2])) {
+                (Some(hi), Some(lo)) => {
+                    out.push((hi << 4) | lo);
                     i += 3;
                 }
-                Err(_) => {
+                _ => {
                     out.push(b'%');
                     i += 1;
                 }
@@ -2677,4 +2701,52 @@ fn unescape(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).to_string()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod unescape_tests {
+    use super::{asked, unescape};
+
+    #[test]
+    fn unescape_handles_multibyte_utf8_after_percent_without_panicking() {
+        assert_eq!(unescape("%aé"), "%aé");
+        assert_eq!(unescape("%é"), "%é");
+        assert_eq!(unescape("a+b%21%aé"), "a b!%aé");
+    }
+
+    #[test]
+    fn asked_auto_allocates_free_port_when_omitted_or_auto_and_still_refuses_zero() {
+        let base = || {
+            vec![
+                ("resource".to_string(), "11".repeat(32)),
+                ("owner".to_string(), "22".repeat(32)),
+                (
+                    "image".to_string(),
+                    format!("example.invalid/app@sha256:{}", "ab".repeat(32)),
+                ),
+                ("authority".to_string(), "app.example".into()),
+            ]
+        };
+        let p_omitted = asked(&base(), &[7460, 7461]).expect("omitted port allocates");
+        assert!(p_omitted.port >= 7462);
+        let mut with_auto = base();
+        with_auto.push(("port".to_string(), "auto".to_string()));
+        let p_auto = asked(&with_auto, &[7460]).expect("auto port allocates");
+        assert!(p_auto.port >= 7461);
+        let mut with_zero = base();
+        with_zero.push(("port".to_string(), "0".to_string()));
+        assert!(
+            asked(&with_zero, &[]).is_err(),
+            "port=0 must remain refused"
+        );
+    }
 }

@@ -17,9 +17,10 @@
 //! confirms. Nothing in a declaration or a page is trusted beyond its
 //! shape: the node is a party a seized machine could speak for.
 
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use rhtn_ffi::client::Participant;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -471,98 +472,63 @@ pub fn machine(addresses: &[String]) -> Option<String> {
     })
 }
 
-/// **The tunnel to one instance's surface**: an ssh `-L` from a free
-/// port of this machine to the socket of the instance's surface, opened with the
-/// host control key and closed when this is dropped. The key is written
-/// for ssh to read in a directory of this desktop's alone and removed as
-/// soon as the session is up.
-pub struct Tunnel {
-    child: std::process::Child,
-    /// The port of this machine the surface is reached at.
-    pub port: u16,
+/// **How long before a run ends the next is signed**, in seconds: thirty
+/// days of a run's ninety (`Upkeep.kt`, `light-client-requirements.md` §10).
+pub const RENEW_WITHIN_SECONDS: u64 = 30 * 24 * 3600;
+
+/// **Credentials in one renewed run** (`infra-client-requirements.md` §7):
+/// 45 × 48 hours = 90 days.
+pub const RENEW_RUN: u32 = 45;
+
+/// **How long between attach-driven upkeep visits**, in seconds (12 hours,
+/// matching `Upkeep.kt`).
+pub const REVISIT_SECONDS: u64 = 12 * 3600;
+
+/// **An instance's administration surface, reached in-process via
+/// `rhtn-reach`** (`Participant::surface_exchange` / `machine_run`): no
+/// system `ssh` child process, no temporary private key file on disk, no
+/// unauthenticated loopback TCP port, and TOFU host-key pinning per machine
+/// under `private/host-keys/`.
+pub struct Surface {
+    /// The machine's address (host/IP).
+    pub machine: String,
+    p: Arc<Participant>,
+    pinned: Mutex<Option<String>>,
+    pin_file: PathBuf,
 }
 
-impl Tunnel {
-    /// Open it to `machine`, with `key` the private half `ssh -i` reads,
-    /// in a directory under `private`.
-    pub fn open(machine: &str, key: &Zeroizing<String>, private: &Path) -> Result<Tunnel, String> {
-        crate::platform::create_private(private)?;
-        let at: PathBuf = private.join(format!("control-{}", std::process::id()));
-        {
-            let mut o = std::fs::OpenOptions::new();
-            o.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                o.mode(0o600);
-            }
-            let mut f = o.open(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-            f.write_all(key.as_bytes()).map_err(|e| e.to_string())?;
-        }
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|l| l.local_addr())
-            .map_err(|e| e.to_string())?
-            .port();
-        let spawned = std::process::Command::new("ssh")
-            .args([
-                "-i",
-                &at.display().to_string(),
-                "-o",
-                "IdentitiesOnly=yes",
-                "-o",
-                "ConnectTimeout=15",
-                "-o",
-                "ExitOnForwardFailure=yes",
-                "-o",
-                "StrictHostKeyChecking=accept-new",
-                "-o",
-                "BatchMode=yes",
-                "-N",
-                "-L",
-                &format!("{port}:{SURFACE_SOCKET}"),
-                &format!("root@{machine}"),
-            ])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .spawn();
-        let mut child = match spawned {
-            Ok(c) => c,
-            Err(e) => {
-                let _ = std::fs::remove_file(&at);
-                return Err(format!("ssh did not start: {e}"));
-            }
-        };
-        for _ in 0..80 {
-            if let Ok(Some(status)) = child.try_wait() {
-                let _ = std::fs::remove_file(&at);
-                let mut why = String::new();
-                if let Some(mut e) = child.stderr.take() {
-                    let _ = e.read_to_string(&mut why);
-                }
-                return Err(format!(
-                    "the tunnel to {machine} closed ({status}): {}",
-                    why.trim()
-                ));
-            }
-            if TcpStream::connect_timeout(
-                &SocketAddr::from(([127, 0, 0, 1], port)),
-                Duration::from_millis(250),
-            )
-            .is_ok()
-            {
-                let _ = std::fs::remove_file(&at);
-                return Ok(Tunnel { child, port });
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = std::fs::remove_file(&at);
-        Err(format!("the tunnel to {machine} did not open"))
+impl Surface {
+    /// Open a handle to `machine`'s administration surface through `p`,
+    /// loading any previously pinned SSH host key from `private/host-keys/`.
+    pub fn open(machine: String, p: Arc<Participant>, private: &Path) -> Result<Surface, String> {
+        let dir = private.join("host-keys");
+        crate::platform::create_private(&dir)?;
+        let pin_file = dir.join(format!("{}.pin", pin_filename(&machine)));
+        let pinned = std::fs::read_to_string(&pin_file)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Ok(Surface {
+            machine,
+            p,
+            pinned: Mutex::new(pinned),
+            pin_file,
+        })
     }
 
-    /// **One exchange with the surface**: the status and the body.
+    /// Persist a newly seen host-key fingerprint on first contact (TOFU).
+    fn note_host_key(&self, shown: String) {
+        if shown.is_empty() {
+            return;
+        }
+        let mut guard = self.pinned.lock().unwrap();
+        if guard.is_none() {
+            let _ = write_private_file(&self.pin_file, shown.as_bytes());
+            *guard = Some(shown);
+        }
+    }
+
+    /// **One exchange with the surface**: status and body, over `rhtn-reach`.
     pub fn exchange(
         &self,
         method: &str,
@@ -571,56 +537,195 @@ impl Tunnel {
         body: &[u8],
         budget: Duration,
     ) -> Result<(u16, Vec<u8>), String> {
-        exchange(self.port, method, path, media, body, budget)
+        let pinned = self.pinned.lock().unwrap().clone();
+        let secs = u32::try_from(budget.as_secs().clamp(5, 600)).unwrap_or(60);
+        let ans = self
+            .p
+            .surface_exchange(
+                self.machine.clone(),
+                pinned,
+                method.to_string(),
+                path.to_string(),
+                media.map(str::to_string),
+                body.to_vec(),
+                secs,
+            )
+            .map_err(|e| e.to_string())?;
+        self.note_host_key(ans.host_key);
+        Ok((ans.status, ans.body))
+    }
+
+    /// **Run one command on the machine** (`Participant::machine_run`), e.g.
+    /// reading `first-boot.sh` status when a newly launched node is silent.
+    pub fn run(&self, command: &str, budget: Duration) -> Result<(Option<u32>, String), String> {
+        let pinned = self.pinned.lock().unwrap().clone();
+        let secs = u32::try_from(budget.as_secs().clamp(5, 600)).unwrap_or(30);
+        let said = self
+            .p
+            .machine_run(self.machine.clone(), pinned, command.to_string(), secs)
+            .map_err(|e| e.to_string())?;
+        self.note_host_key(said.host_key);
+        Ok((said.status, said.said))
+    }
+
+    /// **Read the machine's first-boot status record**, if present, returning
+    /// its raw text for diagnostics when a launched node is not yet serving.
+    pub fn first_boot_status(&self) -> Result<String, String> {
+        let (_, text) = self.run(
+            "cat /var/lib/rhtn/first-boot.status 2>/dev/null || true",
+            Duration::from_secs(15),
+        )?;
+        Ok(text)
+    }
+
+    /// **Attach-driven upkeep** (`Upkeep.kt`, `light-client-requirements.md`
+    /// §10): inspect `/node` on this identity's own instance and, if its
+    /// standing run ends within [`RENEW_WITHIN_SECONDS`] and its transport
+    /// key carries this identity's own delegation, deliver a contiguous
+    /// [`RENEW_RUN`]-credential run. Silent when current or unreached.
+    pub fn upkeep(&self, now_secs: u64) -> Result<bool, String> {
+        let (code, body) = self.exchange("GET", "/node", None, b"", Duration::from_secs(15))?;
+        if code != 200 {
+            return Ok(false);
+        }
+        let text = String::from_utf8_lossy(&body);
+        let Some(cred_hex) = field_of(&text, "credential") else {
+            return Ok(false);
+        };
+        let Some(transport_hex) = field_of(&text, "transport") else {
+            return Ok(false);
+        };
+        let (Some(cred), Some(transport)) = (unhex(&cred_hex), unhex(&transport_hex)) else {
+            return Ok(false);
+        };
+        let Some(own) = self.p.own_delegation(cred) else {
+            return Ok(false);
+        };
+        if own.transport_key != transport {
+            return Ok(false);
+        }
+        if own.not_after <= now_secs || own.not_after - now_secs >= RENEW_WITHIN_SECONDS {
+            return Ok(false);
+        }
+        let run = self
+            .p
+            .delegate(own.transport_key, own.not_after, RENEW_RUN)
+            .map_err(|e| e.to_string())?;
+        for credential in run {
+            let (c, resp) = self.exchange(
+                "PUT",
+                "/node/run",
+                Some("application/octet-stream"),
+                &credential,
+                Duration::from_secs(15),
+            )?;
+            if c != 200 {
+                return Err(format!(
+                    "renewal rejected ({c}): {}",
+                    String::from_utf8_lossy(&resp).trim()
+                ));
+            }
+        }
+        Ok(true)
     }
 }
 
-impl Drop for Tunnel {
-    fn drop(&mut self) {
-        // **by its own process**, never by a pattern
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+/// **Attach-driven upkeep for a restored/signing desktop**: if this identity
+/// runs an instance whose address is known and at least [`REVISIT_SECONDS`]
+/// have passed since the last visit, check and renew its run in the
+/// background.
+pub fn upkeep_if_due(p: Arc<Participant>, private: &Path) {
+    let me = p
+        .me()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let addresses = p
+        .instances()
+        .into_iter()
+        .find(|i| {
+            i.keyhash
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+                == me
+        })
+        .map(|i| i.addresses)
+        .unwrap_or_default();
+    let Some(machine) = machine(&addresses) else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let stamp = private
+        .join("upkeep")
+        .join(format!("{}.ts", pin_filename(&machine)));
+    if let Ok(prev) = std::fs::read_to_string(&stamp)
+        && let Ok(last) = prev.trim().parse::<u64>()
+        && now >= last
+        && now - last < REVISIT_SECONDS
+    {
+        return;
     }
+    let private = private.to_path_buf();
+    std::thread::spawn(move || {
+        let Ok(surface) = Surface::open(machine, p, &private) else {
+            return;
+        };
+        if surface.upkeep(now).is_ok() {
+            let _ = crate::platform::create_private(&private.join("upkeep"));
+            let _ = write_private_file(&stamp, now.to_string().as_bytes());
+        }
+    });
 }
 
-/// One HTTP/1.1 exchange with the surface reached at `port`.
-pub fn exchange(
-    port: u16,
-    method: &str,
-    path: &str,
-    media: Option<&str>,
-    body: &[u8],
-    budget: Duration,
-) -> Result<(u16, Vec<u8>), String> {
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut s =
-        TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(budget)).ok();
-    s.set_write_timeout(Some(Duration::from_secs(15))).ok();
-    let mut head = format!(
-        "{method} {path} HTTP/1.1\r\nhost: surface\r\ncontent-length: {}\r\nconnection: close\r\n",
-        body.len()
-    );
-    if let Some(m) = media {
-        head.push_str(&format!("content-type: {m}\r\n"));
+fn pin_filename(machine: &str) -> String {
+    machine
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
     }
-    head.push_str("\r\n");
-    s.write_all(head.as_bytes())
-        .and_then(|()| s.write_all(body))
-        .and_then(|()| s.flush())
-        .map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    s.read_to_end(&mut out).map_err(|e| e.to_string())?;
-    let split = out
-        .windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .ok_or("the surface's answer has no head")?;
-    let status = std::str::from_utf8(&out[..split])
-        .ok()
-        .and_then(|h| h.split_whitespace().nth(1))
-        .and_then(|c| c.parse().ok())
-        .ok_or("the surface's answer has no status")?;
-    Ok((status, out[split + 4..].to_vec()))
+    let mut f = o.open(path)?;
+    f.write_all(bytes)
+}
+
+fn field_of(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        (k.trim() == key).then(|| v.trim().to_string())
+    })
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    let (chunks, rem) = b.as_chunks::<2>();
+    if !rem.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(chunks.len());
+    for chunk in chunks {
+        let hi = (chunk[0] as char).to_digit(16)? as u8;
+        let lo = (chunk[1] as char).to_digit(16)? as u8;
+        out.push((hi << 4) | lo);
+    }
+    Some(out)
 }
 
 #[cfg(test)]

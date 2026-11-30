@@ -7,6 +7,10 @@ import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
 import uniffi.rhtn_shell.frameLabel
+import uniffi.rhtn_shell.FrameGoing
+import uniffi.rhtn_shell.frameEngineStatus
+import uniffi.rhtn_shell.frameNodeGoing
+import uniffi.rhtn_shell.frameResourceGoing
 
 /**
  * **The two frames this app puts somebody else's markup in**, in one place
@@ -176,60 +180,20 @@ object Frames {
         }
     }
 
-    /** What a frame does with a navigation a page asked for. */
-    enum class Going {
-        /** An act bounced out of the frame for a person to confirm. */
-        ACT,
+    // **Where a frame goes, and the status its engine is given, are
+    // `rhtn_shell::frame`'s** [author, 2026-11-29]: a load inside the
+    // origin goes, an act a node's page bounces is carried out, and nothing
+    // else does (PRD-12). Named here as the screens and the instrumentation
+    // run have always called them.
 
-        /** Inside the instance's own origin: the frame loads it, proved. */
-        INSIDE,
+    /** Where a node's frame will go. */
+    fun nodeGoing(origin: String, going: String, bounced: Boolean): FrameGoing = frameNodeGoing(origin, going, bounced)
 
-        /** Anywhere else: the frame does not go. */
-        REFUSE,
-    }
+    /** The status the engine is given for an answer. */
+    fun engineStatus(http: Int): Int = frameEngineStatus(http.coerceAtLeast(0).toUInt()).toInt()
 
-    /**
-     * **Where a node's frame will go, as a decision rather than a
-     * side-effect** (PRD-12; `infra-client-requirements.md` §8.3) — so the
-     * instrumentation run can ask the same question the screen answers
-     * without standing in for the screen's client.
-     *
-     * `bounced` is whether the target is one of the instance's own acts
-     * (`rhtn_shell::acts::bounced`), which the screen carries out rather than loading.
-     * Everything outside the origin is [Going.REFUSE]: a page is free to
-     * say `href="https://elsewhere"`, or `src="file:///etc/hosts"`, and
-     * this frame simply does not go.
-     */
-    fun nodeGoing(origin: String, going: String, bounced: Boolean): Going = when {
-        bounced -> Going.ACT
-        going == origin || going.startsWith("$origin/") -> Going.INSIDE
-        else -> Going.REFUSE
-    }
-
-    /**
-     * **The status the engine is handed for a resource's answer.** The
-     * platform's frame refuses to be given a status from 300 to 399 at all
-     * and throws, and a redirect is not followed here in any case
-     * (`resource-requirements.md` §3): the body it carried is what is
-     * shown, so it is handed over as an answer. A number that is no HTTP
-     * status is a bad answer, as the desktop's frame has it.
-     */
-    fun engineStatus(http: Int): Int = when (http) {
-        in 300..399 -> 200
-        in 100..599 -> http
-        else -> 502
-    }
-
-    /**
-     * **Where a resource's frame will go** (RSC-58): inside the origin
-     * minted for its resource, and nowhere else — the same shape as
-     * [nodeGoing] without the bounce, since a resource has no acts of the
-     * client's to ask for.
-     */
-    fun resourceGoing(origin: String, going: String): Going = when {
-        going == origin || going.startsWith("$origin/") -> Going.INSIDE
-        else -> Going.REFUSE
-    }
+    /** Where a resource's frame will go. */
+    fun resourceGoing(origin: String, going: String): FrameGoing = frameResourceGoing(origin, going)
 
     /**
      * **What both frames must refuse**, named rather than left implicit:

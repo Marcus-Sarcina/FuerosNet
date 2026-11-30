@@ -86,23 +86,23 @@ enum Said {
 }
 
 /// **An instance reached, to be administered**: who runs it, what to call
-/// it, the tunnel to its surface and what it declared.
+/// it, the surface handle (`rhtn-reach`) and what it declared.
 struct Operating {
     by: Vec<u8>,
     label: String,
-    tunnel: Arc<operate::Tunnel>,
+    surface: Arc<operate::Surface>,
     declared: operate::Declared,
     /// Who a member field offers ([`people`]).
     people: Vec<operate::Person>,
 }
 
-/// **One operator window**, with the tunnel it is reached through, held
-/// open while the window is, and the instance's own page where opened.
+/// **One operator window**, with the surface handle it is reached through
+/// and the instance's own page where opened.
 struct OperatorWindow {
     by: Vec<u8>,
     window: tao::window::Window,
     view: wry::WebView,
-    tunnel: Arc<operate::Tunnel>,
+    surface: Arc<operate::Surface>,
     declared: Arc<Mutex<operate::Declared>>,
     own: Option<(tao::window::Window, wry::WebView)>,
 }
@@ -279,6 +279,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     draw(&up, &back, false);
                     let _ = sweep(&i.p);
                     draw(&up, &back, false);
+                    if SIGNS.load(Ordering::Relaxed) {
+                        operate::upkeep_if_due(i.p.clone(), &state(&dir).join("operate"));
+                    }
                 }
             }
             Err(why) => {
@@ -401,7 +404,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             w.set_focus();
                             return;
                         }
-                        match open_own_page(target, &o.tunnel, id, worker.clone()) {
+                        match open_own_page(target, &o.surface, id, worker.clone()) {
                             Ok(own) => o.own = Some(own),
                             Err(e) => {
                                 let _ = o.view.evaluate_script(&operate::said_script(
@@ -424,12 +427,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let Some(p) = up.by(&o.by).map(|i| i.p) else {
                             return;
                         };
-                        let (tunnel, declared, back) =
-                            (o.tunnel.clone(), o.declared.clone(), worker.clone());
+                        let (surface, declared, back) =
+                            (o.surface.clone(), o.declared.clone(), worker.clone());
                         std::thread::spawn(move || {
                             invoke(
                                 &p,
-                                &tunnel,
+                                &surface,
                                 &declared,
                                 id,
                                 &name,
@@ -1972,7 +1975,7 @@ fn open(
         None if page.runs_script => {
             let (tx, rx) = channel();
             let yes = back
-                .send_event(Said::Ask(format!("{name}: {}", frame::SCRIPT_ASKS), tx))
+                .send_event(Said::Ask(format!("{name}: {}", frame::script_asks()), tx))
                 .is_ok()
                 && rx.recv().unwrap_or(false);
             if let Err(why) = frame::keep_script(root, &key, yes) {
@@ -2031,6 +2034,8 @@ fn carry(
             "notify" => allowing(back, root, name, &ask),
             "sign" => signing(back, name, &ask),
             "scan" => scanning(back, name, &ask),
+            "capture" => capturing(back, name, &ask),
+            "live" => going_live(back, name, &ask),
             _ => declining(back, name, &ask),
         };
         a = p
@@ -2040,6 +2045,127 @@ fn carry(
     Err(format!(
         "it asked {ASKS_RUNNING} times running, and nothing was shown"
     ))
+}
+
+/// **A fresh photograph captured on this desktop** (§8.1's `capture`, `D-01`,
+/// `B-03`/`B-51`): asks the person with the resource's declared purpose and
+/// retention, then captures a still frame from `/dev/video0` via `fswebcam` or
+/// `ffmpeg`. Per D-01, `capture` is the webcam or declined — never a file
+/// upload.
+fn capturing(
+    back: &EventLoopProxy<Said>,
+    name: &str,
+    ask: &rhtn_ffi::client::UtilityAsk,
+) -> UtilityOutcome {
+    let declined = |why: String| UtilityOutcome::Declined { reason: why };
+    if !Path::new("/dev/video0").exists() {
+        return declined(frame::NO_UTILITY.into());
+    }
+    let question = format!(
+        "{name} wants a fresh capture (purpose: {}; retention: {}). Allow?",
+        ask.purpose, ask.retention
+    );
+    let (tx, rx) = channel();
+    if back.send_event(Said::Ask(question, tx)).is_err() || !rx.recv().unwrap_or(false) {
+        return declined("declined".into());
+    }
+    let (media, bytes) = match capture_webcam() {
+        Ok(got) => got,
+        Err(why) => return declined(format!("camera capture failed: {why}")),
+    };
+    if !frame::takes(&ask.media, &media) {
+        return declined(format!("the resource does not take {media}"));
+    }
+    if bytes.len() > rhtn_ffi::native::RESULT_BYTES {
+        return declined("the capture is larger than this desktop can send".into());
+    }
+    UtilityOutcome::Bytes { media, bytes }
+}
+
+/// Capture one JPEG still frame from `/dev/video0` via `fswebcam` or `ffmpeg`
+/// when a V4L2 camera device and tool are present on Linux.
+fn capture_webcam() -> Result<(String, Vec<u8>), String> {
+    if !Path::new("/dev/video0").exists() {
+        return Err("no /dev/video0".into());
+    }
+    let tmp = std::env::temp_dir().join(format!(
+        "rhtn-capture-{}-{}.jpg",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let out_path = tmp.to_string_lossy().into_owned();
+    let tried = std::process::Command::new("fswebcam")
+        .args(["-q", "--no-banner", "-d", "/dev/video0", &out_path])
+        .status()
+        .ok()
+        .filter(|s| s.success())
+        .or_else(|| {
+            std::process::Command::new("ffmpeg")
+                .args([
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "video4linux2",
+                    "-i",
+                    "/dev/video0",
+                    "-frames:v",
+                    "1",
+                    &out_path,
+                ])
+                .status()
+                .ok()
+                .filter(|s| s.success())
+        });
+    if tried.is_none() {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("no webcam capture tool".into());
+    }
+    let bytes = std::fs::read(&tmp).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(&tmp);
+    Ok(("image/jpeg".into(), bytes?))
+}
+
+/// **A live audio/video session on the desktop** (§8.1's `live`, `B-58`):
+/// puts the resource's ask and duration to the person, approves the ask on
+/// yes, announces the bounded live window, and notifies when the window ends.
+fn going_live(
+    back: &EventLoopProxy<Said>,
+    name: &str,
+    ask: &rhtn_ffi::client::UtilityAsk,
+) -> UtilityOutcome {
+    let seconds = ask.seconds.unwrap_or(0);
+    if seconds == 0 {
+        return UtilityOutcome::Declined {
+            reason: "a live session must declare a positive duration".into(),
+        };
+    }
+    let question = format!(
+        "{name} wants a live audio/video session for {seconds} s (purpose: {}; retention: {}). Allow?",
+        ask.purpose, ask.retention
+    );
+    let (tx, rx) = channel();
+    if back.send_event(Said::Ask(question, tx)).is_err() || !rx.recv().unwrap_or(false) {
+        return UtilityOutcome::Declined {
+            reason: "declined".into(),
+        };
+    }
+    let _ = back.send_event(Said::ToPage(
+        true,
+        format!("{name}: live audio/video session approved for {seconds} s"),
+    ));
+    let back_end = back.clone();
+    let ended_name = name.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(seconds));
+        let _ = back_end.send_event(Said::ToPage(
+            true,
+            format!("{ended_name}: live session ended after {seconds} s"),
+        ));
+    });
+    UtilityOutcome::Approved
 }
 
 /// **What this desktop has not got**, declined with that as the reason and
@@ -2476,11 +2602,8 @@ fn reach(up: &Up, root: &Path, by: &[u8]) -> Result<Operating, String> {
         .unwrap_or_default();
     let machine = operate::machine(&addresses)
         .ok_or("this identity's endpoint record names no address this desktop holds")?;
-    // **the key ssh reads, and nothing longer than the tunnel's opening**
-    let key = Zeroizing::new(p.host_control_private_key().map_err(|e| e.to_string())?);
-    let tunnel = operate::Tunnel::open(&machine, &key, &state(root).join("operate"))?;
-    drop(key);
-    let (code, body) = tunnel.exchange(
+    let surface = operate::Surface::open(machine.clone(), p.clone(), &state(root).join("operate"))?;
+    let (code, body) = surface.exchange(
         "GET",
         "/node/acts",
         None,
@@ -2494,7 +2617,7 @@ fn reach(up: &Up, root: &Path, by: &[u8]) -> Result<Operating, String> {
     Ok(Operating {
         by: by.to_vec(),
         label: format!("The node at {machine}"),
-        tunnel: Arc::new(tunnel),
+        surface: Arc::new(surface),
         declared: operate::read(&text)?,
         people: people(&p),
     })
@@ -2545,20 +2668,20 @@ fn open_operator(
         by: o.by,
         window: w,
         view,
-        tunnel: o.tunnel,
+        surface: o.surface,
         declared: Arc::new(Mutex::new(o.declared)),
         own: None,
     })
 }
 
 /// **The instance's own page, framed** (`infra-client-requirements.md`
-/// §8.3), as the phone's `NodePageActivity` frames it: carried over the
-/// tunnel, script refused by policy whatever the markup says, a
+/// §8.3), as the phone's `NodePageActivity` frames it: carried over
+/// `rhtn-reach`, script refused by policy whatever the markup says, a
 /// navigation off its one origin not followed, and a control bouncing
 /// to the operator window as the act it names.
 fn open_own_page(
     target: &tao::event_loop::EventLoopWindowTarget<Said>,
-    tunnel: &Arc<operate::Tunnel>,
+    surface: &Arc<operate::Surface>,
     operator: tao::window::WindowId,
     back: EventLoopProxy<Said>,
 ) -> Result<(tao::window::Window, wry::WebView), Box<dyn std::error::Error>> {
@@ -2566,7 +2689,7 @@ fn open_own_page(
         .with_title("The node's own page")
         .with_inner_size(LogicalSize::new(900.0, 820.0))
         .build(target)?;
-    let port = tunnel.port;
+    let surface = surface.clone();
     let view = web_view(
         WebViewBuilder::new()
             .with_asynchronous_custom_protocol(operate::PAGE_SCHEME.into(), move |_, request, responder| {
@@ -2581,9 +2704,9 @@ fn open_own_page(
                     .and_then(|v| v.to_str().ok())
                     .map(String::from);
                 let body = request.body().clone();
+                let surface = surface.clone();
                 std::thread::spawn(move || {
-                    let answered = operate::exchange(
-                        port,
+                    let answered = surface.exchange(
                         &method,
                         &path,
                         media.as_deref(),
@@ -2675,7 +2798,7 @@ fn offered(by: &[u8], text: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 fn invoke(
     p: &Participant,
-    tunnel: &operate::Tunnel,
+    surface: &operate::Surface,
     declared: &Mutex<operate::Declared>,
     id: tao::window::WindowId,
     name: &str,
@@ -2733,7 +2856,7 @@ fn invoke(
     for (_, v) in &mut body {
         zeroize::Zeroize::zeroize(v);
     }
-    let answered = tunnel.exchange(
+    let answered = surface.exchange(
         "POST",
         &format!("/node/act/{name}"),
         Some("application/x-www-form-urlencoded"),
@@ -2749,7 +2872,7 @@ fn invoke(
     let shown = if ok { text } else { format!("{code}\n{text}") };
     // **what it declares now**, since an install, a grant or a removal
     // changes what may be asked next
-    let again = tunnel
+    let again = surface
         .exchange(
             "GET",
             "/node/acts",
@@ -2762,11 +2885,7 @@ fn invoke(
         .and_then(|(_, b)| operate::read(&String::from_utf8_lossy(&b)).ok());
     match again {
         Some(d) if ok => {
-            let html = operate::page(
-                &format!("The node at 127.0.0.1:{}", tunnel.port),
-                &d,
-                &people(p),
-            );
+            let html = operate::page(&format!("The node at {}", surface.machine), &d, &people(p));
             // **nobody may reach a package just installed, and the grant
             // is the next step** (`light-client-requirements.md` §10): the
             // node says so in a line of its own, and the form for it, on

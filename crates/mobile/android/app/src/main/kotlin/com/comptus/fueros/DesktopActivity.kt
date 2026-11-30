@@ -93,6 +93,10 @@ class DesktopActivity : Activity() {
         Screen.insetting(root)
         setContentView(root)
         Diag.event("desktop.opened")
+        val preScanned = intent.getByteArrayExtra("code")
+        if (preScanned != null && preScanned.isNotEmpty()) {
+            work.execute { codeRead(preScanned) }
+        }
         draw()
     }
 

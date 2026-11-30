@@ -1029,6 +1029,12 @@ evidence stays per-observer, as everything else here does.
 §13.1 requires a ceremony before the formation adoption, and §9.1's rotation
 depends on prior ones.
 
+**Serving node carried at adoption.** An ordinary adoption may carry the node
+serving the subnet (`wire-format.md` §14.3.2, `light-client-requirements.md` §1)
+so the newly adopted member learns where its subnet is served without a separate
+invitation. An adoption whose own provenance is a recovery or a transfer carries
+no serving node.
+
 ### 6.2 Ending a patron relationship
 
 **Formed bilaterally, ended unilaterally by either party.** Adoption (§6.1)
@@ -4123,6 +4129,16 @@ org's keyhashes, so they can compute the mapping and invert it whenever they wan
 — one hash per member. The scheme withholds nothing from a party who already knows
 you; it withholds the network identity from parties who do not.
 
+**Sealed package storage.** An operator may install a hosted package with its
+host-kept storage (block, log and held envelopes) sealed under filesystem
+encryption keyed from the operator's identity seed and supplied only over an
+authenticated attach session (`infra-client-requirements.md` §9.4,
+`wire-format.md` §8.2). A disk image or backup of the host then holds only
+ciphertext and cannot be replayed at another endpoint; after a machine restart
+or restore, the sealed package stays closed until a signing client of the
+operator attaches to supply the key. A paired desktop holds no seed and
+therefore reopens no sealed package (§23.3).
+
 **Keyed on the resource, so moving a resource between hosts changes nothing.**
 Identifiers survive a package migrating from local hosting to a broker or back.
 Keying on the hosting model instead would have made every user look new on the day
@@ -5725,14 +5741,6 @@ where it answers itself. An identity that runs no node and is in no subnet
 that has one is reachable nowhere and has no card, until it launches a node or
 is adopted into a subnet with one.
 
-**Having no card does not stop an identity writing** [author, 2026-11-26]. One
-that holds another's card may write to them from nowhere, *"we do not need to
-prevent it"*, and what it writes is attributed by the introduction it carries.
-It cannot be written back to as a member is: a message is delivered through
-its recipient's serving node (§14.2.2), and it has none. Where it offered the
-address its device answers at, the recipient's device may dial it, and the two
-hold a direct path (§12.6.3) for as long as both are there.
-
 **Everything above in this section, and the sessions of §14, is said of one
 address.** The resolution walk, the mailbox, the attach, the failover to a
 sibling: each is one client and one node, and an identity holding several
@@ -6918,10 +6926,14 @@ a node never learns that a post was read.
 
 **Delivery is best-effort**, as topology's is (`wire-format.md` §10.1.3): no
 acknowledgement and no retry, and a post a member missed is in its node's
-queue at the next asking or has fallen out of it. **A member attached to a
-sibling's node while their own is away is carried by it as far as it can**
-[author, 2026-11-24]: the posts that reach that node anyway and are theirs,
-and their own posts as far as that node is able to send them on, with no
+queue at the next asking or has fallen out of it. **Failover has two edges for
+a board** [author, 2026-11-24]: (1) a member attached to a **sibling's node**
+while their own is away is carried as far as that node can — posts arriving
+from above that fall in their band and their own posts sent upstream — with no
+catch-up queue kept on their node's behalf, so posts missed before failing over
+wait until their own node returns; (2) a member failing over to a **grandpatron
+node** attaches to a node already on their patron chain, whose own queue and
+band calculation cover its downline as usual. Neither failover mode makes any
 promise of service or of reliability for a board's content.
 
 **A post is not a transaction and enters no archive** [author, 2026-10-28]. A
@@ -9514,7 +9526,8 @@ phone (`wire-format.md` §14.3.3). **A desktop is brought up either way**
 [author, 2026-11-18]. Paired, it reads everything and signs nothing but a post
 on a subnet's board [author, 2026-11-24], which enters no archive and which it
 signs under its delegated key with the delegation beside it (§14.4;
-`wire-format.md` §10.3.1), and **it
+`wire-format.md` §10.3.1), holds no identity seed and therefore **reopens no
+sealed package** (`infra-client-requirements.md` §9.4), and **it
 holds every identity the phone held at the pairing** [author, 2026-11-23], each
 under a transport key of its own (`wire-format.md` §14.3.3); an identity removed
 from either device afterwards stays on the other. **Its run is renewed by pairing
@@ -9525,6 +9538,11 @@ holder introduces it to, and receives what those nodes and its peers serve it
 from then on (§6.3). Restoring is for the desktop the phone never shares a
 network with — a workstation wired behind a firewall — where no local carrier
 joins the two.
+
+**An enrolled instance may be unassigned** (`infra-client-requirements.md`
+§4.4): it holds a valid delegated credential from its operator without serving
+any subnet yet, publishes no endpoint record, and waits until assigned by its
+operator or selected as the serving node during an adoption as patron.
 
 **A node introduces a restored device to the identity's place under it, by
 the one record that put it there** [author, 2026-11-19, 2026-11-20]. The
@@ -9688,11 +9706,12 @@ one node.
 
 **Infra operation is automatic.** Routing, queuing, acknowledging subtree
 membership (§11.2.1), replication and issuing resource credentials all proceed
-without user intervention. **So does countersigning an adoption, on the patron's
-light client** [author, 2026-11-27]: the node caches an adoption awaiting its
-patron's signature with the other traffic it holds for that client, and the
-client signs it automatically when it is next available, so no adoption goes
-unrecognised because a light client is offline. **Witnessing and
+without user intervention. **So does issuing a former-patron vouching statement
+for a subordinate's move, on the patron's light client** (§6.1.1) [author,
+2026-11-27]: the node caches a vouching request awaiting its patron's
+countersignature with the other traffic it holds for that client, and the
+client signs it automatically when it is next available, whereas a new adoption
+or a transfer remains the person's own act (§6.2). **Witnessing and
 answering a verifier query are automatic too, despite resembling human acts**: the
 witness's client observes a ceremony, tests the evidence and signs without pausing
 for its operator's approval, and a verifier's client compares a profile

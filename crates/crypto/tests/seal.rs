@@ -206,6 +206,7 @@ fn the_encryption_key_follows_the_identity_root_and_crosses_as_two_secrets() {
 /// generator derived through kyber-py's ML-KEM and its own HKDF, so the
 /// derivation is checked against an implementation that is not this one.
 /// It verifies under alice and not under another, and field 1 names her.
+// functional: SCH-028
 #[test]
 fn an_issued_encryption_key_matches_the_vectors_and_verifies_under_its_identity() {
     use rhtn_crypto::encryption_key;

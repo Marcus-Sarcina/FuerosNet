@@ -39,7 +39,7 @@ class AttachActivity : Activity() {
     private lateinit var by: String
 
     private lateinit var statusLine: TextView
-    private lateinit var known: TextView
+    private lateinit var known: LinearLayout
     private lateinit var said: TextView
     private lateinit var mine: LinearLayout
 
@@ -59,7 +59,7 @@ class AttachActivity : Activity() {
         }
 
         statusLine = mono("…")
-        known = mono("")
+        known = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         said = mono("")
         mine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         drawMine()
@@ -99,9 +99,35 @@ class AttachActivity : Activity() {
         // in `nextEvent` for its poll interval, and this screen must not
         // wait on that where the person is looking
         Thread({
-            val roll = Attach.roll(Gateway.instances(by))
-            runOnUiThread { known.text = roll }
+            val instances = Gateway.instances(by)
+            runOnUiThread { drawKnown(instances) }
         }, "fueros-nodes").start()
+    }
+
+    /** Selectable rows for every infrastructure node this device knows of (`future-features.md` §5). */
+    private fun drawKnown(instances: List<uniffi.rhtn_model.Instance>) {
+        known.removeAllViews()
+        if (instances.isEmpty()) {
+            known.addView(mono(Attach.roll(instances)))
+            return
+        }
+        for (inst in instances) {
+            val kh = inst.keyhash.hex()
+            val addr = inst.addresses.firstOrNull()
+            if (addr != null) {
+                known.addView(
+                    Button(this).apply {
+                        text = "Serve from ${kh.take(12)}… ($addr)"
+                        setOnClickListener {
+                            said.text = "attaching to $addr…"
+                            Attachments.serveFrom(by, this@AttachActivity, kh, addr)
+                        }
+                    },
+                )
+            } else {
+                known.addView(mono(Attach.line(inst)))
+            }
+        }
     }
 
     override fun onStop() {

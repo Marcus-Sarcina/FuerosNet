@@ -3,6 +3,16 @@ package com.comptus.fueros
 import uniffi.rhtn_shell.frameDelivery
 import uniffi.rhtn_shell.frameSheet
 import uniffi.rhtn_shell.frameStyled
+import uniffi.rhtn_model.ResourcePage as Page
+import uniffi.rhtn_model.ResourceAnswer
+import uniffi.rhtn_model.UtilityAsk
+import uniffi.rhtn_shell.Showing
+import uniffi.rhtn_shell.frameAsking
+import uniffi.rhtn_shell.frameProvenance
+import uniffi.rhtn_shell.frameRuns
+import uniffi.rhtn_shell.frameSaid
+import uniffi.rhtn_shell.frameScriptAsks
+import uniffi.rhtn_shell.frameShowing
 
 /**
  * **What a resource's page may do, and what the person is told of it**
@@ -53,7 +63,7 @@ import uniffi.rhtn_shell.frameStyled
  *    device it asks as a typed ask (§8.1), and never from a page.
  *
  * **What the declared type decides, and what nothing decides.** The
- * kernel reads the one declared media type ([Gateway.Shape]); a page is
+ * kernel reads the one declared media type ([PageShape]); a page is
  * `text/html`, text is `text/plain`, and everything else — including
  * anything undeclared — is named to the person rather than rendered.
  * **Nothing is sniffed.** A body inspected to find out what it is arrives
@@ -81,127 +91,31 @@ object ResourcePage {
      */
     fun styled(markup: String): String = frameStyled(markup)
 
-    /** The line under the title: where this page came from. */
-    fun provenance(resource: String, node: String): String =
-        "served for ${resource.take(12)}… by ${node.take(12)}…"
+    // **The page policy is `rhtn_shell::frame`'s** [author, 2026-11-29]:
+    // what an answer comes to on the screen, whether a page's code runs,
+    // and every sentence said of either. Each is named here as the screen
+    // has always called it.
 
-    /**
-     * **What the frame is, said to the person.** Shown with every page,
-     * because the containment is the reason the page can be shown at all.
-     */
-    fun frameSays(script: Boolean): String =
-        if (script) {
-            "The resource's own page, in a frame of its own: it reaches this resource " +
-                "and nothing else, keeps its own storage, and runs its code, as you allowed."
-        } else {
-            "The resource's own page, in a frame of its own: it reaches this resource " +
-                "and nothing else, runs no code, and reaches nothing of yours."
-        }
+    /** Where a page came from, beneath it. */
+    fun provenance(resource: String, node: String): String = frameProvenance(resource, node)
 
-    /**
-     * **The question, once per resource**, where a page declares that it
-     * runs code and the person has not answered yet.
-     */
-    const val SCRIPT_ASKS: String =
-        "This resource's pages run their own code. In this frame, code reaches the " +
-            "resource it came from and nothing else — not this app, not your files, not " +
-            "another resource — and keeps storage of its own on this device. " +
-            "Allow it for this resource? You can forget the resource later."
+    /** What the frame says it is, beneath the page. */
+    fun frameSays(script: Boolean): String = uniffi.rhtn_shell.frameSays(script)
 
-    /** §11.1's six statuses, in words. */
+    /** The question a page that runs code is put with, once per resource. */
+    val SCRIPT_ASKS: String = frameScriptAsks()
+
     fun delivery(status: ULong): String = frameDelivery(status)
 
-    /** What the screen does with an answer. */
-    sealed class Showing {
-        /** Frame this markup, as the page it came from. */
-        data class Page(val html: String, val page: Gateway.Page) : Showing()
+    /** A resource's ask, put to the person in its own words. */
+    fun asking(a: UtilityAsk): String = frameAsking(a)
 
-        /** Show this text, with no frame: text is not a page. */
-        data class Text(val text: String) : Showing()
+    /** What a first answer comes to on the screen. */
+    fun showing(a: ResourceAnswer?): Showing = frameShowing(a)
 
-        /** Show this sentence and render nothing. */
-        data class Said(val why: String) : Showing()
+    /** Whether a page's code runs: null where the person has not been asked. */
+    fun runs(page: Page, allowed: Boolean?): Boolean? = frameRuns(page, allowed)
 
-        /** **Put this ask to the person**: a question, not a page
-         *  (`light-client-requirements.md` §8.1). */
-        data class Ask(val ask: Gateway.Ask) : Showing()
-    }
-
-    /**
-     * **What the person is asked, in words**: the utility named as the
-     * thing it would hand over, the resource's purpose and retention in
-     * its own words and marked as such, and where what they give goes.
-     * The kernel's reading decides the kind; this only words it.
-     */
-    fun asking(a: Gateway.Ask): String {
-        val what = when (a.utility) {
-            "scan" -> "a document scanned with the camera"
-            "capture" -> "a photograph or video taken now, with the time it was taken and a claim, signed by this device, that it took it"
-            "location" -> "your place, as a geohash of ${a.precision ?: 0} characters, sent once"
-            "check-in" -> "a check-in: that you are at a place, read from a tag there"
-            "tag" -> "a tag read: the code on a thing"
-            "sign" -> "a signature over ${a.payload?.size ?: 0} bytes it supplied, under this device's key for it"
-            "live" -> "a live audio/video session of ${a.seconds ?: 0} seconds"
-            "notify" -> "standing permission to show you its notifications"
-            "export" -> "a copy of what it holds, handed to you as a file"
-            "import" -> "a file you pick, handed to it"
-            else -> a.utility
-        }
-        return "This resource asks for $what.\n\n" +
-            "It says it is for: \u201c${a.purpose}\u201d\n" +
-            "It says it keeps it: \u201c${a.retention}\u201d\n\n" +
-            "Those are its words, not promises this app can hold it to. " +
-            "What you give goes back to this resource and nowhere else, through the node that served it, " +
-            "as something you submitted. Your network identity is not in it: a claim is signed under a key " +
-            "made for this resource alone. Declining is an answer it sees."
-    }
-
-    /** **Whether this device can give a utility is [Giving]'s**, since it
-     *  depends on what the device has; this file holds what the person is
-     *  told, which does not. */
-
-    /**
-     * **The whole of the policy as one decision.** A screen that branched
-     * on the type itself would be a second place the policy lived, and
-     * the two would come apart.
-     */
-    fun showing(a: Gateway.Answered?): Showing {
-        if (a == null) return Showing.Said("The kernel did not carry the request.")
-        if (a.status.toInt() != 0) {
-            return Showing.Said("Not delivered: ${delivery(a.status)}.")
-        }
-        a.unreadable?.let {
-            return Showing.Said(
-                "The resource answered, and the answer could not be read: $it. " +
-                    "Nothing of it is shown rather than some of it.",
-            )
-        }
-        a.ask?.let { return Showing.Ask(it) }
-        val p = a.page ?: return Showing.Said("The resource answered with nothing.")
-        return when (p.shape) {
-            Gateway.Shape.PAGE -> Showing.Page(styled(String(p.body)), p)
-            Gateway.Shape.TEXT -> Showing.Text(String(p.body))
-            Gateway.Shape.OTHER -> Showing.Said(said(p))
-        }
-    }
-
-    /**
-     * **Whether this page runs**, as one decision: the page's own
-     * declaration, and the person's answer for the resource — `null` says
-     * the question is owed before the page is framed.
-     */
-    fun runs(page: Gateway.Page, allowed: Boolean?): Boolean? =
-        if (!page.runsScript) false else allowed
-
-    /**
-     * What an unrenderable answer is called. **The declared type and the
-     * size, never a guess**: a person told *this is a PDF of 40 kB* knows
-     * what happened, where *could not display* tells them nothing.
-     */
-    fun said(p: Gateway.Page): String {
-        val what = p.media ?: "nothing"
-        return "The resource answered with $what, ${p.body.size} bytes, which this app " +
-            "does not display. It is not guessed at: the declared type decides, and " +
-            "a body read to find out what it is arrives as something you did not agree to see."
-    }
+    /** What an answer that is not shown is, said to the person. */
+    fun said(p: Page): String = frameSaid(p)
 }

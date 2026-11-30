@@ -58,11 +58,16 @@ pub fn builder<'a>(
             if let Err(why) = frame::carried(&method, &path) {
                 return responder.respond(response(frame::not_carried(&why)));
             }
+            let range = request
+                .headers()
+                .get("range")
+                .and_then(|v| v.to_str().ok())
+                .map(String::from);
             if method == "GET"
                 && path == "/"
                 && let Some(s) = first.lock().unwrap().take()
             {
-                return responder.respond(response(s));
+                return responder.respond(response(frame::slice_range(s, range.as_deref())));
             }
             let media = request
                 .headers()
@@ -76,16 +81,18 @@ pub fn builder<'a>(
                     .and_then(|v| v.to_str().ok()),
             );
             let body = request.body().clone();
+            if body.len() > frame::MAX_BODY {
+                return responder.respond(response(frame::not_carried(
+                    "the request body is larger than this frame carries",
+                )));
+            }
             let carry = carry.clone();
             // **off the drawing thread**: the kernel and the network are
             // never on it, and the engine waits for its answer meanwhile
             std::thread::spawn(move || {
-                responder.respond(response(carry(
-                    &method,
-                    &path,
-                    media.as_deref(),
-                    &body,
-                    document,
+                responder.respond(response(frame::slice_range(
+                    carry(&method, &path, media.as_deref(), &body, document),
+                    range.as_deref(),
                 )));
             });
         })

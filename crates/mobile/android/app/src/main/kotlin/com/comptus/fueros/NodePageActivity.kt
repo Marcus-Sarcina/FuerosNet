@@ -10,6 +10,7 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
 import uniffi.rhtn_shell.actBounced
+import uniffi.rhtn_shell.FrameGoing
 
 /**
  * **The frame the node's own pages are presented in** (PRD-12,
@@ -148,7 +149,7 @@ class NodePageActivity : Activity() {
                 // instrumentation run can ask the same question this
                 // answers rather than standing in for this client
                 // [2026-11-08]
-                if (Frames.nodeGoing(origin, going, bounced = false) == Frames.Going.INSIDE) {
+                if (Frames.nodeGoing(origin, going, bounced = false) == FrameGoing.INSIDE) {
                     go(view, origin, going)
                     return true
                 }

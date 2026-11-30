@@ -373,3 +373,23 @@ fn a_record_naming_the_serving_node_elsewhere_is_held_as_an_invitation() {
         "and does not undo a refusal"
     );
 }
+
+#[test]
+fn accepting_a_node_two_levels_up_records_it_as_serving_the_subnet() {
+    let mut s = setup(&["alice", "bob", "carol", "witness"]);
+    let root = kh("carol");
+    let patron = kh("bob");
+    // carol adopts bob, then bob adopts alice into carol's subnet
+    let subnet = s.adopted("bob", "carol", "witness", 1);
+    let _ = s.adopted("alice", "bob", "witness", 1);
+    let m = s.client("alice");
+    assert_eq!(m.patron_in(&subnet), Some(patron));
+    // Before accepting carol's node, serving_in falls back to the direct patron
+    assert_eq!(m.serving_in(&subnet), Some(patron));
+    assert!(m.offer_relocation(root, NEW.into(), Some(subnet), None));
+    m.relocation_proved(&root, NEW, Found::Proved);
+    assert_eq!(m.accept_relocation(&root).as_deref(), Some(NEW));
+    // After accepting carol (two levels up), serving_in names carol, not bob (B-47)
+    assert_eq!(m.serving_in(&subnet), Some(root));
+    assert_eq!(m.agreed(), vec![(root, vec![NEW.to_string()])]);
+}

@@ -1800,6 +1800,7 @@ fn a_node_knowing_nobody_learns_the_subnet_from_its_operators_replay() {
 
 // ------------------------------------------------------ the downline table
 
+// functional: TOP-047
 #[test]
 fn the_downline_table_is_settled_from_the_nodes_own_slots_and_bindings() {
     let mut s = scene();

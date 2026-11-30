@@ -3,6 +3,7 @@ package com.comptus.fueros
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -59,6 +60,7 @@ class DiagFile(
     }
 
     private val queue = ArrayBlockingQueue<String>(capacity)
+    private val available = Semaphore(0)
     private val dropped = AtomicInteger(0)
     private val writeLock = Any()
     private var out: FileOutputStream? = null
@@ -83,7 +85,7 @@ class DiagFile(
     /** Queue one line. Never blocks; a full queue drops and counts. */
     fun offer(line: String) {
         if (closed) return
-        if (!queue.offer(line)) dropped.incrementAndGet()
+        if (queue.offer(line)) available.release() else dropped.incrementAndGet()
     }
 
     /** Lines dropped for a full queue and not yet reported to the file. */
@@ -114,9 +116,9 @@ class DiagFile(
     private fun pump() {
         try {
             while (!closed) {
-                val first = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                if (!available.tryAcquire(500, TimeUnit.MILLISECONDS)) continue
+                available.drainPermits()
                 synchronized(writeLock) {
-                    write(first)
                     drain()
                 }
             }

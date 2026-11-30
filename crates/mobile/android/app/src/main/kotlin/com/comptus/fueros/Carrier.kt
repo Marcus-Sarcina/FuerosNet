@@ -7,10 +7,14 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import uniffi.rhtn_shell.frameEngineStatus
 import uniffi.rhtn_shell.frameEscape
+import uniffi.rhtn_shell.frameMaxBody
 import uniffi.rhtn_shell.frameNames
 import uniffi.rhtn_shell.frameRefused
 import uniffi.rhtn_shell.frameUndelivered
+import uniffi.rhtn_model.ResourcePage as Page
+import uniffi.rhtn_model.ResourceAnswer
 
 /**
  * **The one place a resource frame's engine can send anything**
@@ -50,11 +54,11 @@ object Carrier {
         val by: String,
         val node: String,
         /** The page already in hand, served to the first load of its path. */
-        @Volatile var first: Pair<String, Gateway.Page>?,
+        @Volatile var first: Pair<String, Page>?,
         /** **Where an ask goes**: an answer to a page's own request that
          *  is a question for the person is the screen's to put, and never
          *  the page's to read (`light-client-requirements.md` §8.1). */
-        val asked: ((Gateway.Answered) -> Unit)? = null,
+        val asked: ((ResourceAnswer) -> Unit)? = null,
     )
 
     // **the names every shell's frame shares are `rhtn_shell::frame`'s**
@@ -73,8 +77,8 @@ object Carrier {
     const val USER: String = "kernel"
 
     /** The most one request's head and body may be, the message bound of
-     *  `wire-format.md` §11. */
-    private const val MOST: Int = 16 shl 20
+     *  `wire-format.md` §11 (`rhtn_shell::frame::MAX_BODY`). */
+    private val MOST: Int = frameMaxBody().toInt()
 
     private val serving = ConcurrentHashMap<String, Serving>()
 
@@ -239,27 +243,28 @@ object Carrier {
 
     /** **One page as the engine is given it**: its declared type and
      *  nothing guessed, its own policy, and its body. */
-    fun page(p: Gateway.Page): ByteArray {
+    fun page(p: Page): ByteArray {
         val headers = mutableListOf<Pair<String, String>>()
-        if (p.media != null) {
+        val media = p.media
+        if (media != null) {
             // text with no charset declared is read as UTF-8, as this app
             // has always handed it to an engine: left unsaid, the engine
             // would guess an older encoding [found on GXV, 2026-11-25]
-            val charset = p.charset ?: "utf-8".takeIf { p.media.startsWith("text/") }
-            headers += "content-type" to (charset?.let { "${p.media}; charset=$it" } ?: p.media)
+            val charset = p.charset ?: "utf-8".takeIf { media.startsWith("text/") }
+            headers += "content-type" to (charset?.let { "$media; charset=$it" } ?: media)
         } else {
             headers += "content-type" to "application/octet-stream"
             headers += UNDECLARED to "1"
         }
         headers += "x-content-type-options" to "nosniff"
         p.policy?.let { headers += "content-security-policy" to it.replace("\r", " ").replace("\n", " ") }
-        return message(Frames.engineStatus(p.httpStatus), headers, p.body)
+        return message(frameEngineStatus(p.httpStatus).toInt(), headers, p.body)
     }
 
     /** **Whether an answer is an ask**: delivered, read, and a question
      *  for the person in place of a page. */
-    fun asks(a: Gateway.Answered?): Boolean =
-        a != null && a.status.toInt() == 0 && a.unreadable == null && a.ask != null
+    fun asks(a: ResourceAnswer?): Boolean =
+        a != null && a.status == 0uL && a.unreadable == null && a.ask != null
 
     /** **What a page gets of a request answered with an ask**: nothing.
      *  The question is the person's, and what follows it is the screen's
@@ -267,7 +272,7 @@ object Carrier {
     fun asking(): ByteArray = message(204, emptyList(), ByteArray(0))
 
     /** What the kernel's answer comes to, for the engine. */
-    fun answered(a: Gateway.Answered?): ByteArray {
+    fun answered(a: ResourceAnswer?): ByteArray {
         if (a == null) return notCarried("the kernel did not carry the request")
         frameUndelivered(a.status, a.unreadable, a.page != null)?.let { return notCarried(it) }
         return page(a.page ?: return notCarried("the resource answered with nothing"))

@@ -7,6 +7,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import uniffi.rhtn_shell.FrameGoing
+import uniffi.rhtn_model.ResourcePage as Page
+import uniffi.rhtn_model.ResourceAnswer
+import uniffi.rhtn_shell.Showing
+import uniffi.rhtn_model.UtilityAsk
 
 /**
  * **A resource's page, in a frame that reaches nothing** (the screens
@@ -56,7 +61,7 @@ class ResourceActivity : Activity() {
     private var by: String? = null
 
     /** Ask as that identity, or as the one that acts where none came. */
-    private fun askAsHolder(node: String, resource: String, path: String): Gateway.Answered? {
+    private fun askAsHolder(node: String, resource: String, path: String): ResourceAnswer? {
         val holder = by
         return if (holder == null) {
             Gateway.ask(node, resource, path)
@@ -143,19 +148,19 @@ class ResourceActivity : Activity() {
     /** What the frame says of itself, under the provenance line. */
     private var says: TextView? = null
     /** The first page, served to the frame's first load of its origin. */
-    private var first: Pair<String, Gateway.Page>? = null
+    private var first: Pair<String, Page>? = null
     private var camera: QrCamera? = null
     private var still: Still? = null
     private var reading: android.nfc.NfcAdapter? = null
     private var cancelling: android.os.CancellationSignal? = null
     /** The ask a permission request is for, held across the dialogue. */
-    private var waiting: Pair<Gateway.Ask, Giving.Plan>? = null
+    private var waiting: Pair<UtilityAsk, Giving.Plan>? = null
     /** The ask a file picker is for, held across the other app. */
-    private var pending: Gateway.Ask? = null
+    private var pending: UtilityAsk? = null
     /** What a save is about to write, held across the picker. */
     private var saving: ByteArray? = null
     /** What the resource last answered with, for the save control. */
-    private var last: Gateway.Page? = null
+    private var last: Page? = null
 
     private companion object {
         const val PERMISSION = 71
@@ -168,7 +173,7 @@ class ResourceActivity : Activity() {
     }
 
     /** Draw what the resource answered, from any thread. */
-    private fun show(answered: Gateway.Answered?) {
+    private fun show(answered: ResourceAnswer?) {
         runOnUiThread {
             if (isFinishing) return@runOnUiThread
             val held = held ?: return@runOnUiThread
@@ -180,9 +185,9 @@ class ResourceActivity : Activity() {
             val showing = ResourcePage.showing(answered)
             // a live session the person approved is for the page that
             // answers the approval, and for nothing else
-            if (showing !is ResourcePage.Showing.Page) liveFor = null
+            if (showing !is Showing.Page) liveFor = null
             when (showing) {
-                is ResourcePage.Showing.Page -> {
+                is Showing.Page -> {
                     val resource = intent.getStringExtra("resource").orEmpty()
                     when (ResourcePage.runs(showing.page, Frames.scriptAllowed(this, resource))) {
                         null -> held.addView(consenting(showing))
@@ -190,15 +195,15 @@ class ResourceActivity : Activity() {
                         false -> held.addView(frame(showing.html, showing.page, allowed = false))
                     }
                 }
-                is ResourcePage.Showing.Text -> held.addView(text(showing.text))
-                is ResourcePage.Showing.Said -> {
+                is Showing.Text -> held.addView(text(showing.text))
+                is Showing.Said -> {
                     held.addView(note(showing.why))
                     // **what cannot be shown can still be kept**: a file a
                     // resource answered with — an `export` the person
                     // agreed to, among others — goes where they choose
                     last?.takeIf { it.body.isNotEmpty() }?.let { held.addView(saveable(it)) }
                 }
-                is ResourcePage.Showing.Ask -> {
+                is Showing.Ask -> {
                     // **and in the shade, where the resource holds the
                     // standing permission** ([Notify]): the person may
                     // have left the screen, and what waits is said once
@@ -221,7 +226,7 @@ class ResourceActivity : Activity() {
      * told while it happens; this screen only draws it and drives the
      * capability.
      */
-    private fun asking(ask: Gateway.Ask): LinearLayout {
+    private fun asking(ask: UtilityAsk): LinearLayout {
         val plan = Giving.plan(ask, facts())
         Diag.event(
             "utility",
@@ -287,7 +292,7 @@ class ResourceActivity : Activity() {
             android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 
     /** Give what the ask wants, once what it needs is held. */
-    private fun give(ask: Gateway.Ask, plan: Giving.Plan) {
+    private fun give(ask: UtilityAsk, plan: Giving.Plan) {
         val missing = plan.permissions.filterNot { held(it) }
         if (missing.isNotEmpty()) {
             waiting = Pair(ask, plan)
@@ -341,7 +346,7 @@ class ResourceActivity : Activity() {
         }
     }
 
-    private fun proceed(ask: Gateway.Ask, plan: Giving.Plan) {
+    private fun proceed(ask: UtilityAsk, plan: Giving.Plan) {
         Diag.event("utility", "which" to ask.utility, "state" to "giving")
         when (plan.way) {
             Giving.Way.PHOTOGRAPH -> photographing(ask, plan)
@@ -421,7 +426,7 @@ class ResourceActivity : Activity() {
     // ---- a photograph -------------------------------------------------
 
     /** The camera, with the preview the person frames the shot in. */
-    private fun photographing(ask: Gateway.Ask, plan: Giving.Plan) {
+    private fun photographing(ask: UtilityAsk, plan: Giving.Plan) {
         val h = held ?: return
         h.removeAllViews()
         h.addView(note(plan.says))
@@ -465,7 +470,7 @@ class ResourceActivity : Activity() {
     /** **The photograph is sent only when the person sends it**: what was
      *  taken, how large it is, and the three ways on from there. Where
      *  the resource takes a PDF, the photograph goes as a one-page one. */
-    private fun offering(ask: Gateway.Ask, plan: Giving.Plan, bytes: ByteArray) {
+    private fun offering(ask: UtilityAsk, plan: Giving.Plan, bytes: ByteArray) {
         val h = held ?: return
         still?.close()
         val media = plan.media ?: "image/jpeg"
@@ -540,7 +545,7 @@ class ResourceActivity : Activity() {
 
     /** **The platform's own camera records it**, bounded to what an answer
      *  can carry; what it hands back is offered before anything is sent. */
-    private fun recording(ask: Gateway.Ask) {
+    private fun recording(ask: UtilityAsk) {
         pending = ask
         val intent = android.content.Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE)
             .putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, Giving.RESULT_CAP.toLong())
@@ -554,7 +559,7 @@ class ResourceActivity : Activity() {
     }
 
     /** What the camera recorded, with the three ways on from there. */
-    private fun offeringVideo(ask: Gateway.Ask, media: String, bytes: ByteArray) {
+    private fun offeringVideo(ask: UtilityAsk, media: String, bytes: ByteArray) {
         val h = held ?: return
         h.removeAllViews()
         h.addView(note("A video of ${bytes.size} bytes. Nothing has been sent."))
@@ -584,7 +589,7 @@ class ResourceActivity : Activity() {
     // ---- a file, either way -------------------------------------------
 
     /** A file the person picks, handed over as its own declared type. */
-    private fun picking(ask: Gateway.Ask) {
+    private fun picking(ask: UtilityAsk) {
         pending = ask
         val types = Giving.types(ask)
         val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
@@ -669,7 +674,7 @@ class ResourceActivity : Activity() {
 
     /** Offer to save what a resource answered with, which is how an
      *  `export` the person agreed to reaches them. */
-    private fun saveable(page: Gateway.Page): LinearLayout {
+    private fun saveable(page: Page): LinearLayout {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(Screen.gutter(context), 0, Screen.gutter(context), 16)
@@ -700,7 +705,7 @@ class ResourceActivity : Activity() {
 
     /** Where this device is, as a geohash at the precision asked, shown
      *  before anything is sent. */
-    private fun placing(ask: Gateway.Ask) {
+    private fun placing(ask: UtilityAsk) {
         val h = held ?: return
         h.removeAllViews()
         h.addView(note("Finding where this device is…"))
@@ -733,9 +738,9 @@ class ResourceActivity : Activity() {
         }
     }
 
-    private fun placed(ask: Gateway.Ask, where: android.location.Location) {
+    private fun placed(ask: UtilityAsk, where: android.location.Location) {
         val h = held ?: return
-        val hash = Giving.geohash(where.latitude, where.longitude, ask.precision ?: 5)
+        val hash = Giving.geohash(where.latitude, where.longitude, ask.precision?.toInt() ?: 5)
         h.removeAllViews()
         h.addView(
             words(
@@ -756,7 +761,7 @@ class ResourceActivity : Activity() {
 
     // ---- a tag, read two ways -----------------------------------------
 
-    private fun readingCode(ask: Gateway.Ask, plan: Giving.Plan) {
+    private fun readingCode(ask: UtilityAsk, plan: Giving.Plan) {
         val h = held ?: return
         h.removeAllViews()
         h.addView(note(plan.says))
@@ -784,7 +789,7 @@ class ResourceActivity : Activity() {
     /** **The near-field radio, in reader mode**: the tag's own text where
      *  it carries one, and its identifier where it does not. Nothing is
      *  written to a tag, ever. */
-    private fun readingTag(ask: Gateway.Ask, plan: Giving.Plan) {
+    private fun readingTag(ask: UtilityAsk, plan: Giving.Plan) {
         val h = held ?: return
         val adapter = android.nfc.NfcAdapter.getDefaultAdapter(this)
         if (adapter == null) {
@@ -817,7 +822,7 @@ class ResourceActivity : Activity() {
         }.onFailure { answer(ask, declined("this device would not start the radio: $it")) }
     }
 
-    private fun tagRead(ask: Gateway.Ask, tag: android.nfc.Tag) {
+    private fun tagRead(ask: UtilityAsk, tag: android.nfc.Tag) {
         stopReading()
         val said = runCatching {
             val ndef = android.nfc.tech.Ndef.get(tag)
@@ -838,7 +843,7 @@ class ResourceActivity : Activity() {
     /** **The exact payload, then the platform's unlock.** The kernel
      *  signs; this only shows what is being signed and gets the person's
      *  authorisation for it. */
-    private fun unlocking(ask: Gateway.Ask, plan: Giving.Plan) {
+    private fun unlocking(ask: UtilityAsk, plan: Giving.Plan) {
         val h = held ?: return
         h.removeAllViews()
         h.addView(words(Giving.payloadSays(ask.payload)))
@@ -852,7 +857,7 @@ class ResourceActivity : Activity() {
         h.addView(buttons)
     }
 
-    private fun unlock(ask: Gateway.Ask) {
+    private fun unlock(ask: UtilityAsk) {
         val prompt = runCatching {
             android.hardware.biometrics.BiometricPrompt.Builder(this)
                 .setTitle("Sign for this resource")
@@ -887,10 +892,10 @@ class ResourceActivity : Activity() {
 
     /** Standing permission, kept by this shell per resource — the
      *  kernel holds none of it, and the person can take it back here. */
-    private fun allowing(ask: Gateway.Ask) {
+    private fun allowing(ask: UtilityAsk) {
         getSharedPreferences(Giving.NOTIFY_STORE, MODE_PRIVATE)
             .edit()
-            .putBoolean(ask.resource, true)
+            .putBoolean(ask.resource.hex(), true)
             .apply()
         answer(ask, uniffi.rhtn_ffi.UtilityOutcome.Approved)
     }
@@ -898,7 +903,7 @@ class ResourceActivity : Activity() {
     // ---- the plumbing the flows share ---------------------------------
 
     /** Hand the outcome to the kernel and draw what comes back. */
-    private fun answer(ask: Gateway.Ask, outcome: uniffi.rhtn_ffi.UtilityOutcome) {
+    private fun answer(ask: UtilityAsk, outcome: uniffi.rhtn_ffi.UtilityOutcome) {
         stopReading()
         still?.close()
         camera?.close()
@@ -918,7 +923,7 @@ class ResourceActivity : Activity() {
 
     /** A refusal from a capability, said where the person is looking, the
      *  ask left standing so they can decline it deliberately. */
-    private fun said(ask: Gateway.Ask, why: String) {
+    private fun said(ask: UtilityAsk, why: String) {
         runOnUiThread {
             still?.close()
             camera?.close()
@@ -956,7 +961,7 @@ class ResourceActivity : Activity() {
      * the page declares that it runs code and the person has not said.
      * Either answer frames the page; only one runs it.
      */
-    private fun consenting(showing: ResourcePage.Showing.Page): LinearLayout = LinearLayout(this).apply {
+    private fun consenting(showing: Showing.Page): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         val resource = intent.getStringExtra("resource").orEmpty()
         addView(words(ResourcePage.SCRIPT_ASKS))
@@ -977,7 +982,7 @@ class ResourceActivity : Activity() {
      * app's own engine ([Engine]) on a session made for this page, its
      * origin answered by [Carrier] as this screen's identity and node.
      */
-    private fun frame(html: String, page: Gateway.Page, allowed: Boolean): android.view.View {
+    private fun frame(html: String, page: Page, allowed: Boolean): android.view.View {
         val node = intent.getStringExtra("node").orEmpty()
         val resource = intent.getStringExtra("resource").orEmpty()
         val path = intent.getStringExtra("path") ?: "/"
@@ -1019,7 +1024,7 @@ class ResourceActivity : Activity() {
                     session: org.mozilla.geckoview.GeckoSession,
                     request: org.mozilla.geckoview.GeckoSession.NavigationDelegate.LoadRequest,
                 ): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny> {
-                    if (Frames.resourceGoing(origin, request.uri) == Frames.Going.INSIDE) {
+                    if (Frames.resourceGoing(origin, request.uri) == FrameGoing.INSIDE) {
                         return org.mozilla.geckoview.GeckoResult.allow()
                     }
                     android.widget.Toast.makeText(
@@ -1035,7 +1040,7 @@ class ResourceActivity : Activity() {
                     session: org.mozilla.geckoview.GeckoSession,
                     request: org.mozilla.geckoview.GeckoSession.NavigationDelegate.LoadRequest,
                 ): org.mozilla.geckoview.GeckoResult<org.mozilla.geckoview.AllowOrDeny> =
-                    if (Frames.resourceGoing(origin, request.uri) == Frames.Going.INSIDE ||
+                    if (Frames.resourceGoing(origin, request.uri) == FrameGoing.INSIDE ||
                         request.uri.startsWith("about:") || request.uri.startsWith("blob:")
                     ) {
                         org.mozilla.geckoview.GeckoResult.allow()

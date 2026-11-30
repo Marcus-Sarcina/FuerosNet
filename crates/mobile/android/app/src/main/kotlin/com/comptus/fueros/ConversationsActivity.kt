@@ -103,6 +103,11 @@ class ConversationsActivity : Activity() {
         // **a blocked party's card goes last**, where it is unblocked from
         val (open, blocked) = threads.partition { !Gateway.front.person(it.by, it.peerKey).blocked }
         (open + blocked).forEach { t ->
+            // Load the newest page of any restored thread so its card shows
+            // the real last message rather than an empty unloaded state (B-48).
+            if (!t.loaded && loading.add(t.by to t.peerKey)) {
+                Thread { Gateway.front.open(t.by, t.peerKey) }.start()
+            }
             val name = Gateway.aliasOfHeld(t.by, t.peerKey) ?: t.peerName
             list.addView(card(t.by, t.peerKey, name, known[t.by to t.peerKey]?.row, t))
         }
@@ -151,6 +156,7 @@ class ConversationsActivity : Activity() {
     }
 
     private val colours: Map<String, Int> by lazy { Identities.identityColours(this) }
+    private val loading = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -224,6 +230,8 @@ class ConversationsActivity : Activity() {
                     this.text = when {
                         person.blocked -> "blocked"
                         t == null -> "nothing said yet"
+                        last == null && t.unread > 0 -> "${t.unread} unread"
+                        last == null && !t.loaded -> "open to read"
                         last == null -> "no messages"
                         last.mine -> "me: ${last.text}"
                         else -> last.text

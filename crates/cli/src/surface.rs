@@ -90,13 +90,14 @@ pub fn exchange(
             let key = key.ok_or(
                 "a machine's surface is reached over its ssh with the operator's key: name the identity",
             )?;
+            let pinned = pinned_host_key();
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|e| e.to_string())?;
             let ((status, out), _) = rt
                 .block_on(rhtn_reach::exchange(
-                    &rhtn_reach::Machine::at(m, None),
+                    &rhtn_reach::Machine::at(m, pinned),
                     key,
                     method,
                     path,
@@ -110,6 +111,15 @@ pub fn exchange(
     }
 }
 
+/// Optional pinned SSH host-key fingerprint (`SHA256:...`) supplied via
+/// `RHTN_SSH_HOST_KEY` for operators pinning a known machine on the CLI.
+fn pinned_host_key() -> Option<String> {
+    std::env::var("RHTN_SSH_HOST_KEY")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 /// **What a command on `machine` printed**, over its ssh with the
 /// operator's key: how an instrument reads a machine's own record of its
 /// first boot (`rhtn_launch::silence::boot`).
@@ -119,12 +129,13 @@ pub fn run(
     command: &str,
     budget: Duration,
 ) -> Result<String, String> {
+    let pinned = pinned_host_key();
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
     rt.block_on(async {
-        let session = rhtn_reach::Session::open(&rhtn_reach::Machine::at(machine, None), key)
+        let session = rhtn_reach::Session::open(&rhtn_reach::Machine::at(machine, pinned), key)
             .await
             .map_err(|e| e.to_string())?;
         let ran = session.run(command, budget).await;

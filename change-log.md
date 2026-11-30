@@ -18070,3 +18070,143 @@ observer has to correlate against. An earlier objection of the assistant's
 — that a per-zone signal would cost a third-party lookup disclosing the
 operator's shortlist — was wrong and withdrawn: the exclusion criterion is
 nodes inside the trust horizon, which is by definition trusted.
+
+## 2026-11-07
+
+### 2026-11-07 (multiple identities per device, and removing one)
+
+Multiple identities on one device moved from deferred (`network-design.md` §23.1) to built: the foundation holds per-identity archives and stores side by side, the nameplate selects which identity acts, a wipe/remove door takes a single identity off the device, and the node persists doorbell registrations across restarts.
+
+## 2026-11-08
+
+### 2026-11-08 (rotation beside the old identity, WebView frame probes, and test vectors)
+
+Rotation creates a new identity beside the old one into its held address; the rail renders every held identity's subnets at once while each screen acts through the holder rather than the focus. Frame isolation was tested on a real Android WebView against a hostile page, `PAY-13`'s oracle was restated against published primitive vectors, and `PRD-02`/`PRD-06` gaps were closed.
+
+## 2026-11-09
+
+### 2026-11-09 (presence-record review deferred from initial release)
+
+`PRD-13` closed and reviewing a candidate's presence records to form an initial trust state (`network-design.md` §16.7) was explicitly deferred from the initial release (`network-design.md` §23.1) while keeping the underlying archive-serving and verification mechanisms in place.
+
+## 2026-11-10
+
+### 2026-11-10 (phone numbers across ceremonies, and identity removal)
+
+Optional member phone numbers cross over the local ceremony bearer for patron SMS invitations (`light-client-requirements.md` §1.5); a pending seed-phrase confirmation outranks every route, and individual identities can be removed from Options.
+
+## 2026-11-11
+
+### 2026-11-11 (browser model and multi-address courier)
+
+Completed the browser-model refactor (per-identity event loops, per-identity conversations, per-identity attach loops, and per-identity node agreements) and stages 1–4 of the multi-address model: routing replies by the subnet a message arrived on, carrying over every held node via one courier with a tab per address, and updating specifications and formal models.
+
+## 2026-11-12
+
+### 2026-11-12 (identity colours, node pinning, and contact threads)
+
+Each held identity wears a selectable colour across its orbs and foot bar; remaining plumbing paragraphs were removed from Home, Board, Direct, Options, and Subnet Options. Nodes pin key material introduced by stored records on arrival and on restart, and the Direct screen lists met-in-person contacts per identity to open new threads.
+
+## 2026-11-13
+
+### 2026-11-13 (veneer audit and kernel-held agreements)
+
+Audited the shell/kernel boundary, tagged arrivals on every path, moved profile/prekey requests onto held tabs, added reconnect backoff in the kernel, moved node agreements into kernel persistence, and dialled endpoint records before agreement addresses.
+
+## 2026-11-14
+
+### 2026-11-14 (six-relation data model, foreground standing, and functional matrix links)
+
+Completed the seven-step restructure: removed "the serving node" singularity, sealed application-owned files through the kernel, converted conversations to lazy per-message records, named the acting identity on every `Gateway` call, moved ceremonies/identities/attachments out of the monolithic kernel object, and represented client state as six versioned relations. Landed Android foreground service standing (`SES-020`), grant expiries, Wycheproof ML-DSA-65 vectors, and linked every functional requirement prefix in `functional_tests.md` to its tests and acceptance entries.
+
+## 2026-11-15
+
+### 2026-11-15 (multi-subnet fabric, local device carriage, and hosted block storage)
+
+Built the multi-subnet WAN fabric for client-driven descent and cross-subnet ceremonies/payload, landed local-interface dataset carriage requiring both holders' acknowledgement, and added host-managed storage blocks for socket-backed packages (`infra-client-requirements.md` §9.3, `PKG-020`).
+
+## 2026-11-16
+
+### 2026-11-16 (rate-limit 429s, framed origins, in-place upgrades, and unsigned envelopes)
+
+Enforced `requests_per_minute` via host-composed HTTP 429 inside status 0 (`infra-client-requirements.md` §9.3, `GAT-043`), isolated resource pages into per-identity/per-resource origins with opt-in script consent, enabled in-place node upgrades and signed runner refreshes, and simplified federation envelopes so the hosting node vouches for origin without per-instance keys.
+
+## 2026-11-17
+
+### 2026-11-17 (move re-signing, invitationless screens, SMS composer, and failover)
+
+Moved nodes re-sign endpoint records at incremented counters and clean up failed launches; invitations became orb badges plus one-tap prompts (`rhtn_shell::relocate`) rather than dedicated screens. Patron invitations hand off through the system SMS composer without `SEND_SMS`, routine notifications ride kept sessions, failover moves reach members over failover sessions with a 60 s heartbeat, and destroy actions require explicit confirmation.
+
+## 2026-11-18
+
+### 2026-11-18 (shared design tokens, sibling failover keys, and desktop client)
+
+Unified visual tokens (`brand/tokens.json`) and Geist fonts across shells, taught siblings member keys from the horizon for failover, and built the Linux desktop client (`rhtn-desktop`) supporting both phone pairing over a local QR-introduced link (`wire-format.md` §14.3.3) with keyring-held storage/transport keys and full seed-phrase restoration.
+
+## 2026-11-19
+
+### 2026-11-19 (desktop screens, backup import, and runtime updates)
+
+Added desktop screens over the shared model, backup import and catalog sweeps on restored desktops, and updated Wasmtime past published advisories.
+
+## 2026-11-20
+
+### 2026-11-20 (split seal replaces PQXDH/ratchet; OSV-Scanner and Opengrep)
+
+Replaced PQXDH and the Double Ratchet with X-Wing hybrid encryption and the split seal (`network-design.md` §14.2.4): messages seal to the recipient's identity and their serving node's daily-rotating key, never to individual devices; encryption keys ride every introduction and card. Added OSV-Scanner and Opengrep to the gate, enabled automatic droplet security updates, and landed node-assisted placement for restored devices.
+
+## 2026-11-21
+
+### 2026-11-21 (unassigned nodes)
+
+Nodes launched before their operator holds a subnet run unassigned (`infra-client-requirements.md` §4.4), publishing no endpoint record until assigned from the Operator screen or offered during an adoption as patron.
+
+## 2026-11-22
+
+### 2026-11-22 (adoption-carried serving node, sealed package storage, and desktop resource frames)
+
+Ordinary adoptions carry the patron's serving node beside the intent (`wire-format.md` §14.3.2). Added opt-in sealed package storage (`infra-client-requirements.md` §9.4, `wire-format.md` §8.2): host-kept package storage is encrypted at rest in the host kernel and reopened automatically when the operator's signing client attaches (control frame 8), never over the administration surface. Desktop gained isolated resource frame windows.
+
+## 2026-11-23
+
+### 2026-11-23 (multi-identity desktop pairing, launchers, notifications, and subnet boards)
+
+Desktop pairing transfers all identities held on the phone with their colours and agreed nodes; subnet pages display icon-bearing resource launchers with waiting counts and notification roll-ups; conversations gained chat-app cards, unread counts, mute/block controls, and shared-subnet standing. Introduced the subnet board (`network-design.md` §14.4, `infra-client-requirements.md` §13) and persistent position-indexed downline tables fed by node-actual memos.
+
+## 2026-11-24
+
+### 2026-11-24 (subnet board end-to-end, non-blocking gateway, and chunked media contract)
+
+Implemented subnet boards end to end across node, client, Android, and Desktop (numbered FIFO queues, earned upward reach caps, two-leg up/down forwarding, catch-up on attach, sibling failover best-effort forwarding, and pinned conversation/board layouts). Released node locks during slow package responses (`PKG-021`), raised the package answer bound to 16 MiB (`PKG-022`), stated plain-HTTP limits in `resource-requirements.md` §3, and added the chunked-media streaming test face.
+
+## 2026-11-25
+
+### 2026-11-25 (GeckoView isolation, `live` media sessions, horizon retention, and package icons)
+
+Adopted GeckoView on Android for resource frames behind a loopback authenticating proxy (`Carrier.kt`) blocking all non-frame egress and WebRTC by default (`CAT-031`), adding explicit `live` session approval with declared `media_port`/`media_endpoints`/`media_members` (`PKG-023`, `PKG-024`, `CAT-032`) and page-triggered utility asks. Narrowed node record retention to the most recent adoption or ending per in-horizon relationship plus peerings (`network-design.md` §15.1.1, `infra-client-requirements.md` §4.3), added placement beyond direct patrons (`TOP-035`), added install-time package icon extraction (`PKG-025`, `CAT-029`), and put the sender's full card in sealed first messages (`network-design.md` §12.9).
+
+## 2026-11-26
+
+### 2026-11-26 (desktop utilities & administration, federation acts, and local developer harness)
+
+Implemented desktop utility asks (`export`, `notify`, `sign` on restored desktops, `scan`, `import`), desktop node administration for restored desktops, package federation `relate`/`unrelate` acts, installed launcher names (`CAT-028`), CLI grant/log inspection verbs, local developer container harness (`local.sh`), hosted-node smoke verification, and cold-caller card delivery tests.
+
+## 2026-11-27
+
+### 2026-11-27 (configurable bounds, batch key prefetch, desktop pairing renewal, passive local map, and Linux packaging)
+
+Exposed node configuration bounds (`delivered-retention`, `node-key-rotation`, `node-key-grace`, `board-queue`) and per-identity board pool controls on Android and Desktop; added batch node-key prefetching (`MAIL-023`), desktop unverified-mail threads (`PAY-023`), earlier-message paging, desktop notifications (`CAT-030`), and pairing renewal preserving conversations (`APP-021`). Documented minted-key visibility and sealed-package HKDF derivation (`wire-format.md` §8.2), removed UWB and node-closing claims, added PDF scan and video capture on Android, built the passive resolution local map (`network-design.md` §15.2.3, `TOP-049`), and packaged the desktop as `fuerosnet` `.deb` and AppImage.
+
+## 2026-11-28
+
+### 2026-11-28 (SSH administration reach, automated upkeep, vouching & transfer, and resource limits)
+
+Moved instance administration onto a Unix socket reached over SSH (`rhtn-reach`) for both phone and desktop, automated attach-driven operator upkeep (credential renewal, horizon push, endpoint re-signing) with first-boot diagnostics, added automated former-patron vouching on payload paths and three-party in-horizon transfers (`network-design.md` §6.1.1, §6.2), bounded hosted packages to machine shares (`PKG-026`), rejected all-zero X25519 outputs, and sealed provider tokens on Desktop.
+
+## 2026-11-29
+
+### 2026-11-29 (shared shell crate, formal models catch-up, security & bug burn-down, and v1 feature closure)
+
+Enforced the desktop seam boundary (`rhtn-ffi` + `rhtn-model`), caught up formal Tamarin and TLA+ models for the split seal, device pairing, staple placement, sealed package keys, and retention rules, and moved shared presentation logic into `rhtn-shell` (relocation, sizing, acts, conversations, offerings, frame contract with unified 16 MiB body cap, BIP-39 phrase derivation, and universal QR classification).
+
+Hardened percent-unescaping against UTF-8 boundary panics, hardened `package-runner.sh` archive extraction and `$BLOCKS` paths, bounded `rhtn-reach` reads, added SSH host-key pinning (`RHTN_SSH_HOST_KEY` and persisted desktop TOFU pins), and migrated Desktop administration from `ssh -L` tunnels to `rhtn-reach` with attach-driven upkeep. Resolved runtime defects (node-key/profile attach sweep ordering, relocation `serving_at` updates, unloaded-thread unread display, desktop HTTP `Range` media playback, `DiagFile` queue race, and operator nav-tab spacing), decomposed `ceremony.rs` and `ffi/src/client.rs`, added typed `RefusedKind` FFI errors, documented `rhtn-model` with `#![warn(missing_docs)]`, digest-pinned the CI image, added auto-port allocation for package installs, added desktop `capture` (webcam-only) and `live` asks, wired Android universal QR scanning (`ScanActivity`), clickable known nodes on `AttachActivity`, and one-tap enrol + collapsible Maintenance on `OperatorActivity`. Closed specification gaps (`network-design.md` §§6.1.1, 11.0.2, 14.4, 23.3, Appendix A.3; `infra-client-requirements.md` §§9.4, 13), recorded author rulings on standing decisions, and backfilled this log.

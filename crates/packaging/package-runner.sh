@@ -492,7 +492,7 @@ case "$verb" in
     incoming="$state.incoming"
     rm -rf "$incoming"
     mkdir -p "$incoming" && chmod 0700 "$incoming" || refuse "there is no room to take a node; nothing changed"
-    if ! tar -C "$incoming" -xf -; then
+    if ! tar -C "$incoming" --no-same-owner --no-same-permissions -xf -; then
       rm -rf "$incoming"
       refuse "what arrived is not a node's state; nothing changed"
     fi
@@ -511,7 +511,12 @@ case "$verb" in
     "$ENGINE" rm -f "$NODE" > /dev/null 2>&1 || true
     mv "$state" "$state.replaced-$stamp"
     mv "$incoming/var/lib/rhtn" "$state"
-    if [ -d "$incoming/var/lib/rhtn-blocks" ]; then
+    root="${RHTN_ROOT:-/}"
+    blocks_rel="${BLOCKS#"${root%/}"/}"
+    if [ -n "$blocks_rel" ] && [ -d "$incoming/$blocks_rel" ]; then
+      [ -d "$BLOCKS" ] && mv "$BLOCKS" "$BLOCKS.replaced-$stamp"
+      mv "$incoming/$blocks_rel" "$BLOCKS"
+    elif [ -d "$incoming/var/lib/rhtn-blocks" ]; then
       [ -d "$BLOCKS" ] && mv "$BLOCKS" "$BLOCKS.replaced-$stamp"
       mv "$incoming/var/lib/rhtn-blocks" "$BLOCKS"
     fi

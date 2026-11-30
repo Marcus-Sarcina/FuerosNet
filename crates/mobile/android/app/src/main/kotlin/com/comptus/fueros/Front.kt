@@ -83,6 +83,8 @@ class Front {
          *  2026-11-23]: its card's count, and the direct-message orb's
          *  unless it is muted. */
         val unread: Int = 0,
+        /** Whether the newest page of messages has been read from storage. */
+        val loaded: Boolean = true,
     )
 
     /**
@@ -321,6 +323,7 @@ class Front {
         Thread(
             by, peer, name, direct, messages.toList(), more = before != null, unverified = unverified,
             unread = people[key(by, peer)]?.unread ?: 0,
+            loaded = loaded,
         )
 
     // ---- mutators: the kernel's side -----------------------------------

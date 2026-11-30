@@ -348,12 +348,19 @@ async fn said_by(
     let mut status = None;
     while let Some(msg) = channel.wait().await {
         match msg {
-            russh::ChannelMsg::Data { data } => out.extend_from_slice(&data),
-            russh::ChannelMsg::ExtendedData { data, .. } => out.extend_from_slice(&data),
+            russh::ChannelMsg::Data { data } | russh::ChannelMsg::ExtendedData { data, .. } => {
+                let room = MAX_ANSWER.saturating_sub(out.len());
+                if room > 0 {
+                    out.extend_from_slice(&data[..data.len().min(room)]);
+                }
+                if out.len() >= MAX_ANSWER {
+                    let _ = channel.close().await;
+                    break;
+                }
+            }
             russh::ChannelMsg::ExitStatus { exit_status } => status = Some(exit_status),
             _ => {}
         }
-        out.truncate(MAX_ANSWER);
     }
     Ok((status, out))
 }

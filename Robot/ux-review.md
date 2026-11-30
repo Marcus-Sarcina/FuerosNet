@@ -72,3 +72,10 @@ trace to no quote of his, so they are mine and are not flagged.
   [author, 2026-11-17: routine notifications over the kept session]. The
   wording is mine: the sender's name as the title, "A message" as the line,
   and a channel named "Messages" (`Arrived.kt`).
+- **`D-15` (`light-client-requirements.md` §8 display duties)** [author,
+  2026-11-29: saved for UX pass]: decide how and where to surface a resource's
+  owner, the roles held, and stale/truncated catalog state (currently
+  documented in `light-client-requirements.md` §8, not shown on launchers).
+- **`D-27` (wording and plumbing labels)**: review remaining "Resource" labels
+  on consent, leaving, and notification screens, the phone's "Serving node"
+  row, and the desktop's "Connect to a node" form during the UX pass.

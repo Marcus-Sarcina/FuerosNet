@@ -136,6 +136,7 @@ async fn submit(b: &Beyond, to: &str, reach: rhtn_client::horizon::Reach, sealed
 }
 
 // acceptance: PAY-24
+// functional: MAIL-031
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn payload_goes_to_the_node_that_serves_the_recipient_not_the_sender_s_own() {
     let bob = node_serving("bob", &["alice"]);
@@ -242,4 +243,95 @@ async fn a_node_s_endpoints_are_alternatives_and_a_dead_first_one_is_not_an_outa
         "and the submission"
     );
     assert_eq!(carol.node.queued(&kh("w1")), 1);
+}
+
+// acceptance: PAY-25
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_node_already_serving_this_client_is_asked_on_its_session_save_node_key_and_seal() {
+    use rhtn_archive::profile::{ProfileReply, ProfileRequest, REQUEST_PROFILE};
+
+    let bob = node_serving("bob", &["alice", "w1"]);
+    let (session, _rx) = collecting("alice", &bob).await;
+    let session = Arc::new(session);
+    let dialler = Beyonder::new(client_ep(), client_cfg("alice"));
+    let held_bob = session.clone();
+    dialler.use_held_sessions(Arc::new(move |node| {
+        (*node == kh("bob")).then(|| held_bob.conn.clone())
+    }));
+    let alice = Beyond::new(dialler, Arc::new(|| [9; 16]));
+
+    let total_binds = |n: &Arc<LiveNode>| n.node.log.count(|e| matches!(e, Event::Bound { .. }));
+    assert_eq!(total_binds(&bob), 1, "only alice's attach session is up");
+    assert_eq!(minted_on(&bob), 0);
+
+    // 1. Fetching w1's profile rides the session already up; no new dial.
+    let req = ProfileRequest {
+        subject: kh("w1"),
+        subnet: SUBNET,
+        kind: 0,
+        nonce: [4; 16],
+    }
+    .encode();
+    let raw_profile = alice
+        .ask_their_node(
+            kh("w1"),
+            known("bob", &[bob.addr]),
+            None,
+            REQUEST_PROFILE,
+            req,
+        )
+        .await
+        .expect("bob answers profile on the held session");
+    assert!(
+        ProfileReply::decode(&raw_profile).is_ok(),
+        "valid profile reply"
+    );
+    assert_eq!(
+        total_binds(&bob),
+        1,
+        "profile request rode the existing session with no second dial"
+    );
+    assert_eq!(minted_on(&bob), 0);
+
+    // 2. Node-key fetch and sealed submission each open a fresh minted
+    //    connection of their own and never ride the attached session.
+    let (_, reply) = alice
+        .minted(
+            kh("w1"),
+            known("bob", &[bob.addr]),
+            REQUEST_NODE_KEY,
+            node_key_request("w1", [5; 16]),
+        )
+        .await
+        .expect("bob answers node-key fetch on a minted connection");
+    assert_eq!(
+        minted_on(&bob),
+        1,
+        "node-key fetch used a minted connection"
+    );
+    assert_eq!(total_binds(&bob), 2);
+
+    let sealed = seal_under("alice", "w1", &reply, b"hi w1", None);
+    assert_eq!(
+        submit(&alice, "w1", known("bob", &[bob.addr]), &sealed).await,
+        SUBMISSION_ACCEPTED
+    );
+    assert_eq!(
+        minted_on(&bob),
+        2,
+        "sealed submission used its own minted connection"
+    );
+    assert_eq!(total_binds(&bob), 3);
+    assert_eq!(bob.node.queued(&kh("w1")), 1);
+
+    let (_w1_held, mut w1) = collecting("w1", &bob).await;
+    let delivered = tokio::time::timeout(Duration::from_secs(3), w1.recv())
+        .await
+        .expect("delivered")
+        .expect("bytes");
+    let body = open_as("w1", &kh("bob"), &delivered).expect("opens and verifies");
+    assert_eq!(
+        (body.sender, body.bytes.as_slice()),
+        (kh("alice"), b"hi w1".as_slice())
+    );
 }

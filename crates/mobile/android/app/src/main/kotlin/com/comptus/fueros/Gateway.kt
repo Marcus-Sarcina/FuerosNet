@@ -19,6 +19,7 @@ import uniffi.rhtn_model.Subnet
 import uniffi.rhtn_ffi.Told
 import uniffi.rhtn_ffi.TraceStep
 import uniffi.rhtn_ffi.kindApplication
+import uniffi.rhtn_model.ResourceAnswer
 
 /**
  * The kernel, owned by the process and not by any screen.
@@ -514,105 +515,11 @@ object Gateway {
         call("requestProfiles", { }) { p.requestProfiles() }
     }
 
-    /**
-     * **What a client may show of a resource's answer**
-     * (`light-client-requirements.md` §8): the kernel's reading of the
-     * declared type, never this shell's guess at the body.
-     */
-    enum class Shape { PAGE, TEXT, OTHER }
-
-    /** A resource's answer, as the kernel read the one HTTP message. */
-    data class Page(
-        val httpStatus: Int,
-        /** The declared media type, or null where none was declared. */
-        val media: String?,
-        val charset: String?,
-        val shape: Shape,
-        val body: ByteArray,
-        /** The page's own `content-security-policy`, handed to the engine. */
-        val policy: String? = null,
-        /** **Whether the page declares that it runs script**: its policy
-         *  names `script-src` (`light-client-requirements.md` §8). */
-        val runsScript: Boolean = false,
-    )
-
-    /**
-     * What a resource answered: §11.1's status, the page where one was
-     * delivered **and could be read**, and why not where it could not.
-     *
-     * **This shell never sees the HTTP message.** `wire-format.md` §11.2
-     * names what a second parser costs on the node's side of this
-     * exchange, and the same hazard sits on this side: the kernel reads
-     * it once and hands up what it found.
-     */
-    data class Answered(
-        val status: ULong,
-        val page: Page?,
-        val unreadable: String?,
-        /** **A typed ask of this client**, where the resource answered
-         *  with one instead of a page (`light-client-requirements.md`
-         *  §8.1): read by the kernel, put to the person by the shell. */
-        val ask: Ask? = null,
-    )
-
-    /**
-     * **What a resource asked of this client**, in the resource's own
-     * words where they are its, and in the kernel's reading otherwise.
-     * The resource and node are the ones the answer goes to; this shell
-     * shows them and cannot change them.
-     */
-    data class Ask(
-        val id: ULong,
-        /** `scan`, `capture`, `location`, `check-in`, `tag`, `sign`,
-         *  `live`, `notify`, `export`, `import`. */
-        val utility: String,
-        val purpose: String,
-        val retention: String,
-        val resource: String,
-        val node: String,
-        /** `sign`: the exact bytes to be approved. */
-        val payload: ByteArray?,
-        /** `location`: the geohash length asked for. */
-        val precision: Int?,
-        val media: List<String>,
-        val channel: String?,
-        val seconds: ULong?,
-    )
-
-    internal fun answered(a: uniffi.rhtn_ffi.ResourceAnswer): Answered = Answered(
-        status = a.status,
-        page = a.page?.let { q ->
-            Page(
-                httpStatus = q.httpStatus.toInt(),
-                media = q.media,
-                charset = q.charset,
-                shape = when (q.shape) {
-                    uniffi.rhtn_ffi.PageShape.PAGE -> Shape.PAGE
-                    uniffi.rhtn_ffi.PageShape.TEXT -> Shape.TEXT
-                    uniffi.rhtn_ffi.PageShape.OTHER -> Shape.OTHER
-                },
-                policy = q.policy,
-                runsScript = q.runsScript,
-                body = q.body,
-            )
-        },
-        unreadable = a.unreadable,
-        ask = a.ask?.let { k ->
-            Ask(
-                id = k.id,
-                utility = k.utility,
-                purpose = k.purpose,
-                retention = k.retention,
-                resource = k.resource.hex(),
-                node = k.node.hex(),
-                payload = k.payload,
-                precision = k.precision?.toInt(),
-                media = k.media,
-                channel = k.channel,
-                seconds = k.seconds,
-            )
-        },
-    )
+    // **A resource's answer, its page and what it asked are the model's
+    // records** (`rhtn_model::ResourceAnswer`, `ResourcePage`, `UtilityAsk`)
+    // [author, 2026-11-29], as the kernel composed them: this shell holds
+    // no copy of them, and the page policy that reads them is
+    // `rhtn_shell::frame`'s.
 
     /**
      * **Answer an ask** (`light-client-requirements.md` §8.1): the kernel
@@ -620,9 +527,9 @@ object Gateway {
      * composes the one request and sends it to the resource that asked.
      * What comes back is that resource's next answer.
      */
-    fun answerUtility(by: String, id: ULong, outcome: uniffi.rhtn_ffi.UtilityOutcome): Answered? {
+    fun answerUtility(by: String, id: ULong, outcome: uniffi.rhtn_ffi.UtilityOutcome): ResourceAnswer? {
         val p = loaded[by] ?: return null
-        return call("answerUtility", { null }) { answered(p.answerUtility(id, outcome)) }
+        return call("answerUtility", { null }) { p.answerUtility(id, outcome) }
     }
 
     /**
@@ -749,7 +656,7 @@ object Gateway {
      * and this shell composes the simplest one there is; what the resource
      * answers is the application's, and nothing is kept of it.
      */
-    fun ask(node: String, resource: String, path: String): Answered? {
+    fun ask(node: String, resource: String, path: String): ResourceAnswer? {
         val me = Identities.activeId ?: return null
         return askAs(me, node, resource, path)
     }
@@ -760,7 +667,7 @@ object Gateway {
      * is acting within one — so the entry's holder is who asks, and not
      * whichever identity happens to act ([Identities.Owned]).
      */
-    fun askAs(by: String, node: String, resource: String, path: String): Answered? =
+    fun askAs(by: String, node: String, resource: String, path: String): ResourceAnswer? =
         requestAs(by, node, resource, "GET", path, null, null)
 
     /**
@@ -779,7 +686,7 @@ object Gateway {
         path: String,
         type: String?,
         body: ByteArray?,
-    ): Answered? {
+    ): ResourceAnswer? {
         val p = asHolder(by) ?: return null
         val head = StringBuilder("$method $path HTTP/1.1\r\nhost: resource\r\n")
         if (body != null) {
@@ -789,7 +696,7 @@ object Gateway {
         head.append("\r\n")
         val request = head.toString().toByteArray() + (body ?: ByteArray(0))
         return call("requestResource", { null }) {
-            answered(p.requestResource(unhex(node), unhex(resource), request))
+            p.requestResource(unhex(node), unhex(resource), request)
         }
     }
 
