@@ -4271,6 +4271,7 @@ version = "0.1.0"
 dependencies = [
  "rhtn-model",
  "serde_json",
+ "sha2 0.11.0",
  "uniffi",
 ]
 

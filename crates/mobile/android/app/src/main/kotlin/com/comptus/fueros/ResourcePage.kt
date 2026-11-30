@@ -1,5 +1,9 @@
 package com.comptus.fueros
 
+import uniffi.rhtn_shell.frameDelivery
+import uniffi.rhtn_shell.frameSheet
+import uniffi.rhtn_shell.frameStyled
+
 /**
  * **What a resource's page may do, and what the person is told of it**
  * — the pure part, so a test can hold it (`light-client-requirements.md`
@@ -63,39 +67,8 @@ package com.comptus.fueros
  */
 object ResourcePage {
 
-    /** The dark ground, ink and rule the rest of the shell draws on. */
-    const val GROUND = "#1C1F24"
-    const val INK = "#E8EAED"
-    const val MUTED = "#9AA1AA"
-    const val RULE = "#23272E"
-    const val ACCENT = "#5FB3A1"
-
-    /**
-     * **This app's sheet, which the page's own rules override.** Every
-     * selector is a bare element: no class, no id, no `!important`, so
-     * anything the resource styles for itself wins on specificity alone
-     * rather than on order.
-     */
-    val SHEET = """
-        html{background:$GROUND;color:$INK;-webkit-text-size-adjust:100%}
-        body{margin:0;padding:16px;font:15px/1.5 -apple-system,Roboto,'Helvetica Neue',Arial,sans-serif}
-        h1{font-size:21px;margin:0 0 10px}
-        h2{font-size:17px;margin:18px 0 8px}
-        h3{font-size:15px;margin:16px 0 6px}
-        p,ul,ol,dl,blockquote,pre,table{margin:0 0 12px}
-        a{color:$ACCENT}
-        small,figcaption{color:$MUTED}
-        hr{border:0;border-top:1px solid $RULE;margin:16px 0}
-        table{border-collapse:collapse;width:100%}
-        th,td{border-bottom:1px solid $RULE;padding:8px 6px;text-align:left}
-        th{color:$MUTED;font-weight:600;font-size:13px}
-        pre,code,kbd{font-family:'Roboto Mono',monospace;font-size:13px}
-        pre{overflow-x:auto;background:#15171A;padding:10px;border-radius:8px}
-        img,video,canvas,svg{max-width:100%;height:auto}
-        input,select,textarea,button{font:inherit;color:$INK;background:#15171A;border:1px solid #3A3F47;border-radius:8px;padding:9px 10px}
-        button{background:#2E3540;min-height:44px}
-        blockquote{border-left:2px solid $RULE;padding-left:11px;color:$MUTED}
-    """.trimIndent()
+    // **the sheet is `rhtn_shell::frame`'s**, as every shell's is
+    val SHEET: String = frameSheet()
 
     /**
      * The page as the frame loads it: this app's sheet, then the
@@ -106,10 +79,7 @@ object ResourcePage {
      * the document; the frame's refusals do not depend on understanding
      * it at all.
      */
-    fun styled(markup: String): String =
-        "<!doctype html><html><head><meta name=\"viewport\" " +
-            "content=\"width=device-width,initial-scale=1\">" +
-            "<style>$SHEET</style></head><body>$markup</body></html>"
+    fun styled(markup: String): String = frameStyled(markup)
 
     /** The line under the title: where this page came from. */
     fun provenance(resource: String, node: String): String =
@@ -139,15 +109,7 @@ object ResourcePage {
             "Allow it for this resource? You can forget the resource later."
 
     /** §11.1's six statuses, in words. */
-    fun delivery(status: ULong): String = when (status.toInt()) {
-        0 -> "delivered"
-        1 -> "refused"
-        2 -> "the resource is unavailable"
-        3 -> "the request was malformed"
-        4 -> "no subtree acknowledgement covers you"
-        5 -> "no role of yours matches"
-        else -> "status $status"
-    }
+    fun delivery(status: ULong): String = frameDelivery(status)
 
     /** What the screen does with an answer. */
     sealed class Showing {

@@ -37,16 +37,17 @@ use std::path::{Path, PathBuf};
 /// The scheme every resource's origin is under.
 pub const SCHEME: &str = "rhtnr";
 
-/// The methods a frame carries: the phone's five.
-pub const METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+// **What every shell's frame agrees on is `rhtn-shell`'s** [author,
+// 2026-11-29]: the label, the methods and the paths a frame carries, the
+// headers, the delivery words and the sheet. What is this module's is the
+// scheme round the label, the policy this engine is given and the window's
+// answers.
+use rhtn_ffi::shell::frame as shared;
+pub use rhtn_ffi::shell::frame::{CARRIED, LABEL, METHODS, UNDECLARED, delivery, sheet};
 
 /// **The reason a declined ask carries** (§8.1): a capability this device
 /// has not got is a refusal saying so, never a silence.
 pub const NO_UTILITY: &str = "this device has no such utility";
-
-/// How many bytes of the digest an origin's one label carries: 62
-/// characters, and a label holds 63.
-pub const LABEL: usize = 31;
 
 /// **The origin minted for a resource as one identity opens it**
 /// [author, 2026-11-26]: one label, a digest of the identity and the
@@ -54,16 +55,7 @@ pub const LABEL: usize = 31;
 /// (`Frames.origin`). The page reads neither from its own address, and
 /// what it stored as one identity is not there as another.
 pub fn origin(by: &str, resource: &str) -> Result<String, String> {
-    let (who, what) = (by.to_ascii_lowercase(), resource.to_ascii_lowercase());
-    let keyhash = |hex: &str| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit());
-    if !keyhash(&who) {
-        return Err("an identity is 64 hex digits".into());
-    }
-    if !keyhash(&what) {
-        return Err("a resource is 64 hex digits".into());
-    }
-    let digest = rhtn_ffi::native::sha256(format!("{who} {what}").as_bytes());
-    let label: String = digest[..LABEL].iter().map(|b| format!("{b:02x}")).collect();
+    let label = shared::label(by.to_string(), resource.to_string()).map_err(|e| e.to_string())?;
     Ok(format!("{SCHEME}://{label}.rhtn.invalid"))
 }
 
@@ -80,13 +72,7 @@ pub fn inside(origin: &str, url: &str) -> bool {
 /// path rooted on the resource and not under `/.rhtn/`, which is the
 /// node's own and never a page's (`resource-requirements.md` §3.3).
 pub fn carried(method: &str, path: &str) -> Result<(), String> {
-    if !METHODS.contains(&method) {
-        return Err(format!("a method this frame does not carry: {method}"));
-    }
-    if !path.starts_with('/') || path.starts_with("/.rhtn/") {
-        return Err("a path is rooted on this resource and not under /.rhtn/".into());
-    }
-    Ok(())
+    shared::refused(method.to_string(), path.to_string()).map_or(Ok(()), Err)
 }
 
 /// **The application's own HTTP/1.1 request**, as the phone composes one
@@ -106,52 +92,12 @@ pub fn compose(method: &str, path: &str, media: Option<&str>, body: &[u8]) -> Ve
     out
 }
 
-/// What the delivery status of `wire-format.md` §11.1 says, in the
-/// phone's words.
-pub fn delivery(status: u64) -> String {
-    match status {
-        0 => "delivered".into(),
-        1 => "refused".into(),
-        2 => "the resource is unavailable".into(),
-        3 => "the request was malformed".into(),
-        4 => "no subtree acknowledgement covers you".into(),
-        5 => "no role of yours matches".into(),
-        n => format!("status {n}"),
-    }
-}
-
-/// **This client's sheet, which the page's own rules override**: the
-/// phone's, rule for rule. Every selector is a bare element, so anything
-/// the resource styles for itself wins on specificity alone.
-pub const SHEET: &str = "html{background:#1C1F24;color:#E8EAED;-webkit-text-size-adjust:100%}\
-body{margin:0;padding:16px;font:15px/1.5 -apple-system,Roboto,'Helvetica Neue',Arial,sans-serif}\
-h1{font-size:21px;margin:0 0 10px}\
-h2{font-size:17px;margin:18px 0 8px}\
-h3{font-size:15px;margin:16px 0 6px}\
-p,ul,ol,dl,blockquote,pre,table{margin:0 0 12px}\
-a{color:#5FB3A1}\
-small,figcaption{color:#9AA1AA}\
-hr{border:0;border-top:1px solid #23272E;margin:16px 0}\
-table{border-collapse:collapse;width:100%}\
-th,td{border-bottom:1px solid #23272E;padding:8px 6px;text-align:left}\
-th{color:#9AA1AA;font-weight:600;font-size:13px}\
-pre,code,kbd{font-family:'Roboto Mono',monospace;font-size:13px}\
-pre{overflow-x:auto;background:#15171A;padding:10px;border-radius:8px}\
-img,video,canvas,svg{max-width:100%;height:auto}\
-input,select,textarea,button{font:inherit;color:#E8EAED;background:#15171A;border:1px solid #3A3F47;border-radius:8px;padding:9px 10px}\
-button{background:#2E3540;min-height:44px}\
-blockquote{border-left:2px solid #23272E;padding-left:11px;color:#9AA1AA}";
-
 /// **The page as the frame loads it**: this client's sheet, then the
 /// resource's own markup unaltered — the phone's `styled`. The markup is
 /// not rewritten: a client that edited somebody else's document to make it
 /// safe would be asserting it understood the document.
 pub fn styled(markup: &str) -> String {
-    format!(
-        "<!doctype html><html><head><meta name=\"viewport\" \
-         content=\"width=device-width,initial-scale=1\"><style>{SHEET}</style></head>\
-         <body>{markup}</body></html>"
-    )
+    shared::styled(markup.to_string())
 }
 
 /// **The policy this client puts on every answer**, beside the page's
@@ -181,15 +127,6 @@ pub struct Served {
     /// The body.
     pub body: Vec<u8>,
 }
-
-/// The header a frame's answer carries where the kernel carried nothing,
-/// saying why in the phone's words: `rhtn.request` reads it as its
-/// `error`, percent-encoded, since a reason is not always ASCII.
-pub const CARRIED: &str = "rhtn-carried";
-
-/// The header marking an answer whose type was not declared, so
-/// `rhtn.request` says `media: null` as the phone's does.
-pub const UNDECLARED: &str = "rhtn-undeclared";
 
 /// **An answer that carried nothing**, said as text and named in
 /// [`CARRIED`].
@@ -458,16 +395,11 @@ pub fn served(answer: &ResourceAnswer, allowed: bool) -> Served {
 /// **Why an answer carried no page**, where it did not: not delivered,
 /// not readable, or nothing.
 pub fn undelivered(answer: &ResourceAnswer) -> Option<String> {
-    if answer.status != 0 {
-        return Some(format!("not delivered: {}", delivery(answer.status)));
-    }
-    if let Some(why) = &answer.unreadable {
-        return Some(format!("the answer could not be read: {why}"));
-    }
-    answer
-        .page
-        .is_none()
-        .then(|| "the resource answered with nothing".to_string())
+    shared::undelivered(
+        answer.status,
+        answer.unreadable.clone(),
+        answer.page.is_some(),
+    )
 }
 
 fn page_served(page: &ResourcePage, allowed: bool) -> Served {
@@ -615,14 +547,7 @@ pub fn bridge(origin: &str) -> String {
 
 /// Percent-encoding for a header value, as `decodeURIComponent` reads it.
 fn escape(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b' ' | b':' => {
-                (b as char).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
+    shared::escape(s.to_string())
 }
 
 #[cfg(test)]

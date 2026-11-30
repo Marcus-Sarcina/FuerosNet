@@ -6,6 +6,7 @@ import android.webkit.WebView
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import uniffi.rhtn_shell.frameLabel
 
 /**
  * **The two frames this app puts somebody else's markup in**, in one place
@@ -47,9 +48,6 @@ object Frames {
      */
     fun origin(by: String, resource: String): String = "http://${host(by, resource)}"
 
-    /** How many bytes of the digest a host's one label carries: 62 characters, and a label holds 63. */
-    const val LABEL: Int = 31
-
     /**
      * **The name that origin goes by**: one label under `localhost`, a
      * name every engine holds to be this device and no network resolves.
@@ -61,17 +59,9 @@ object Frames {
      * port, so the origin is the same at every start and what a page
      * stored under it is still there.
      */
-    fun host(by: String, resource: String): String {
-        val (who, what) = by.lowercase() to resource.lowercase()
-        require(keyhash(who)) { "an identity is 64 hex digits" }
-        require(keyhash(what)) { "a resource is 64 hex digits" }
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest("$who $what".toByteArray(Charsets.US_ASCII))
-        return digest.take(LABEL).joinToString("") { "%02x".format(it) } + ".localhost"
-    }
-
-    private fun keyhash(hex: String): Boolean =
-        hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }
+    // the label is `rhtn_shell::frame`'s, as every shell's is; the name
+    // round it is this engine's
+    fun host(by: String, resource: String): String = frameLabel(by, resource) + ".localhost"
 
     /**
      * **Where a frame's engine is sent with everything it would fetch for

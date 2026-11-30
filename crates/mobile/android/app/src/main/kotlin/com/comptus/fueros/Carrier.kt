@@ -7,6 +7,10 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import uniffi.rhtn_shell.frameEscape
+import uniffi.rhtn_shell.frameNames
+import uniffi.rhtn_shell.frameRefused
+import uniffi.rhtn_shell.frameUndelivered
 
 /**
  * **The one place a resource frame's engine can send anything**
@@ -53,14 +57,17 @@ object Carrier {
         val asked: ((Gateway.Answered) -> Unit)? = null,
     )
 
-    /** The methods a frame carries, as the desktop's does. */
-    val METHODS: List<String> = listOf("GET", "POST", "PUT", "PATCH", "DELETE")
+    // **the names every shell's frame shares are `rhtn_shell::frame`'s**
+    private val names = frameNames()
+
+    /** The methods a frame carries. */
+    val METHODS: List<String> = names.methods
 
     /** The header naming why the kernel carried nothing, as `rhtn.request` reads it. */
-    const val CARRIED: String = "rhtn-carried"
+    val CARRIED: String = names.carried
 
     /** The header marking an answer whose type was not declared. */
-    const val UNDECLARED: String = "rhtn-undeclared"
+    val UNDECLARED: String = names.undeclared
 
     /** The name the engine presents the secret under. */
     const val USER: String = "kernel"
@@ -197,18 +204,10 @@ object Carrier {
     }
 
     /** Why a request is not carried, or nothing where it is. */
-    fun refused(method: String, path: String): String? = when {
-        method !in METHODS -> "a method this frame does not carry: $method"
-        !path.startsWith("/") || path.startsWith("/.rhtn/") ->
-            "a path is rooted on this resource and not under /.rhtn/"
-        else -> null
-    }
+    fun refused(method: String, path: String): String? = frameRefused(method, path)
 
     /** Percent-encoding for a header value, as `decodeURIComponent` reads it. */
-    fun escape(s: String): String = s.toByteArray(Charsets.UTF_8).joinToString("") { b ->
-        val c = b.toInt().toChar()
-        if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "-_.~ :") c.toString() else "%%%02X".format(b)
-    }
+    fun escape(s: String): String = frameEscape(s)
 
     private fun message(status: Int, headers: List<Pair<String, String>>, body: ByteArray): ByteArray {
         val head = StringBuilder("HTTP/1.1 $status ${if (status in 200..299) "OK" else "Answered"}\r\n")
@@ -270,10 +269,8 @@ object Carrier {
     /** What the kernel's answer comes to, for the engine. */
     fun answered(a: Gateway.Answered?): ByteArray {
         if (a == null) return notCarried("the kernel did not carry the request")
-        if (a.status.toInt() != 0) return notCarried("not delivered: ${ResourcePage.delivery(a.status)}")
-        a.unreadable?.let { return notCarried("the answer could not be read: $it") }
-        val p = a.page ?: return notCarried("the resource answered with nothing")
-        return page(p)
+        frameUndelivered(a.status, a.unreadable, a.page != null)?.let { return notCarried(it) }
+        return page(a.page ?: return notCarried("the resource answered with nothing"))
     }
 
     private fun one(socket: Socket) {

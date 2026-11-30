@@ -36,8 +36,8 @@ four read-only inventories:
 | 2 | Sizing | in the working tree: `shell/src/sizing.rs`, 8 tests; `launch_pickers` returns both lists with their lines and the words beneath, so the phone's screen sets adapters and no more; `Sizing.kt` removed. Not carried, the phone never calling them: `described`, `picked`, `whyAbsent` |
 | 3 | Acts | done, `53d1be00` (21 crate tests, desktop's 5 act tests unchanged, 436 phone tests): `shell/src/acts.rs` with the declaration, the scoped lookup, the form (`opened`), the lists for a member and an expiry, `checked`, `next` and the screen's words; `Acts.kt` removed and `ActActivity` draws the form; the desktop's `operate.rs` re-exports the types and keeps adapters for its page. Not shared, and why: the desktop's `form` (it zeroizes the body), its page HTML and scripts (its view), and its sentences about what it brings (the phone refreshes the runner by itself before a host-key act and the desktop does not, a behaviour and not a wording) |
 | 4 | Threads | done, `e7e96262`: `ffi/src/threads.rs` (5 tests), six `Participant` calls, `Storage` with `append`/`size`/`read_at` (no default bodies: uniffi refuses them on an exported trait, so nine Rust test shells and the round-trip fixture implement them); `Threads.kt` is the six calls, `desktop/src/threads.rs` the window's use (4 tests) with `unverified` held in memory; `Desk` takes `dm/<name>` and no other directory; the Kotlin round trip appends, pages and reads the index through the binding. `light-client-requirements.md` §9's 2026-11-14 sentence ("the application's conversation store is the first use of it") restated: the store is the kernel's own. **Told to him with the old words quoted** |
-| 5 | Offering | done (this commit): `shell/src/offering.rs` (what is shown, what the two fields start as, the hints the install opens with, the words; 2 tests); the phone's screen draws it, and shows the kernel's own refusal sentence where it had shown the binding's `reason=` in front; the desktop shows the phone's narration and sends a port where the offering suggests none (7460) |
-| 6 | Frame | not started; what is pure and agrees first |
+| 5 | Offering | done, `28a4936d`: `shell/src/offering.rs` (what is shown, what the two fields start as, the hints the install opens with, the words; 2 tests); the phone's screen draws it, and shows the kernel's own refusal sentence where it had shown the binding's `reason=` in front; the desktop shows the phone's narration and sends a port where the offering suggests none (7460) |
+| 6 | Frame | part 1 of 3 in the working tree (`shell/src/frame.rs`, 4 tests): label, methods, header names, request rule, header escape, delivery words, undelivered reasons, sheet, `styled`. The phone's 32-bit read of a delivery status is not carried. Parts 2 and 3 as planned below |
 | 7 | The desktop's own pairing exchange and seed derivation | not started, not inventoried |
 
 ## Threads: where it goes (designed and built 2026-11-29)
@@ -71,6 +71,37 @@ the kernel, behind the ffi:
 Phone behaviours that carry under "Android wins" [author, 2026-11-29: "Yes,
 continue on those assumptions."]: a message that could not be kept is shown and sent;
 "unverified" does not survive a restart.
+
+## Frame: the plan (2026-11-29, not built)
+
+Three steps, each its own commit, smallest first.
+
+1. **What both shells already agree on**, into `rhtn_shell::frame`: the origin's
+   label (the digest input, 31 bytes as 62 hex, the validation and both error
+   sentences; each shell still writes its own scheme and suffix round it, since
+   the engines differ), the five methods, the header names `rhtn-carried` and
+   `rhtn-undeclared`, the method-and-path rule with its two refusals, the header
+   escape, the three reasons, the delivery words, the stylesheet and `styled`.
+   The digest is SHA-256: the shared crate has no dependency for it and the
+   phone uses the JVM's, so either the crate takes `sha2` or the label is the
+   kernel's to compute (`rhtn_ffi::native::sha256` exists; whether it is exported
+   to Kotlin was not confirmed).
+2. **The phone's page policy**, which the desktop has in other words or not at
+   all: `showing`, `runs`, `said`, `asking`, `frameSays`, `provenance`, the
+   script question, `engineStatus`, the two navigation rules. These read the
+   kernel's `ResourceAnswer`, `PageShape` and `ResourcePage`, which are ffi
+   records and which `Gateway.kt` copies by hand (`Shape`, `Page`, `Answered`,
+   `Ask`). The shared crate cannot name ffi types, so **the records move to
+   `rhtn-model` first**, which `Robot/implementation-plan.md`'s model section
+   lists as owed from its first stage.
+3. **What stays per shell and why**, said in each: the proxy and its secret
+   (phone), the custom scheme and the client content-security policy (desktop),
+   the engine preferences, the injected script's publication.
+
+Not decided by "Android wins" and to put to him when reached: the desktop
+declines a live session where the phone supports one, and the phone bounds a
+body at 16 MiB where the desktop has no bound. Those are features one shell
+lacks, not two wordings of one rule.
 
 ## Differences found, by piece
 
