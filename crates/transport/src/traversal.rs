@@ -550,7 +550,7 @@ pub async fn connect_direct(
             if tokio::time::Instant::now() >= due
                 && let Some(c) = next.next()
             {
-                if let Ok(connecting) = crate::tls::dial(endpoint, &me, pins, peer, c.addr) {
+                if let Ok(connecting) = crate::tls::dial_direct(endpoint, &me, pins, peer, c.addr) {
                     log.push(Event::Dialled {
                         addr: c.addr,
                         at_ms: since(),

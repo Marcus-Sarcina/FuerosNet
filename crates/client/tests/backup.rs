@@ -85,6 +85,9 @@ fn contents(w: &mut World) -> (Contents, [u8; 32]) {
             records: vec![rec.bytes.clone()],
             store,
             provider: None,
+            agreed: Vec::new(),
+            threads: Vec::new(),
+            extras: Default::default(),
         },
         rec.txid,
     )
@@ -474,11 +477,30 @@ fn a_store_written_before_locators_were_kept_still_opens() {
         stage: rhtn_client::store::Stage::MoveOffered,
     };
     st.transfers.insert(t.id(), t);
+    st.operator_instances.insert(
+        "67.205.185.130:7449".into(),
+        rhtn_model::OperatorInstance {
+            at: "67.205.185.130:7449".into(),
+            subnet: Some("a".repeat(64)),
+            label: "Malkovich Reach".into(),
+            provider: "digitalocean".into(),
+            remote_id: "624811523".into(),
+            runner: 3,
+            unassigned: false,
+            endpoint: "67.205.185.130:7431".into(),
+            asn: Some(14061),
+            zone: "nyc1".into(),
+            host_key: Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest".into()),
+            token: Some("tok".into()),
+            visited_ms: 1_800_000_000_000,
+        },
+    );
+    st.invited.insert([9u8; 32], "67.205.185.130:7431".into());
     let seven = st.encode();
     let back = ClientStore::decode(&seven).expect("the current shape opens");
     assert_eq!(
         back, st,
-        "and round-trips, contacts, direct hints, held blobs, the default alias, the placements and the transfers included"
+        "and round-trips, contacts, direct hints, held blobs, the default alias, the placements, the transfers, the operator instances and the invitations included"
     );
 
     // the same store as the earlier shapes wrote it: the first six
@@ -486,7 +508,21 @@ fn a_store_written_before_locators_were_kept_still_opens() {
     // kept (2026-10-15); the first nine, before the direct hints and the
     // blobs held for peers (2026-10-24)
     let items = rhtn_codec::cbor::array_item_ranges(&seven, 0).unwrap();
-    assert_eq!(items.len(), 14);
+    assert_eq!(items.len(), 16);
+    // the fourteen-shape, before operator instances and invitations
+    // (2026-11-30): opens with none, its transfers kept
+    let mut fourteen_shape = Vec::new();
+    rhtn_codec::encode::emit_array_head(&mut fourteen_shape, 14);
+    for r in &items[..14] {
+        fourteen_shape.extend_from_slice(&seven[r.clone()]);
+    }
+    let opened = ClientStore::decode(&fourteen_shape).expect("the fourteen-shape opens");
+    assert_eq!(opened.transfers, st.transfers, "with its transfers");
+    assert!(
+        opened.operator_instances.is_empty(),
+        "and no operator instances"
+    );
+    assert!(opened.invited.is_empty(), "and no invitations");
     // the thirteen-shape, before the transfers (2026-11-28): opens with
     // none, its placements kept
     let mut thirteen_shape = Vec::new();
@@ -572,4 +608,344 @@ fn a_store_written_before_locators_were_kept_still_opens() {
         five.extend_from_slice(&seven[r.clone()]);
     }
     assert!(ClientStore::decode(&five).is_none());
+}
+
+/// **Backup restore brings back serving-node agreements, in-memory `known`
+/// contacts, and DM-thread snapshots** [bench, 2026-11-30]: a restored client
+/// immediately knows where to attach, verifies contacts' profiles without a
+/// restart, and recovers every thread file.
+#[test]
+fn backup_restore_recovers_agreed_nodes_known_contacts_and_dm_threads() {
+    let alice = id("alice");
+    let bob = id("bob");
+    let mut c = fresh("alice", 1_790_000_000_000);
+    c.store.contacts.insert(
+        bob.public.keyhash,
+        rhtn_client::contacts::Contact::new(
+            bob.public.key_material(),
+            rhtn_client::contacts::How::Counterparty,
+            1_800_000_000,
+        ),
+    );
+    let node_kh = alice.public.keyhash;
+    c.agree_to(node_kh, vec!["137.184.194.43:7431".into()]);
+    let dm_snap = vec![
+        ("dm/index".to_string(), br#"[{"peer":"bob"}]"#.to_vec()),
+        ("dm/bob".to_string(), b"0\t{\"mine\":true}\n".to_vec()),
+    ];
+    let blob = c
+        .export_with_threads(dm_snap.clone())
+        .expect("export with agreed + threads");
+
+    // Restore onto a wiped device knowing nobody yet.
+    let mut restored = fresh("alice", 1_790_000_000_000);
+    assert!(restored.agreed().is_empty());
+    let (contents, _discarded) = restored.import(&blob).expect("import");
+    let (_records, restored_threads) = restored
+        .install_returning_threads(contents)
+        .expect("install");
+
+    assert_eq!(restored_threads, dm_snap, "DM snapshot round-trips");
+    assert_eq!(
+        restored.agreed(),
+        vec![(node_kh, vec!["137.184.194.43:7431".to_string()])],
+        "agreed serving node restored automatically"
+    );
+    assert!(
+        restored
+            .known
+            .iter()
+            .any(|k| k.keyhash == bob.public.keyhash),
+        "install re-derives `known` from restored contacts immediately"
+    );
+
+    // Pre-6-field operator backup fallback: empty `agreed` with an assigned
+    // operator instance in `ClientStore` still recovers the operator's own
+    // serving agreement.
+    let mut legacy = fresh("alice", 1_790_000_000_000);
+    let (mut old_contents, _) = legacy.import(&blob).expect("import");
+    old_contents.agreed.clear();
+    old_contents.store.operator_instances.insert(
+        "137.184.194.43".into(),
+        rhtn_model::OperatorInstance {
+            at: "137.184.194.43".into(),
+            label: "137.184.194.43".into(),
+            endpoint: "137.184.194.43:7431".into(),
+            provider: "digitalocean".into(),
+            remote_id: "12345".into(),
+            unassigned: false,
+            ..Default::default()
+        },
+    );
+    legacy.install(old_contents).expect("legacy install");
+    assert_eq!(
+        legacy.agreed(),
+        vec![(node_kh, vec!["137.184.194.43:7431".to_string()])],
+        "legacy 5-field operator backup falls back to operator_instances"
+    );
+}
+
+/// **Multi-subnet, non-operator, and all-contact-classes backup restore**
+/// [bench, 2026-11-30]: proves restoration treats neither subnets nor serving
+/// nodes as singletons — restoring multiple active subnets (operator, patron-
+/// served non-operator, and unmet-grandpatron-served non-operator via
+/// `payload.carried`), pending relocations, per-subnet Boards (including a
+/// past subnet's), horizon state, and every contact category (multi-horizon,
+/// past-subnet, met-without-subnet, and introduced-without-subnet).
+#[test]
+fn backup_restore_handles_multiple_subnets_non_operator_nodes_and_all_contact_classes() {
+    let alice = id("alice");
+    let patron_b = id("patron_b");
+    let grandpatron_c = id("grandpatron_c");
+    let horizon_b = id("horizon_b");
+    let horizon_c = id("horizon_c");
+    let past_peer = id("past_peer");
+    let met_no_subnet = id("met_no_subnet");
+    let introduced_no_subnet = id("introduced_no_subnet");
+
+    let mut c = fresh("alice", 1_790_000_000_000);
+
+    // 1. Multiple serving-node agreements: own operator node, patron's node,
+    //    and an unmet grandpatron's node whose key lives ONLY in `payload.carried`.
+    c.agree_to(alice.public.keyhash, vec!["10.0.0.1:7431".into()]);
+    c.agree_to(patron_b.public.keyhash, vec!["10.0.0.2:7431".into()]);
+    c.agree_to(grandpatron_c.public.keyhash, vec!["10.0.0.3:7431".into()]);
+    c.payload.carried.insert(
+        grandpatron_c.public.keyhash,
+        grandpatron_c.public.key_material(),
+    );
+
+    // 2. Per-subnet anchor -> serving node mappings and per-peer last_from routing.
+    let anchor_a = alice.public.keyhash;
+    let anchor_b = patron_b.public.keyhash;
+    let anchor_c = grandpatron_c.public.keyhash;
+    c.serve_at(anchor_a, alice.public.keyhash);
+    c.serve_at(anchor_b, patron_b.public.keyhash);
+    c.serve_at(anchor_c, grandpatron_c.public.keyhash);
+    c.payload
+        .last_from
+        .insert(horizon_b.public.keyhash, anchor_b);
+    c.payload
+        .last_from
+        .insert(horizon_c.public.keyhash, anchor_c);
+
+    // 3. Pending relocation on one subnet node.
+    let subnet_b_id = [0xbb; 32];
+    c.offer_relocation(
+        patron_b.public.keyhash,
+        "10.0.0.22:7431".into(),
+        Some(subnet_b_id),
+        Some("Patron B".into()),
+    );
+
+    // 4. All contact classes (with verified EncryptionKeys so each is sealable):
+    let add_contact = |store: &mut ClientStore,
+                       who: &rhtn_crypto::SigningIdentity,
+                       how: rhtn_client::contacts::How,
+                       alias: &str,
+                       at: u64| {
+        let mut ct = rhtn_client::contacts::Contact::new(who.public.key_material(), how, at);
+        ct.alias = Some(alias.into());
+        ct.encryption_key = Some(rhtn_crypto::encryption_key::own(who));
+        store.contacts.insert(who.public.keyhash, ct);
+    };
+    add_contact(
+        &mut c.store,
+        &patron_b,
+        rhtn_client::contacts::How::Counterparty,
+        "Patron B",
+        100,
+    );
+    add_contact(
+        &mut c.store,
+        &horizon_b,
+        rhtn_client::contacts::How::Horizon,
+        "Horizon B",
+        101,
+    );
+    add_contact(
+        &mut c.store,
+        &horizon_c,
+        rhtn_client::contacts::How::Horizon,
+        "Horizon C",
+        102,
+    );
+    add_contact(
+        &mut c.store,
+        &past_peer,
+        rhtn_client::contacts::How::Counterparty,
+        "Past Subnet Peer",
+        103,
+    );
+    add_contact(
+        &mut c.store,
+        &met_no_subnet,
+        rhtn_client::contacts::How::Counterparty,
+        "Met No Subnet",
+        104,
+    );
+    add_contact(
+        &mut c.store,
+        &introduced_no_subnet,
+        rhtn_client::contacts::How::Introduced,
+        "Introduced No Subnet",
+        105,
+    );
+    // Note: grandpatron_c is deliberately NOT in store.contacts!
+
+    // 5. A past subnet's Board post preserved across restore.
+    let past_subnet_id = [0x44; 32];
+    let past_pos = rhtn_archive::tx::Locator::root_in(
+        alice.public.keyhash,
+        rhtn_archive::tx::Seqno {
+            series: 1,
+            counter: 0,
+        },
+        Some(past_subnet_id),
+    );
+    let post_bytes = rhtn_archive::board::Post::build(
+        &rhtn_archive::board::Writer::own(&alice, &alice.public.key_material()),
+        &rhtn_archive::board::Draft {
+            position: &past_pos,
+            up: 2,
+            down: 2,
+            written_at: 1_790_000_000,
+            thread: None,
+            title: Some("Past subnet note"),
+            text: "Survives device loss",
+            alias: Some("Alice"),
+        },
+    )
+    .expect("build board post");
+    let mut past_pool = rhtn_client::board::Pool::new(rhtn_client::board::POOL_BYTES);
+    past_pool.take(
+        &past_subnet_id,
+        &alice.public.keyhash,
+        &post_bytes,
+        1_790_000_000,
+        None,
+    );
+    past_pool.delivered(&alice.public.keyhash, 99);
+    // Encode the single-pool board relation directly via Client::restore_board.
+    let mut board_blob = Vec::new();
+    rhtn_codec::encode::emit_array_head(&mut board_blob, 2);
+    rhtn_codec::encode::emit_uint(&mut board_blob, 1);
+    rhtn_codec::encode::emit_array_head(&mut board_blob, 1);
+    rhtn_codec::encode::emit_array_head(&mut board_blob, 2);
+    rhtn_codec::encode::emit_bstr(&mut board_blob, &past_subnet_id);
+    rhtn_codec::encode::emit_bstr(&mut board_blob, &past_pool.encode());
+    assert_eq!(c.restore_board(&board_blob), Some(1));
+
+    // 6. Horizon seen fact preserved.
+    c.horizon.restore_seen([0x77; 32], 1_790_000_123);
+
+    // Export & restore onto a wiped device knowing nobody.
+    let dm_snap = vec![
+        (
+            "dm/index".to_string(),
+            br#"[{"peer":"p1"},{"peer":"p2"}]"#.to_vec(),
+        ),
+        ("dm/p1".to_string(), b"0\t{\"mine\":true}\n".to_vec()),
+        ("dm/p2".to_string(), b"0\t{\"mine\":false}\n".to_vec()),
+    ];
+    let blob = c.export_with_threads(dm_snap.clone()).expect("export");
+
+    let mut restored = fresh("alice", 1_790_000_000_000);
+    let (contents, _) = restored.import(&blob).expect("import");
+    let (_, restored_threads) = restored
+        .install_returning_threads(contents)
+        .expect("install");
+
+    assert_eq!(restored_threads, dm_snap, "all DM threads restored");
+
+    // All 3 agreed nodes (operator + patron + unmet grandpatron) restored.
+    let agreed: std::collections::BTreeMap<_, _> = restored.agreed().into_iter().collect();
+    assert_eq!(agreed.len(), 3, "all three subnet serving nodes restored");
+    assert_eq!(
+        agreed.get(&alice.public.keyhash),
+        Some(&vec!["10.0.0.1:7431".to_string()])
+    );
+    assert_eq!(
+        agreed.get(&patron_b.public.keyhash),
+        Some(&vec!["10.0.0.2:7431".to_string()])
+    );
+    assert_eq!(
+        agreed.get(&grandpatron_c.public.keyhash),
+        Some(&vec!["10.0.0.3:7431".to_string()])
+    );
+
+    // Unmet grandpatron's key material restored into BOTH `payload.carried` and `known`!
+    assert_eq!(
+        restored.payload.carried.get(&grandpatron_c.public.keyhash),
+        Some(&grandpatron_c.public.key_material()),
+        "unmet grandpatron carried material preserved"
+    );
+    assert!(
+        restored
+            .known
+            .iter()
+            .any(|k| k.keyhash == grandpatron_c.public.keyhash),
+        "unmet grandpatron pinned in known for TLS verification"
+    );
+
+    // Multi-subnet serving_at, last_from, and pending relocations restored.
+    let serving: std::collections::BTreeMap<_, _> = restored.serving_at().into_iter().collect();
+    assert_eq!(serving.get(&anchor_a), Some(&alice.public.keyhash));
+    assert_eq!(serving.get(&anchor_b), Some(&patron_b.public.keyhash));
+    assert_eq!(serving.get(&anchor_c), Some(&grandpatron_c.public.keyhash));
+    assert_eq!(
+        restored.last_from(&horizon_b.public.keyhash),
+        Some(anchor_b)
+    );
+    assert_eq!(
+        restored.last_from(&horizon_c.public.keyhash),
+        Some(anchor_c)
+    );
+    assert_eq!(
+        restored.relocation(&patron_b.public.keyhash).map(|r| r.to),
+        Some("10.0.0.22:7431".to_string()),
+        "pending relocation restored"
+    );
+
+    // Past subnet's Board post restored intact.
+    let threads = restored.board_threads_held(&past_subnet_id);
+    assert_eq!(threads.len(), 1, "past subnet board thread restored");
+    assert_eq!(threads[0].title.as_deref(), Some("Past subnet note"));
+
+    // Horizon seen fact restored.
+    assert!(
+        restored
+            .horizon
+            .seen()
+            .iter()
+            .any(|(t, _)| *t == [0x77; 32]),
+        "horizon seen state restored"
+    );
+
+    // Every contact class restored into `contacts_held()` (all sealable) and `known`.
+    let held: std::collections::BTreeMap<_, _> = restored
+        .contacts_held()
+        .into_iter()
+        .map(|ct| (ct.keyhash, ct))
+        .collect();
+    for (label, who) in [
+        ("patron_b", &patron_b),
+        ("horizon_b", &horizon_b),
+        ("horizon_c", &horizon_c),
+        ("past_peer", &past_peer),
+        ("met_no_subnet", &met_no_subnet),
+        ("introduced_no_subnet", &introduced_no_subnet),
+    ] {
+        let row = held
+            .get(&who.public.keyhash)
+            .unwrap_or_else(|| panic!("{label} missing from contacts_held"));
+        assert!(row.sealable, "{label} must remain sealable after restore");
+        assert!(
+            restored
+                .known
+                .iter()
+                .any(|k| k.keyhash == who.public.keyhash),
+            "{label} must be in known after restore"
+        );
+    }
 }

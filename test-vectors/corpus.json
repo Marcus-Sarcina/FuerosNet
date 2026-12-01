@@ -1,9 +1,9 @@
 {
  "format": "rhtn-test-corpus/1",
  "pins": {
-  "wire-format.md": "8c567414b6fb425e7c45943c87f5b255dac7c64f19e6de535f5fbcf6beffe2d7",
+  "wire-format.md": "32b5d3bcebfd38a48eda3de9a648e48c3c95a9bfb9970a5797a6caa560063e44",
   "network-design.md": "24b8e109a7077ce306528285286a880a434da3e3a99a8d63ec2b6f088b6967fc",
-  "light-client-requirements.md": "fb14ff60eafd601d72a9e1094195181e57e2ab049723fc04382fb9ff8b68b3c7"
+  "light-client-requirements.md": "5be615346fbed970e6fec27e28ecf46ddf65ca79ddd2e6f0b3460b5aa726abde"
  },
  "classes": {
   "bytes": "hex is the complete input",

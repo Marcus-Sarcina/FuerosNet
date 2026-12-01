@@ -72,17 +72,13 @@ class AndroidShell(
         .apply { mkdirs() }
     private val rng = SecureRandom()
 
-    /** The selfie camera for D4, opened on first frame and closed when the
-     *  meeting ends. Held here because the kernel calls [capture] on its
-     *  own thread and this side owns the camera's lifecycle. */
-    @Volatile private var face: FaceCamera? = null
-
     // D4: one frame of the counterparty per prompt, on the selfie camera.
     // The camera opens on the first prompt of the sequence and the meeting
-    // closes it; an empty frame is a capture that did not happen, which the
-    // kernel's template-length check fails rather than seals.
+    // closes it via [FaceCaptureHolder.release]; an empty frame is a capture
+    // that did not happen, which the kernel's template-length check fails
+    // rather than seals.
     override fun capture(ask: Ask): ByteArray {
-        val cam = face ?: FaceCamera(appContext).also { face = it }
+        val cam = FaceCaptureHolder.acquire { FaceCamera(appContext) }
         // **a camera that will not open is asked again**: the selfie
         // camera the exchange just closed can still be held when the first
         // prompt arrives, and the platform says "disabled by policy" or
@@ -111,16 +107,15 @@ class AndroidShell(
      *  cannot give once open is an absent face, which is what the loop is
      *  there to notice. */
     override fun probe(): ByteArray {
-        val cam = face ?: FaceCamera(appContext).also { face = it }
+        val cam = FaceCaptureHolder.acquire { FaceCamera(appContext) }
         cam.open()?.let { Timber.w("face camera (probe): %s", it) }
         return cam.frame()
     }
 
-    /** The meeting is over: give the camera back. Called by the Kernel when
-     *  a ceremony stops or finishes. */
+    /** The meeting is over: give the camera back. Releases the process-wide
+     *  [FaceCaptureHolder] regardless of which scoped [AndroidShell] opened it. */
     fun endCapture() {
-        face?.close()
-        face = null
+        FaceCaptureHolder.release()
     }
 
     override fun nowMs(): ULong = System.currentTimeMillis().toULong()
@@ -322,19 +317,59 @@ class AndroidShell(
         return gen.generateKey()
     }
 
-    private companion object {
+    companion object {
+        /** Release the active D4 face camera across all [AndroidShell]
+         *  instances ([FaceCaptureHolder]). */
+        fun endCapture() = FaceCaptureHolder.release()
+
         /** The name the wrapped storage key is kept under. */
-        const val CUSTODY = "custody"
+        private const val CUSTODY = "custody"
         /** Android's own key store provider. */
-        const val KEYSTORE = "AndroidKeyStore"
+        private const val KEYSTORE = "AndroidKeyStore"
         /** The alias of the key that wraps the kernel's storage key. */
-        const val KEY_ALIAS = "fueros.kernel.at-rest"
+        private const val KEY_ALIAS = "fueros.kernel.at-rest"
         /** The wrapping transform. */
-        const val TRANSFORM = "AES/GCM/NoPadding"
+        private const val TRANSFORM = "AES/GCM/NoPadding"
         /** The nonce's length, as GCM wants it. */
-        const val IV_BYTES = 12
+        private const val IV_BYTES = 12
         /** The tag's length in bits. */
-        const val TAG_BITS = 128
+        private const val TAG_BITS = 128
+    }
+}
+
+/**
+ * Process-wide owner of the single physical selfie camera used for D4
+ * capture and continuity probes.
+ *
+ * **Shared across all [AndroidShell] instances** [bench, 2026-11-30]:
+ * [Attachments.bringUp] stores an unscoped device shell in [Gateway.shell],
+ * whereas each loaded identity receives its own scoped
+ * `AndroidShell(app, scope)` in [Identities]. Keeping `face` as an instance
+ * field meant `Gateway.shell?.endCapture()` always closed `null`, leaving
+ * the scoped shell's `FaceCamera` streaming Camera ID 1 forever after every
+ * ceremony — draining battery and causing the next ceremony's rear QR scan
+ * to fail with `Too many cameras already open, cannot open camera "0"` on
+ * single-camera HAL hardware (4VC).
+ */
+internal object FaceCaptureHolder {
+    interface FaceHandle {
+        fun open(): String?
+        fun frame(): ByteArray
+        fun close()
+    }
+
+    private val lock = Any()
+    private var active: FaceHandle? = null
+
+    fun acquire(factory: () -> FaceHandle): FaceHandle = synchronized(lock) {
+        active ?: factory().also { active = it }
+    }
+
+    fun release() {
+        val h = synchronized(lock) {
+            active.also { active = null }
+        }
+        h?.close()
     }
 }
 

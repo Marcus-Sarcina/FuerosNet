@@ -361,19 +361,16 @@ async fn a_daemon_answers_a_resolution_from_the_topology_it_was_pushed() {
         last.unwrap_or_default()
     );
 
-    // **a party that attaches late is handed the current state and this
-    // node's own acts** [author, 2026-09-23].  §10.1.3 makes reconciliation
-    // a replay of the same frames, and what P holds of a transaction it was
-    // not a party to is that it stored it and the table it produced: N's
-    // adoption, which P countersigned, is replayed from P's own archive,
-    // and C's, which P only witnessed, is fetched from a party to it (§7.9).
-    // What P replays of its own acts it keeps apart from its archive: the
-    // archive is a chain and refuses a record whose predecessors it lacks,
-    // and what replay wants is the act.
+    // **a party that attaches late is handed the current state, this node's
+    // own acts, and the current relationship records in force in its horizon**
+    // (`wire-format.md` §10.1.3, `infra-client-requirements.md` §4.3) [author,
+    // 2026-11-30]: `c_adopt` is a live relationship in P's horizon, so P keeps
+    // it in `kept` and replays it to late-attaching clients so they discover
+    // their full trust horizon as contacts.
     let mut late = attach_to("w2", kh("alice"), p_addr).await;
     assert!(
-        !awaits(&mut late, c_adopt.txid, 3_000).await,
-        "a third party's act is not replayed: P no longer holds one to replay"
+        awaits(&mut late, c_adopt.txid, 3_000).await,
+        "a current horizon relationship in force is replayed to late-attaching clients"
     );
 
     // a subject in no record it holds is a failure it can state, not a hang

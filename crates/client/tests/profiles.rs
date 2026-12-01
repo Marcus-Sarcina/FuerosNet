@@ -215,3 +215,149 @@ fn a_chosen_name_is_published_and_appears_in_no_record() {
         );
     }
 }
+
+/// **Full trust-horizon contacts (`light-client-requirements.md` §4.3)**
+/// [author, 2026-11-30]: a client (dave, adopted by alice) that has never met
+/// bob (alice's other child) or carol (bob's child) receives their adoptions
+/// via `TopologyPush` — even out of order (carol before bob) — pins their
+/// verified `KeyMaterial`, records them as `How::Horizon` contacts, fetches
+/// their `KIND_OWN` profiles carrying field 8 (`EncryptionKey`), and can seal
+/// a direct message to carol without meeting or scanning a card.
+#[test]
+fn propagated_horizon_members_become_sealable_contacts_and_can_be_messaged() {
+    let mut s = setup(&["alice", "bob", "carol", "c1", "w1", "w2"]);
+    // alice adopts c1 first, then bob, then bob adopts carol.
+    // c1 never meets bob or carol and starts knowing neither's key material.
+    let _c1_adopt = s.adopted("c1", "alice", "w1", 1);
+    s.stranger("c1", "bob");
+    s.stranger("c1", "carol");
+    let bob_adopt = s.adopted("bob", "alice", "w1", 1);
+    let carol_adopt = s.adopted("carol", "bob", "w1", 1);
+    let subnet = s.client("alice").subnets()[0];
+
+    let bob_bytes = s
+        .client("alice")
+        .store
+        .records
+        .get(&bob_adopt)
+        .expect("bob adoption")
+        .clone();
+    let carol_bytes = s
+        .client("bob")
+        .store
+        .records
+        .get(&carol_adopt)
+        .expect("carol adoption")
+        .clone();
+
+    // Deliver out of order: carol's adoption arrives before bob's.
+    // c1 does not yet know bob, so carol parks as Pending and is NOT pinned.
+    let took_carol = s.client("c1").take_propagated(&carol_bytes);
+    assert_eq!(took_carol, rhtn_client::horizon::Took::Pending);
+    assert!(
+        !s.client("c1")
+            .contacts_held()
+            .iter()
+            .any(|c| c.keyhash == kh("carol")),
+        "unverified pending adoption must not add carol as a contact"
+    );
+
+    // Now bob's adoption arrives (signed by alice, whom c1 already pins).
+    // That verifies bob, adds bob as How::Horizon, AND cascades to release
+    // carol's parked adoption and add carol as How::Horizon.
+    let took_bob = s.client("c1").take_propagated(&bob_bytes);
+    assert_eq!(took_bob, rhtn_client::horizon::Took::Applied);
+
+    let contacts = s.client("c1").contacts_held();
+    let bob_c = contacts
+        .iter()
+        .find(|c| c.keyhash == kh("bob"))
+        .expect("bob added as horizon contact");
+    let carol_c = contacts
+        .iter()
+        .find(|c| c.keyhash == kh("carol"))
+        .expect("carol added via pending cascade as horizon contact");
+    assert_eq!(bob_c.how, rhtn_model::How::Horizon);
+    assert_eq!(carol_c.how, rhtn_model::How::Horizon);
+    assert!(
+        !bob_c.sealable,
+        "not sealable before profile with EncryptionKey arrives"
+    );
+    assert!(!carol_c.sealable);
+
+    // c1's missing_profile_requests asks for BOTH bob and carol in `subnet`.
+    let missing: Vec<rhtn_archive::profile::ProfileRequest> = s
+        .client("c1")
+        .missing_profile_requests()
+        .iter()
+        .filter_map(|m| match m {
+            Msg::ProfileRequest(b) => rhtn_archive::profile::ProfileRequest::decode(b).ok(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        missing
+            .iter()
+            .any(|r| r.subject == kh("bob") && r.subnet == subnet),
+        "c1 asks for bob's profile: {missing:?}"
+    );
+    assert!(
+        missing
+            .iter()
+            .any(|r| r.subject == kh("carol") && r.subnet == subnet),
+        "c1 asks for carol's profile: {missing:?}"
+    );
+
+    // Carol publishes her KIND_OWN profile (automatically includes field 8
+    // EncryptionKey), and c1 ingests the ProfileReply.
+    let carol_pub = s
+        .client("carol")
+        .publish_profile(subnet, rhtn_archive::profile::KIND_OWN, "Carol", None)
+        .expect("carol publishes profile");
+    let carol_profile_bytes = carol_pub
+        .iter()
+        .find_map(|m| match m {
+            Msg::PublishProfile(b) => Some(b.clone()),
+            _ => None,
+        })
+        .expect("PublishProfile message");
+    let parsed_carol = Profile::parse(&carol_profile_bytes).expect("parse carol profile");
+    assert!(
+        parsed_carol.encryption_key.is_some(),
+        "KIND_OWN profile carries field 8 EncryptionKey"
+    );
+
+    let reply = rhtn_archive::profile::ProfileReply {
+        nonce: [7u8; 16],
+        profile: Some(carol_profile_bytes),
+        code: None,
+    }
+    .encode();
+    assert!(
+        s.client("c1")
+            .take_profile_reply(&reply)
+            .expect("c1 takes carol's profile reply"),
+        "profile reply accepted"
+    );
+
+    let carol_after = s
+        .client("c1")
+        .contacts_held()
+        .into_iter()
+        .find(|c| c.keyhash == kh("carol"))
+        .expect("carol contact");
+    assert_eq!(carol_after.alias.as_deref(), Some("Carol"));
+    assert!(carol_after.sealable, "carol is now sealable for DMs");
+
+    // c1 can now reseal a direct message to carol (requests node key rather
+    // than failing with NoEncryptionKey).
+    let dm = rhtn_client::payload::wrap(rhtn_client::payload::KIND_APPLICATION, b"hello carol");
+    let msgs = s
+        .client("c1")
+        .reseal(kh("carol"), dm)
+        .expect("c1 can seal a DM to horizon contact carol");
+    assert!(
+        matches!(msgs.as_slice(), [Msg::NodeKeyRequest(ks)] if ks == &[kh("carol")]),
+        "reseal proceeds to fetch carol's node key: {msgs:?}"
+    );
+}

@@ -44,7 +44,7 @@ class ThreadsTest {
     @Test
     fun the_shell_wires_the_store_per_identity_and_opens_a_thread_lazily() {
         val k = source("Attachments.kt")
-        assertTrue("the store is not each identity's own kernel's", k.contains("return Threads(p).also { stores[by] = it }"))
+        assertTrue("the store is not each identity's own kernel's", k.contains("Gateway.loaded[by]?.let { Threads(it) }"))
         assertTrue("the index is not restored per identity at bring-up", k.contains("front.restore(h.id, s.index())"))
         val c = source("ConversationActivity.kt")
         assertTrue("a conversation does not open its thread lazily", c.contains("Gateway.front.open("))

@@ -103,27 +103,182 @@ object OperatorStore {
         i.zone,
     ).joinToString("\t")
 
-    /** The instances this identity administers. */
-    fun instances(context: Context, by: String): List<Instance> =
-        prefs(context, by).getString("instances", "").orEmpty()
-            .lines()
-            .filter { it.isNotBlank() }
-            .map { parse(it) }
+    /** Convert to the kernel's `rhtn_model.OperatorInstance` record. */
+    private fun toModel(
+        i: Instance,
+        hostKey: String? = null,
+        token: String? = null,
+        visitedMs: Long = 0L,
+    ): uniffi.rhtn_model.OperatorInstance = uniffi.rhtn_model.OperatorInstance(
+        at = i.at,
+        subnet = i.subnet,
+        label = i.label,
+        provider = i.provider,
+        remoteId = i.remoteId,
+        runner = i.runner.coerceAtLeast(0).toUInt(),
+        unassigned = i.unassigned,
+        endpoint = i.endpoint,
+        asn = i.asn?.toULong(),
+        zone = i.zone,
+        hostKey = hostKey,
+        token = token,
+        visitedMs = visitedMs.coerceAtLeast(0L).toULong(),
+    )
 
-    /** Keep `i`, in place of any record at the same address. */
-    fun remember(context: Context, by: String, i: Instance) {
-        val kept = instances(context, by).filter { it.at != i.at } + i
-        prefs(context, by).edit()
-            .putString("instances", kept.joinToString("\n") { line(it) })
-            .apply()
+    /** Convert from the kernel's `rhtn_model.OperatorInstance` record. */
+    private fun fromModel(m: uniffi.rhtn_model.OperatorInstance): Instance = Instance(
+        at = m.at,
+        subnet = m.subnet,
+        label = m.label,
+        provider = m.provider,
+        remoteId = m.remoteId,
+        runner = m.runner.toInt(),
+        unassigned = m.unassigned,
+        endpoint = m.endpoint,
+        asn = m.asn?.toLong(),
+        zone = m.zone,
+    )
+
+    /** Identities whose legacy SharedPreferences files have already been migrated into `ClientStore`. */
+    private val migrated = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * **One-time migration from legacy SharedPreferences (`operator` and
+     * `operator-<id>`) into the kernel's `ClientStore::operator_instances`**
+     * [bench, 2026-11-30]. Once copied into the kernel, the legacy prefs are
+     * cleared so no stale host keys, tokens, or IPs linger outside the single
+     * authoritative table.
+     */
+    private fun ensureMigrated(context: Context, by: String) {
+        if (Gateway.loaded[by] == null) return
+        if (!migrated.add(by)) return
+        runCatching {
+            val mine = prefs(context, by)
+            val all = mine.all
+            if (all.isEmpty()) return
+            val existing = Gateway.operatorInstances(by).associateBy { it.at }
+            val rawInstances = mine.getString("instances", "").orEmpty()
+                .lines()
+                .filter { it.isNotBlank() }
+                .map { parse(it) }
+            for (inst in rawInstances) {
+                if (inst.at !in existing) {
+                    val hk = mine.getString("hostkey:${inst.at}", null)
+                    val tok = mine.getString("token:${inst.at}", null)
+                    val vis = mine.getLong("visited:${inst.at}", 0L)
+                    Gateway.rememberOperatorInstance(by, toModel(inst, hk, tok, vis))
+                }
+            }
+            // Migrate any standalone hostkey/token entries not yet tied to an instance row
+            val knownAts = rawInstances.map { it.at }.toSet()
+            for ((k, v) in all) {
+                when {
+                    k.startsWith("hostkey:") && v is String -> {
+                        val at = k.removePrefix("hostkey:")
+                        if (at !in knownAts && Gateway.operatorHostKey(by, at) == null) {
+                            Gateway.pinOperatorHostKey(by, at, v)
+                        }
+                    }
+                    k.startsWith("token:") && v is String -> {
+                        val at = k.removePrefix("token:")
+                        if (at !in knownAts && Gateway.operatorToken(by, at) == null) {
+                            Gateway.setOperatorToken(by, at, v)
+                        }
+                    }
+                    k.startsWith("invited:") && v is String -> {
+                        val who = k.removePrefix("invited:")
+                        if (Gateway.invitedTo(by, who) == null) {
+                            Gateway.rememberInvited(by, who, v)
+                        }
+                    }
+                }
+            }
+            mine.edit().clear().apply()
+            Diag.event("operator.migrated", "who" to by.take(8), "instances" to rawInstances.size)
+        }.onFailure {
+            migrated.remove(by)
+            Diag.warn("operator.migrate", "why" to (it.message ?: it.javaClass.simpleName))
+        }
     }
 
-    /** Drop the record at `at`. */
+    /**
+     * The instances this identity administers, from `ClientStore`.
+     *
+     * Excludes pre-remember host-key-only rows pinned while a newly launched
+     * or move-target machine is still booting (before [remember] fills in
+     * its label, provider, remote id, or subnet).
+     */
+    fun instances(context: Context, by: String): List<Instance> {
+        ensureMigrated(context, by)
+        return Gateway.operatorInstances(by)
+            .map(::fromModel)
+            .filterNot {
+                it.label.isEmpty() &&
+                    it.provider.isEmpty() &&
+                    it.remoteId.isEmpty() &&
+                    it.subnet == null &&
+                    !it.unassigned
+            }
+    }
+
+    /** Keep `i`, in place of any record at the same address, inside `ClientStore`. */
+    fun remember(context: Context, by: String, i: Instance) {
+        ensureMigrated(context, by)
+        Gateway.rememberOperatorInstance(by, toModel(i))
+    }
+
+    /**
+     * **Atomically drop every trace of the instance at `at`** [bench,
+     * 2026-11-30]: removes its `ClientStore` row (subnet, IP, host key, token,
+     * upkeep timestamp, runner), clears matching invitations, withdraws any
+     * serving-node agreement pointing at that host (`disagree`), detaches
+     * QUIC, cancels reattach backoff, and closes cached SSH sessions.
+     */
     fun forget(context: Context, by: String, at: String) {
-        val kept = instances(context, by).filter { it.at != at }
-        prefs(context, by).edit()
-            .putString("instances", kept.joinToString("\n") { line(it) })
-            .apply()
+        ensureMigrated(context, by)
+        Gateway.forgetOperatorInstance(by, at)
+    }
+
+    /** Pending enrolment token for `at`, from `ClientStore`. */
+    fun tokenFor(context: Context, by: String, at: String): String? {
+        ensureMigrated(context, by)
+        return Gateway.operatorToken(by, at)
+    }
+
+    /** Remember a pending enrolment token on `at`'s row in `ClientStore`. */
+    fun rememberToken(context: Context, by: String, at: String, token: String) {
+        ensureMigrated(context, by)
+        Gateway.setOperatorToken(by, at, token)
+    }
+
+    /** Clear the spent enrolment token on `at`'s row in `ClientStore`. */
+    fun forgetToken(context: Context, by: String, at: String) {
+        ensureMigrated(context, by)
+        Gateway.setOperatorToken(by, at, null)
+    }
+
+    /** Last upkeep visit timestamp (ms) for `at`, from `ClientStore`. */
+    fun visited(context: Context, by: String, at: String): Long {
+        ensureMigrated(context, by)
+        return Gateway.operatorVisited(by, at)
+    }
+
+    /** Record the last upkeep visit timestamp (ms) on `at`'s row in `ClientStore`. */
+    fun markVisited(context: Context, by: String, at: String, clockMs: Long) {
+        ensureMigrated(context, by)
+        Gateway.setOperatorVisited(by, at, clockMs)
+    }
+
+    /** Last node address `who` (64-char hex) was invited to, from `ClientStore`. */
+    fun invitedTo(context: Context, by: String, who: String): String? {
+        ensureMigrated(context, by)
+        return Gateway.invitedTo(by, who)
+    }
+
+    /** Record that `who` (64-char hex) was invited to `at` in `ClientStore`. */
+    fun rememberInvited(context: Context, by: String, who: String, at: String) {
+        ensureMigrated(context, by)
+        Gateway.rememberInvited(by, who, at)
     }
 
     /**
@@ -226,12 +381,15 @@ object OperatorStore {
      * or the one it showed when first reached. Null where none is held,
      * which is a machine not yet reached from this device.
      */
-    fun hostKey(context: Context, by: String, at: String): String? =
-        prefs(context, by).getString("hostkey:$at", null)
+    fun hostKey(context: Context, by: String, at: String): String? {
+        ensureMigrated(context, by)
+        return Gateway.operatorHostKey(by, at)
+    }
 
-    /** Keep the host key the machine at `at` is known by. */
+    /** Keep the host key the machine at `at` is known by, inside `ClientStore`. */
     fun pinHostKey(context: Context, by: String, at: String, line: String) {
-        prefs(context, by).edit().putString("hostkey:$at", line).apply()
+        ensureMigrated(context, by)
+        Gateway.pinOperatorHostKey(by, at, line)
     }
 
     /** This identity's records, with any old ones that are its adopted. */
@@ -266,21 +424,12 @@ object OperatorStore {
     }
 
     /**
-     * **Record the runner a machine now has** against its instance, in the
-     * record's sixth field, so [Runner] knows when this client carries a
-     * newer one.
+     * **Record the runner a machine now has** against its instance in
+     * `ClientStore`, so [Runner] knows when this client carries a newer one.
      */
     fun recordRunner(context: Context, by: String, at: String, version: Int) {
-        val mine = context.getSharedPreferences("operator-$by", Context.MODE_PRIVATE)
-        val lines = mine.getString("instances", "").orEmpty().lines().filter { it.isNotBlank() }
-        val updated = lines.map { line ->
-            val parts = line.split('\t').toMutableList()
-            if (parts.firstOrNull() != at) return@map line
-            while (parts.size < 6) parts += ""
-            parts[5] = version.toString()
-            parts.joinToString("\t")
-        }
-        mine.edit().putString("instances", updated.joinToString("\n")).apply()
+        ensureMigrated(context, by)
+        Gateway.setOperatorRunner(by, at, version)
     }
 
     /** The version a runner's answer names (`runner <n> <digest>`), or null. */
@@ -299,10 +448,11 @@ object OperatorStore {
     }
 
     /** The runner the record for the instance at `at` says, or 0. */
-    fun runnerOf(context: Context, by: String, at: String): Int =
-        prefs(context, by).getString("instances", "").orEmpty().lines()
-            .firstOrNull { it.split('\t').firstOrNull() == at }
-            ?.let { runnerIn(it) } ?: 0
+    fun runnerOf(context: Context, by: String, at: String): Int {
+        ensureMigrated(context, by)
+        val inst = instances(context, by).firstOrNull { it.at == at } ?: return 0
+        return if (inst.runner > 0) inst.runner else if (inst.provider.isNotEmpty()) 1 else 0
+    }
 
     /**
      * **Which old records are this identity's**: those whose subnet (the

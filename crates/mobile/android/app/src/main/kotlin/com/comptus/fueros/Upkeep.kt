@@ -50,6 +50,12 @@ object Upkeep {
     fun owesRenewal(runEnds: Long, now: Long): Boolean =
         runEnds > 0 && runEnds - now < RENEW_WITHIN_SECONDS
 
+    /** Whether an assigned instance's signed anchor entry disagrees with the
+     *  subtree the node counts beneath itself (`infra-client-requirements.md`
+     *  §4.4) [bench, 2026-11-30]. */
+    fun owesAnchorResign(unassigned: Boolean, claims: Long?, seqno: Int?, subtree: Long): Boolean =
+        !unassigned && claims != null && seqno != null && claims != subtree
+
     /** Whether an attach at `now` visits an instance last visited at `last`, in milliseconds. */
     fun due(last: Long, now: Long): Boolean =
         last <= 0 || now < last || now - last >= REVISIT_MILLIS
@@ -83,12 +89,11 @@ object Upkeep {
         Thread {
             val failed = mutableListOf<String>()
             try {
-                val prefs = OperatorStore.prefs(context, by)
                 for (i in held) {
                     val clock = System.currentTimeMillis()
-                    if (!force && !due(prefs.getLong("visited:${i.at}", 0), clock)) continue
+                    if (!force && !due(OperatorStore.visited(context, by, i.at), clock)) continue
                     failed += one(by, i)
-                    prefs.edit().putLong("visited:${i.at}", clock).apply()
+                    OperatorStore.markVisited(context, by, i.at, clock)
                 }
             } catch (e: Exception) {
                 Diag.warn("upkeep.visit", "why" to (e.message ?: e.javaClass.simpleName))
@@ -147,6 +152,7 @@ object Upkeep {
         // **its records, where they name another address than the one it
         // answers at** [bench, 2026-11-17]: each point keeps what it was
         // signed with but the address
+        var anchorHandled = owesRenewal(got.runEnds, now)
         if (!i.unassigned) {
             val here = hostOf(i.at)
             val named = got.anchorPoints.mapNotNull { Provision.pointIp(it) }
@@ -155,7 +161,27 @@ object Upkeep {
                 if (points.isNotEmpty()) {
                     val said = Gateway.readdress(by, i.at, points, i.subnet)
                     Diag.event("upkeep.readdress", "from" to named.joinToString(","), "to" to here, "said" to said.joinToString(" / "))
+                    anchorHandled = true
                 }
+            }
+        }
+
+        // **its anchor entry, where the subtree moved beneath it**
+        // (`infra-client-requirements.md` §4.4) [bench, 2026-11-30]: do not
+        // wait up to 60 days for credential renewal to update the claimed
+        // subtree size.
+        if (!anchorHandled && owesAnchorResign(i.unassigned, got.anchorClaims, got.anchorSeqno, got.subtree)) {
+            val (ok, said) = Gateway.resignAnchor(by, i.at, i.subnet, i.unassigned)
+            Diag.event(
+                "upkeep.anchor",
+                "at" to i.at,
+                "from" to (got.anchorClaims ?: -1L),
+                "to" to got.subtree,
+                "seqno" to ((got.anchorSeqno ?: 0) + 1),
+                "ok" to ok,
+            )
+            if (!ok) {
+                failed += "${i.label}: its anchor entry was not re-signed: $said"
             }
         }
         return failed

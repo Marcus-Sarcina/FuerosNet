@@ -490,9 +490,25 @@ object Attachments {
     }
 
     /**
-     * **Every tab the identity agreed to, attached** — the first attach the
-     * session, each further one a tab on it; the connection shown is the
-     * first's. Where one did not answer, [reattachLater] tries again.
+     * **Wire [Front]'s persistence callbacks dynamically against [Gateway.loaded]**
+     * [bench, 2026-11-30]: called at start (even when the device holds no
+     * identity yet) and on backup restore so restored or newly added identities
+     * immediately load/save DM threads without waiting for an app restart.
+     */
+    internal fun wireThreads() {
+        fun storeOf(by: String): Threads? = Gateway.loaded[by]?.let { Threads(it) }
+        Gateway.front.appender = { by, peer, rec -> storeOf(by)?.append(peer, rec) }
+        Gateway.front.indexer = { by -> storeOf(by)?.writeIndex(Gateway.front.entries(by)) }
+        Gateway.front.loader = { by, peer, before, pending -> storeOf(by)?.page(peer, before, Threads.PAGE, pending) }
+        Gateway.front.peopler = { by -> storeOf(by)?.writePeople(Gateway.front.people(by)) }
+    }
+
+    /**
+     * **Every tab the identity agreed to, attached** — each agreed serving node
+     * across every subnet gets its own session; nodes already attached are left
+     * standing so retrying one unreachable subnet never drops healthy ones
+     * [bench, 2026-11-30]. Where any tab did not answer, [reattachLater] tries
+     * the missing ones again.
      */
     internal fun attachTabs(id: String, p: Participant, scope: String?, attempt: Int) {
         proveMoves(p)
@@ -500,21 +516,37 @@ object Attachments {
         if (tabs.isEmpty()) {
             Diag.event("identity.attach", "who" to id.take(8), "node" to "none")
             Model.connectionOf(id, Connection.Detached)
+            if (id == Identities.activeId) show(p, Connection.Detached)
             return
         }
-        var first: Connection? = null
+        val live = Gateway.call("attachments", { emptyList() }) { p.attachments() }
+            .map { it.hex() }
+            .toSet()
+        val population = Gateway.call("contacts", { emptyList() }) {
+            p.contacts().filter { it.how != How.INFRA }.map { it.keyhash }
+        }
+        var connected: Connection.Attached? = null
         var missed = 0
         for (t in tabs) {
             val node = t.serving
             val hex = node.hex()
+            if (hex in live) {
+                if (connected == null) connected = Connection.Attached(node, true)
+                continue
+            }
             val a = Gateway.call("attach", { e -> Diag.event("identity.attach", "who" to id.take(8), "node" to hex.take(8), "refused" to e.reason); null }) {
-                p.attach(node, t.addresses, listOf())
+                p.attach(node, t.addresses, population)
             }
             Diag.event("identity.attach", "who" to id.take(8), "node" to hex.take(8), "attached" to (a != null), "attempt" to attempt)
-            if (a == null) missed += 1
-            if (first == null) first = if (a == null) Connection.Detached else Connection.Attached(node, a.primary)
+            if (a == null) {
+                missed += 1
+            } else if (connected == null) {
+                connected = Connection.Attached(node, a.primary)
+            }
         }
-        Model.connectionOf(id, first ?: Connection.Detached)
+        val state: Connection = connected ?: Connection.Detached
+        Model.connectionOf(id, state)
+        if (id == Identities.activeId) show(p, state)
         // **an identity that attached looks after the instances it runs**
         // [2026-11-28]: their runs, their horizon and their records, with
         // nobody asked and no screen open ([Upkeep])
@@ -591,6 +623,7 @@ object Attachments {
             Diag.event("identity.adopted")
         }
         if (index.isEmpty()) {
+            wireThreads()
             Gateway.front.setStatus("no identity on this device")
             return
         }
@@ -739,14 +772,29 @@ object Attachments {
             val scope = index.firstOrNull { it.id == up }?.scope
             var missed = 0
             proveMoves(p)
+            val population = (
+                Gateway.call("contacts", { emptyList() }) {
+                    p.contacts().filter { it.how != How.INFRA }.map { it.keyhash }
+                } + listOfNotNull(to)
+                ).distinctBy { it.hex() }
+            var firstAttached: Connection.Attached? = null
             for (t in Gateway.call("agreed", { emptyList() }) { p.agreed() }) {
                 val hex = t.serving.hex()
                 if (hex == nodeHex) continue
                 val a = Gateway.call("attach", { e -> Gateway.front.note("· tab ${hex.take(8)}… refused: ${e.reason}"); null }) {
-                    p.attach(t.serving, t.addresses, listOfNotNull(to))
+                    p.attach(t.serving, t.addresses, population)
                 }
-                if (a == null) missed += 1 else reached = true
+                if (a == null) {
+                    missed += 1
+                } else {
+                    reached = true
+                    if (firstAttached == null) firstAttached = Connection.Attached(t.serving, a.primary)
+                }
                 Diag.event("identity.attach", "who" to up.take(8), "node" to hex.take(8), "attached" to (a != null), "tab" to true)
+            }
+            firstAttached?.let {
+                Model.connectionOf(up, it)
+                show(p, it)
             }
             // **the identity in focus looks after the instances it runs as
             // every other does** ([attachTabs]) [bench, 2026-11-28: the
@@ -768,23 +816,12 @@ object Attachments {
         // opened** [author, 2026-11-14] (`light-client-requirements.md`
         // §9, APP-015): one store per identity over its own scope and its
         // own kernel's sealing; the 12th's one file migrated once
-        Gateway.appContext?.let { a ->
-            val stores = HashMap<String, Threads>()
-            fun storeOf(by: String): Threads? {
-                stores[by]?.let { return it }
-                index.firstOrNull { it.id == by } ?: return null
-                val p = Gateway.loaded[by] ?: return null
-                return Threads(p).also { stores[by] = it }
-            }
-            for (h in index) {
-                val s = storeOf(h.id) ?: continue
-                Gateway.front.restore(h.id, s.index())
-                Gateway.front.restorePeople(h.id, s.people())
-            }
-            Gateway.front.appender = { by, peer, rec -> storeOf(by)?.append(peer, rec) }
-            Gateway.front.indexer = { by -> storeOf(by)?.writeIndex(Gateway.front.entries(by)) }
-            Gateway.front.loader = { by, peer, before, pending -> storeOf(by)?.page(peer, before, Threads.PAGE, pending) }
-            Gateway.front.peopler = { by -> storeOf(by)?.writePeople(Gateway.front.people(by)) }
+        wireThreads()
+        for (h in index) {
+            val hp = Gateway.loaded[h.id] ?: continue
+            val s = Threads(hp)
+            Gateway.front.restore(h.id, s.index())
+            Gateway.front.restorePeople(h.id, s.people())
         }
         for ((hid, hp) in Gateway.loaded) {
             if (hid != up) launchHeld(hid, hp, index.firstOrNull { it.id == hid }?.scope)

@@ -45,7 +45,7 @@ import java.util.concurrent.atomic.AtomicReference
  * (design §22.2), so no face has ever defeated a liveness check here
  * because nothing here has ever checked liveness.
  */
-class FaceCamera(private val context: Context) {
+class FaceCamera(private val context: Context) : FaceCaptureHolder.FaceHandle {
 
     private val width = WIDTH
     private val height = HEIGHT
@@ -64,6 +64,12 @@ class FaceCamera(private val context: Context) {
     private var reader: ImageReader? = null
     private val latest = AtomicReference<ByteArray?>(null)
 
+    /** Incremented on every [open] and [close] so an asynchronous
+     *  `onOpened` / `onConfigured` callback arriving after a timeout or
+     *  [close] immediately releases the camera instead of leaking it
+     *  [bench, 2026-11-30]. */
+    private val generation = AtomicInteger(0)
+
     /** For the `face.frames` event: frames the sensor delivered, frames
      *  handed to the kernel, waits that ran out, and the frame's size.
      *  Never a pixel. */
@@ -75,8 +81,9 @@ class FaceCamera(private val context: Context) {
 
     /** Open the selfie camera and begin delivering frames. Idempotent. */
     @Synchronized
-    fun open(): String? {
+    override fun open(): String? {
         if (device != null) return null
+        val gen = generation.incrementAndGet()
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
             ?: return "this device exposes no camera service"
         val id = manager.cameraIdList.firstOrNull {
@@ -113,6 +120,11 @@ class FaceCamera(private val context: Context) {
                 id,
                 object : CameraDevice.StateCallback() {
                     override fun onOpened(camera: CameraDevice) {
+                        if (generation.get() != gen) {
+                            runCatching { camera.close() }
+                            opened.countDown()
+                            return
+                        }
                         device = camera
                         try {
                             @Suppress("DEPRECATION")
@@ -120,6 +132,11 @@ class FaceCamera(private val context: Context) {
                                 listOf(r.surface),
                                 object : CameraCaptureSession.StateCallback() {
                                     override fun onConfigured(s: CameraCaptureSession) {
+                                        if (generation.get() != gen) {
+                                            runCatching { s.close() }
+                                            opened.countDown()
+                                            return
+                                        }
                                         session = s
                                         val b = camera.createCaptureRequest(
                                             CameraDevice.TEMPLATE_PREVIEW,
@@ -160,14 +177,14 @@ class FaceCamera(private val context: Context) {
                         Diag.warn("camera", "which" to "face", "op" to "disconnected")
                         why.set("the camera disconnected")
                         opened.countDown()
-                        close()
+                        if (generation.get() == gen) close() else runCatching { camera.close() }
                     }
 
                     override fun onError(camera: CameraDevice, error: Int) {
                         Diag.warn("camera", "which" to "face", "op" to "error", "error" to error)
                         why.set("the camera errored: $error")
                         opened.countDown()
-                        close()
+                        if (generation.get() == gen) close() else runCatching { camera.close() }
                     }
                 },
                 h,
@@ -187,6 +204,9 @@ class FaceCamera(private val context: Context) {
                 )
             } else {
                 Diag.warn("camera", "which" to "face", "op" to "open", "error" to out, "took_ms" to (Diag.ms() - startedMs))
+                // Release the partially-opened device, reader and thread so a
+                // failed or timed-out attempt never leaks camera hardware.
+                close()
             }
             out
         } catch (e: SecurityException) {
@@ -206,7 +226,7 @@ class FaceCamera(private val context: Context) {
      * the kernel checks the template length and an empty frame fails it,
      * which is a capture that did not happen rather than one that lied.
      */
-    fun frame(): ByteArray {
+    override fun frame(): ByteArray {
         val deadline = System.currentTimeMillis() + 2_000
         while (latest.get() == null && System.currentTimeMillis() < deadline) {
             Thread.sleep(50)
@@ -225,8 +245,10 @@ class FaceCamera(private val context: Context) {
     /** Close the camera and report what it delivered.  Safe to call
      *  twice: the second does nothing. */
     @Synchronized
-    fun close() {
-        if (device != null || delivered.get() > 0 || frameTimeouts.get() > 0) {
+    override fun close() {
+        generation.incrementAndGet()
+        val hadActivity = device != null || delivered.get() > 0 || frameTimeouts.get() > 0
+        if (hadActivity) {
             Diag.event(
                 "face.frames",
                 "delivered" to delivered.get(),
@@ -249,5 +271,9 @@ class FaceCamera(private val context: Context) {
         thread = null
         handler = null
         latest.set(null)
+        delivered.set(0)
+        served.set(0)
+        frameTimeouts.set(0)
+        openTimedOut = false
     }
 }

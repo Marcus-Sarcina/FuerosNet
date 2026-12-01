@@ -398,3 +398,141 @@ fn a_body_carrying_a_statement_this_person_did_not_accept_is_refused() {
         "{refused:?}"
     );
 }
+
+/// **A nodeless patron moving to a different grandpatron automatically pushes
+/// `GrandpatronNotice` (kind 37) point-to-point to its active subordinates**
+/// [bench, 2026-11-30]:
+///
+/// 1. In `tree()`, `c2` is a nodeless patron of `c3` under `alice`. When
+///    `alice` transfers `c2` to `carol`, `c2` automatically sends kind 37 to
+///    `c3` carrying `c2`'s new adoption under `carol`, `carol`'s `KeyMaterial`,
+///    and `carol`'s node `NetworkPoint` (where known).
+/// 2. `c3` — even without having met `carol` — verifies both hybrid signatures,
+///    pins `carol`'s `KeyMaterial` in `payload.carried` + `known`, holds an
+///    unproved relocation for `carol`'s node, and accepts `carol` in
+///    `place_invitation`.
+/// 3. A patron that operates its own infrastructure node for the subnet does
+///    NOT push a grandpatron notice to its subordinates.
+/// 4. A notice from a non-patron is strictly dropped and pins nothing.
+#[test]
+fn a_nodeless_patron_transfer_automatically_pushes_new_grandpatron_to_subordinates() {
+    use rhtn_client::invitation::{Invitation, Placed};
+    use rhtn_client::payload::KIND_GRANDPATRON_NOTICE;
+
+    let mut n = tree();
+    let subnet = n.s.client("c3").subnets()[0];
+
+    // c3 has never met carol directly: remove carol from c3's known set
+    n.s.client("c3").known.retain(|k| k.keyhash != kh("carol"));
+    assert!(
+        !n.s.client("c3")
+            .known
+            .iter()
+            .any(|k| k.keyhash == kh("carol")),
+        "precondition: c3 does not hold carol's material"
+    );
+
+    // c2 knows where carol's node answers
+    n.s.client("c2")
+        .agree_to(kh("carol"), vec!["198.51.100.7:7431".into()]);
+
+    // Transfer c2 (nodeless patron of c3) from alice to carol
+    agreed(&mut n, "alice", "c2", "carol", &["carol", "c2"]);
+
+    // c3 automatically received KIND_GRANDPATRON_NOTICE, verified carol,
+    // pinned carol's material, and holds a relocation offer to carol's node
+    let c3 = n.s.client("c3");
+    assert!(
+        c3.known.iter().any(|k| k.keyhash == kh("carol")),
+        "c3 pinned carol's KeyMaterial from c2's automatic push; delivered: {:?}",
+        n.delivered
+    );
+    assert!(
+        c3.payload.carried.contains_key(&kh("carol")),
+        "carol's KeyMaterial persisted in payload.carried"
+    );
+    let reloc = c3
+        .relocation(&kh("carol"))
+        .expect("c3 holds an unproved relocation to carol's node");
+    assert_eq!(reloc.to, "198.51.100.7:7431");
+    assert_eq!(reloc.node, kh("carol"));
+    assert_eq!(
+        c3.payload
+            .relocations
+            .get(&kh("carol"))
+            .and_then(|r| r.subnet),
+        Some(subnet),
+        "relocation is keyed to c3's subnet"
+    );
+    assert_eq!(
+        c3.place_invitation(&Invitation {
+            at: "198.51.100.7:7431".into(),
+            patron: Some(kh("carol")),
+            subnet: Some(subnet),
+            member: Some(kh("c3")),
+            as_label: Some("carol".into()),
+        }),
+        Placed::Node(kh("carol")),
+        "invitation naming the new grandpatron places cleanly"
+    );
+
+    // Non-patron (bob) sending a forged/unauthorised grandpatron notice to c3
+    // is strictly dropped
+    let mut n2 = tree();
+    let env_c2_carol = adoption_in(&mut n, "c2", "c2", "carol").unwrap();
+    let carol_mat = id("carol").public.key_material();
+    let mut forged = Vec::new();
+    emit_map_head(&mut forged, 2);
+    emit_uint(&mut forged, 1);
+    forged.extend_from_slice(&env_c2_carol);
+    emit_uint(&mut forged, 2);
+    forged.extend_from_slice(&carol_mat);
+    n2.s.client("c3").known.retain(|k| k.keyhash != kh("carol"));
+    let msgs =
+        n2.s.client("bob")
+            .send_payload(kh("c3"), KIND_GRANDPATRON_NOTICE, &forged)
+            .unwrap();
+    n2.carry(kh("bob"), msgs);
+    assert!(
+        !n2.s
+            .client("c3")
+            .known
+            .iter()
+            .any(|k| k.keyhash == kh("carol")),
+        "a notice from a non-patron pins nothing"
+    );
+
+    // A patron operating its own node for the subnet does NOT push a
+    // grandpatron notice to its subordinates when it transfers
+    let mut n3 = tree();
+    let sub_hex: String = n3.s.client("c3").subnets()[0]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    n3.s.client("c2")
+        .remember_operator_instance(rhtn_model::OperatorInstance {
+            at: "203.0.113.9:7449".into(),
+            subnet: Some(sub_hex),
+            label: "c2 node".into(),
+            provider: "digitalocean".into(),
+            remote_id: "1".into(),
+            runner: 3,
+            unassigned: false,
+            endpoint: "203.0.113.9:7431".into(),
+            asn: Some(14061),
+            zone: "nyc1".into(),
+            host_key: None,
+            token: None,
+            visited_ms: 0,
+        });
+    n3.s.client("c3").known.retain(|k| k.keyhash != kh("carol"));
+    agreed(&mut n3, "alice", "c2", "carol", &["carol", "c2"]);
+    assert!(
+        !n3.s
+            .client("c3")
+            .known
+            .iter()
+            .any(|k| k.keyhash == kh("carol")),
+        "a patron operating its own node does not push a grandpatron notice"
+    );
+}

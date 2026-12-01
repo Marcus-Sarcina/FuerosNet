@@ -1125,6 +1125,48 @@ impl NodeView {
             .collect()
     }
 
+    /// **What this node replays to an attaching light client**
+    /// (`wire-format.md` §10.1.3; [author, 2026-11-30]): this node's own
+    /// acts, the current relationship records in force across its horizon
+    /// (`TopologyStore::kept`), and its current-state objects (endpoints,
+    /// delegations, acks). Adoptions are ordered parent-before-child by
+    /// path depth so a client learning its trust horizon pins each patron's
+    /// key material before verifying its subordinates' adoptions.
+    pub fn client_replay_frames(&self) -> Vec<Vec<u8>> {
+        use rhtn_archive::record::Record;
+        use rhtn_archive::tx::TYPE_ADOPTION;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut txs: Vec<(u8, u64, u64, Vec<u8>)> = Vec::new();
+        let mut other: Vec<Vec<u8>> = Vec::new();
+        for (kind, object) in self.store.objects() {
+            if kind == KIND_TRANSACTION {
+                if let Ok(rec) = Record::parse(&object)
+                    && seen.insert(rec.txid)
+                {
+                    let phase = u8::from(rec.tx_type != TYPE_ADOPTION);
+                    let depth = rec.locator().map_or(u64::MAX, |l| l.nibbles);
+                    txs.push((phase, depth, rec.effective, object));
+                }
+            } else {
+                other.push(encode_push(kind, &object));
+            }
+        }
+        for rec in self.store.kept() {
+            if seen.insert(rec.txid) {
+                let phase = u8::from(rec.tx_type != TYPE_ADOPTION);
+                let depth = rec.locator().map_or(u64::MAX, |l| l.nibbles);
+                txs.push((phase, depth, rec.effective, rec.bytes.clone()));
+            }
+        }
+        txs.sort_by_key(|(phase, depth, effective, _)| (*phase, *depth, *effective));
+        let mut out: Vec<Vec<u8>> = txs
+            .into_iter()
+            .map(|(_, _, _, bytes)| encode_push(KIND_TRANSACTION, &bytes))
+            .collect();
+        out.extend(other);
+        out
+    }
+
     /// Where a resolution goes when a conflict retires a record: the node
     /// re-resolves the subject from the locator it holds for that subject,
     /// with a fresh random nonce (`wire-format.md` §7.7.3).  Holding no

@@ -720,6 +720,38 @@ pub fn transport_config() -> quinn::TransportConfig {
     t
 }
 
+/// Transport parameters for direct peer-to-peer connections (design §14.1.1).
+///
+/// **Why keep-alive is set here** [bench, 2026-11-30]: direct peer connections
+/// carry no §8.2 application heartbeat. During a 30 s (or 4-minute release)
+/// ceremony capture window, 30+ seconds of silence on a Wi-Fi or NAT UDP flow
+/// caused `4VC → MRK` adoption datagrams to vanish silently while both sides
+/// believed the connection was established. A 10 s QUIC `PING` keeps NAT
+/// pinholes and Wi-Fi power-save state alive across the capture window.
+pub fn direct_transport_config() -> quinn::TransportConfig {
+    let mut t = transport_config();
+    t.keep_alive_interval(Some(std::time::Duration::from_secs(10)));
+    t
+}
+
+/// Dial `target` at `addr` from `endpoint` using [`direct_transport_config`].
+pub fn dial_direct(
+    endpoint: &quinn::Endpoint,
+    me: impl Into<Presenter>,
+    pins: &Pins,
+    target: &[u8; 32],
+    addr: std::net::SocketAddr,
+) -> Result<quinn::Connecting, DialError> {
+    let cfg = client_config(me, pins, target).ok_or(DialError::NotPinned)?;
+    let crypto =
+        quinn::crypto::rustls::QuicClientConfig::try_from(cfg).map_err(|_| DialError::Config)?;
+    let mut qcfg = quinn::ClientConfig::new(Arc::new(crypto));
+    qcfg.transport_config(Arc::new(direct_transport_config()));
+    endpoint
+        .connect_with(qcfg, addr, SERVER_NAME)
+        .map_err(|_| DialError::Config)
+}
+
 /// Dial `target` at `addr` from `endpoint`, authenticating as `me`.  Fails
 /// before any stream is opened when nothing is pinned for `target`.  The
 /// handshake admits whatever Ed25519 key the peer presents; what it is

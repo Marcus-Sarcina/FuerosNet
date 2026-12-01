@@ -461,6 +461,111 @@ impl Threads<'_> {
             broken,
         }
     }
+
+    /// **Export every sealed thread file as plaintext `(path, bytes)`** for
+    /// inclusion inside the identity-encrypted backup envelope [bench,
+    /// 2026-11-30]. Each thread file (`dm/<peer>`) is walked forward from
+    /// offset 0 and emitted as `<old_offset>\t<json_record>\n` lines so
+    /// [`Self::import_snapshot`] can re-seal under a new device's storage
+    /// key and remap `Settled.id` offsets exactly.
+    pub fn export_snapshot(&self) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        for meta in [INDEX, PEOPLE] {
+            if let Some(bytes) = self.files.read(meta.to_string())
+                && let Some(plain) = (self.unseal)(&format!("{}/{meta}", self.by), &bytes)
+            {
+                out.push((meta.to_string(), plain));
+            }
+        }
+        for entry in self.index() {
+            let name = file_of(&entry.peer);
+            let total = i64::try_from(self.files.size(name.clone())).unwrap_or(0);
+            if total <= 0 {
+                continue;
+            }
+            let mut at: i64 = 0;
+            let mut lines = String::new();
+            while at + 8 <= total {
+                let Some(head) = self.files.read_at(name.clone(), at as u64, 4) else {
+                    break;
+                };
+                let n = length(&head);
+                if n <= 0 || at + 8 + n > total {
+                    break;
+                }
+                let Some(sealed) = self.files.read_at(name.clone(), (at + 4) as u64, n as u32)
+                else {
+                    break;
+                };
+                let Some(plain) = (self.unseal)(&self.label(&entry.peer, at), &sealed) else {
+                    break;
+                };
+                let Ok(line) = std::str::from_utf8(&plain) else {
+                    break;
+                };
+                lines.push_str(&at.to_string());
+                lines.push('\t');
+                lines.push_str(line);
+                lines.push('\n');
+                at += 8 + n;
+            }
+            if !lines.is_empty() {
+                out.push((name, lines.into_bytes()));
+            }
+        }
+        out
+    }
+
+    /// **Restore a plaintext snapshot from a backup**, re-sealing `dm/index`,
+    /// `dm/people`, and every `dm/<peer>` record under this device's own
+    /// storage key and remapping `Settled.id` offsets [bench, 2026-11-30].
+    pub fn import_snapshot(&self, snapshot: &[(String, Vec<u8>)]) -> usize {
+        let mut restored_records = 0usize;
+        for (name, plain) in snapshot {
+            if name == INDEX || name == PEOPLE {
+                if let Ok(json) = std::str::from_utf8(plain) {
+                    self.written(name, json.to_string());
+                }
+                continue;
+            }
+            let Some(peer) = name.strip_prefix("dm/") else {
+                continue;
+            };
+            if peer.is_empty() || peer.contains('/') {
+                continue;
+            }
+            // Start cleanly on a fresh/restored thread file so offsets are
+            // deterministic and duplicates are not appended twice.
+            if self.files.size(name.clone()) > 0 {
+                continue;
+            }
+            let Ok(text) = std::str::from_utf8(plain) else {
+                continue;
+            };
+            let mut map: HashMap<i64, i64> = HashMap::new();
+            for row in text.lines() {
+                let Some((old_str, json_line)) = row.split_once('\t') else {
+                    continue;
+                };
+                let Ok(old_id) = old_str.parse::<i64>() else {
+                    continue;
+                };
+                let Some(mut rec) = decode(json_line) else {
+                    continue;
+                };
+                if let ThreadRecord::Settled { ref mut settled } = rec
+                    && let Some(&mapped) = map.get(&settled.id)
+                {
+                    settled.id = mapped;
+                }
+                if let Some(new_id) = self.append(peer, &rec) {
+                    map.insert(old_id, new_id);
+                    restored_records += 1;
+                }
+            }
+        }
+        restored_records
+    }
 }
 
 #[cfg(test)]
@@ -729,5 +834,67 @@ mod tests {
         // a delivery nobody names is no record, and neither is what is not JSON
         assert_eq!(decode(r#"{"mine":true,"delivery":"LOST"}"#), None);
         assert_eq!(decode("not this"), None);
+    }
+
+    #[test]
+    fn snapshot_export_and_import_reseals_under_a_new_key_and_remaps_settled_offsets() {
+        let src_files = Files::default();
+        let src = store(&src_files, "me");
+        assert!(src.write_index(&[ThreadEntry {
+            peer: "peer1".into(),
+            name: "Peer One".into(),
+            direct: true,
+        }]));
+        let mut ppl = HashMap::new();
+        ppl.insert(
+            "peer1".into(),
+            ThreadPerson {
+                colour: Some("#112233".into()),
+                muted: false,
+                silent: false,
+                blocked: false,
+                unread: 2,
+            },
+        );
+        assert!(src.write_people(&ppl));
+        let id1 = src
+            .append("peer1", &said("first", Delivery::Sending))
+            .unwrap();
+        let _id2 = src
+            .append(
+                "peer1",
+                &ThreadRecord::Settled {
+                    settled: settled(id1, Delivery::Sent, None),
+                },
+            )
+            .unwrap();
+        let snap = src.export_snapshot();
+        assert_eq!(snap.len(), 3, "index, people, and dm/peer1 exported");
+
+        // Import into a fresh storage sealed under a completely different key.
+        let dst_files = Files::default();
+        let seal2 = |label: &str, bytes: &[u8]| -> Vec<u8> {
+            let mut out = format!("k2:{}:{label}", label.len()).into_bytes();
+            out.extend(bytes.iter().map(|b| b ^ 0xa5));
+            out
+        };
+        let unseal2 = |label: &str, bytes: &[u8]| -> Option<Vec<u8>> {
+            let head = format!("k2:{}:{label}", label.len()).into_bytes();
+            let rest = bytes.strip_prefix(head.as_slice())?;
+            Some(rest.iter().map(|b| b ^ 0xa5).collect())
+        };
+        let dst = Threads {
+            files: &dst_files,
+            seal: &seal2,
+            unseal: &unseal2,
+            by: "me".into(),
+        };
+        assert_eq!(dst.import_snapshot(&snap), 2);
+        assert_eq!(dst.index().len(), 1);
+        assert_eq!(dst.people().get("peer1").map(|p| p.unread), Some(2));
+        let page = dst.page("peer1", None, 10, Vec::new());
+        assert_eq!(page.messages.len(), 1);
+        assert_eq!(page.messages[0].text, "first");
+        assert_eq!(page.messages[0].delivery, Delivery::Sent);
     }
 }

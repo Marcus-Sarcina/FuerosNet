@@ -44,13 +44,17 @@ pub struct Profile {
     pub image: Option<(u64, Vec<u8>)>,
     /// Field 6: when it was published; a later one replaces an earlier.
     pub published_at: u64,
+    /// Field 8: the subject's signed `EncryptionKey` (§2.5), carried on
+    /// `KIND_OWN` profiles so members inside a trust horizon can seal direct
+    /// messages without an in-person meeting or card [author, 2026-11-30].
+    pub encryption_key: Option<Vec<u8>>,
     /// The profile's own bytes, which the signature covers.
     pub bytes: Vec<u8>,
 }
 
 impl Profile {
-    /// Build one, signed classically under the profile tag over fields
-    /// 1 to 6 (§7.11).
+    /// Build one without an encryption key, signed classically under the
+    /// profile tag over fields 1 to 6 (§7.11).
     pub fn build(
         subject: &rhtn_crypto::SigningIdentity,
         subnet: &Txid,
@@ -59,30 +63,64 @@ impl Profile {
         image: Option<(u64, &[u8])>,
         published_at: u64,
     ) -> Vec<u8> {
-        let mut payload = Vec::new();
-        emit_map_head(&mut payload, 5 + usize::from(image.is_some()));
-        emit_uint(&mut payload, 1);
-        emit_bstr(&mut payload, &subject.public.keyhash);
-        emit_uint(&mut payload, 2);
-        emit_bstr(&mut payload, subnet);
-        emit_uint(&mut payload, 3);
-        emit_uint(&mut payload, kind);
-        emit_uint(&mut payload, 4);
-        emit_tstr(&mut payload, alias);
+        Self::build_with_encryption_key(subject, subnet, kind, alias, image, published_at, None)
+    }
+
+    /// Build one, optionally carrying field 8 (`EncryptionKey`, §2.5,
+    /// permitted on `KIND_OWN` only), signed classically under the profile
+    /// tag over canonical CBOR of fields 1–6 and (where present) 8 (§7.11).
+    pub fn build_with_encryption_key(
+        subject: &rhtn_crypto::SigningIdentity,
+        subnet: &Txid,
+        kind: u64,
+        alias: &str,
+        image: Option<(u64, &[u8])>,
+        published_at: u64,
+        encryption_key: Option<&[u8]>,
+    ) -> Vec<u8> {
+        let ek = (kind == KIND_OWN).then_some(encryption_key).flatten();
+        let mut head_fields = Vec::new();
+        emit_uint(&mut head_fields, 1);
+        emit_bstr(&mut head_fields, &subject.public.keyhash);
+        emit_uint(&mut head_fields, 2);
+        emit_bstr(&mut head_fields, subnet);
+        emit_uint(&mut head_fields, 3);
+        emit_uint(&mut head_fields, kind);
+        emit_uint(&mut head_fields, 4);
+        emit_tstr(&mut head_fields, alias);
         if let Some((format, bytes)) = image {
-            emit_uint(&mut payload, 5);
-            emit_array_head(&mut payload, 2);
-            emit_uint(&mut payload, format);
-            emit_bstr(&mut payload, bytes);
+            emit_uint(&mut head_fields, 5);
+            emit_array_head(&mut head_fields, 2);
+            emit_uint(&mut head_fields, format);
+            emit_bstr(&mut head_fields, bytes);
         }
-        emit_uint(&mut payload, 6);
-        emit_uint(&mut payload, published_at);
+        emit_uint(&mut head_fields, 6);
+        emit_uint(&mut head_fields, published_at);
+
+        let mut payload = Vec::new();
+        emit_map_head(
+            &mut payload,
+            5 + usize::from(image.is_some()) + usize::from(ek.is_some()),
+        );
+        payload.extend_from_slice(&head_fields);
+        if let Some(ek_bytes) = ek {
+            emit_uint(&mut payload, 8);
+            payload.extend_from_slice(ek_bytes);
+        }
         let sig = subject.sign1_ed_unnamed(rhtn_codec::cose::aad::PROFILE, &payload);
+
         let mut out = Vec::new();
-        emit_map_head(&mut out, 6 + usize::from(image.is_some()));
-        out.extend_from_slice(&payload[1..]);
+        emit_map_head(
+            &mut out,
+            6 + usize::from(image.is_some()) + usize::from(ek.is_some()),
+        );
+        out.extend_from_slice(&head_fields);
         emit_uint(&mut out, 7);
         out.extend_from_slice(&sig);
+        if let Some(ek_bytes) = ek {
+            emit_uint(&mut out, 8);
+            out.extend_from_slice(ek_bytes);
+        }
         out
     }
 
@@ -118,6 +156,7 @@ impl Profile {
             }
             Some(_) => return Err("field 5".into()),
         };
+        let encryption_key = value_slice(b, 8).map(|r| b[r].to_vec());
         Ok(Profile {
             subject: bytes32(1)?,
             subnet: bytes32(2)?,
@@ -125,6 +164,7 @@ impl Profile {
             alias,
             image,
             published_at: map_get(m, 6).and_then(as_uint).ok_or("field 6")?,
+            encryption_key,
             bytes: b.to_vec(),
         })
     }

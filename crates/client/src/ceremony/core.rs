@@ -58,6 +58,7 @@ impl Client {
             number: None,
             node: None,
             met_node: None,
+            last_local: None,
             adoption_invited: None,
             known,
             archive: Archive::new(kh),
@@ -200,6 +201,7 @@ impl Client {
             retention = self.cfg.retention_years,
             "cer.begin"
         );
+        self.last_local = None;
         self.active = Some(Active {
             counterparty,
             initiator,
@@ -334,6 +336,52 @@ impl Client {
             adoption,
             material,
         });
+        Ok(())
+    }
+
+    /// **Carry this identity's own patron (the adoptee's grandpatron) into a
+    /// nodeless adoption in `subnet`** [bench, 2026-11-30]: when a non-root
+    /// patron adopts a subordinate into `subnet` before any infrastructure
+    /// node exists for `subnet`, no `NetworkPoint` is held yet, so
+    /// [`Client::declare_node`] cleared `self.node`. Calling this right after
+    /// `declare_node` populates `CarriedNode::Grandpatron { adoption, material }`
+    /// (arity-2 `[Envelope, KeyMaterial]` in `wire-format.md` §14.3.2) so the
+    /// adoptee still receives and pins its grandpatron's verified `KeyMaterial`
+    /// over Bluetooth during the adoption — allowing a later `fueros://attach`
+    /// invitation link from the grandpatron to verify and attach.
+    ///
+    /// No-op when `self.node` is already set (a node with an address was
+    /// already declared) or when this identity has no upstream patron in
+    /// `subnet` (it is the subnet root).
+    pub fn declare_grandpatron_in(&mut self, subnet: Txid) -> Result<(), String> {
+        use crate::local::CarriedNode;
+        if self.node.is_some() {
+            return Ok(());
+        }
+        let Some(whose) = self.patron_in(&subnet) else {
+            return Ok(());
+        };
+        let me = self.keyhash();
+        let adoption = self
+            .archive
+            .records()
+            .filter(|r| {
+                r.tx_type == TYPE_ADOPTION
+                    && r.field_hash(1) == Some(me)
+                    && r.field_hash(2) == Some(whose)
+                    && r.locator()
+                        .is_some_and(|l| l.subnet.unwrap_or(r.txid) == subnet)
+            })
+            .max_by_key(|r| (r.time, r.txid))
+            .map(|r| r.bytes.clone())
+            .ok_or_else(|| format!("no adoption by {} is held", id8(&whose)))?;
+        let material = self
+            .known
+            .iter()
+            .find(|k| k.keyhash == whose)
+            .map(Identity::key_material)
+            .ok_or_else(|| format!("no material is held for {}", id8(&whose)))?;
+        self.node = Some(CarriedNode::Grandpatron { adoption, material });
         Ok(())
     }
 
@@ -759,12 +807,20 @@ impl Client {
     /// phrase is how the serving node's replay — its own adoptions and
     /// peerings among it — comes to count, one signer at a time.
     pub(super) fn learned(&mut self, who: Keyhash) {
-        let applied = self.horizon.material_arrived(&who, &self.known);
+        let pending = self.horizon.take_pending(&who);
+        let mut applied = 0usize;
+        for bytes in pending {
+            if matches!(self.take_propagated(&bytes), crate::horizon::Took::Applied) {
+                applied += 1;
+            }
+        }
         if applied > 0 {
+            tracing::info!(target: "hz", who = %id8(&who), applied, "hz.pending.applied");
             self.changed.extend([
                 rhtn_model::Noun::Subnets,
                 rhtn_model::Noun::Lines,
                 rhtn_model::Noun::Meetings,
+                rhtn_model::Noun::Contacts,
             ]);
         }
         // and a placement that waited on this patron is checked now
@@ -783,17 +839,80 @@ impl Client {
         }
     }
 
+    /// Ensure an identity learned inside this client's trust horizon is held
+    /// in `store.contacts` (`light-client-requirements.md` §4.3) [author,
+    /// 2026-11-30]. Never downgrades an existing contact's `How`.
+    pub(super) fn note_horizon_contact(&mut self, id: &Identity) {
+        if id.keyhash == self.keyhash() {
+            return;
+        }
+        if !self.store.contacts.contains_key(&id.keyhash) {
+            self.store.contacts.insert(
+                id.keyhash,
+                crate::contacts::Contact::new(
+                    id.key_material(),
+                    crate::contacts::How::Horizon,
+                    self.now_s(),
+                ),
+            );
+            self.prune_contacts();
+            self.changed.insert(rhtn_model::Noun::Contacts);
+        }
+    }
+
+    /// Populate contacts for open members of a verified propagated topology
+    /// record whose key material is now pinned.
+    fn note_horizon_contacts_from_record(&mut self, rec: &Record) {
+        if rec.tx_type != TYPE_ADOPTION {
+            return;
+        }
+        for party in [rec.field_hash(1), rec.field_hash(2)].into_iter().flatten() {
+            if party == self.keyhash() || self.store.contacts.contains_key(&party) {
+                continue;
+            }
+            if let Some(id) = self.known.iter().find(|k| k.keyhash == party).cloned() {
+                self.note_horizon_contact(&id);
+            }
+        }
+    }
+
+    /// Populate contacts for any open trust-horizon member already in
+    /// `horizon.table` whose key material is already pinned in `known`
+    /// (e.g. restored from disk before horizon contacts were tracked).
+    pub(super) fn sync_horizon_contacts(&mut self) {
+        let me = self.keyhash();
+        let parties: Vec<Keyhash> = self
+            .horizon
+            .table
+            .bindings()
+            .iter()
+            .filter(|b| b.open())
+            .flat_map(|b| [b.node, b.patron])
+            .filter(|k| *k != me && !self.store.contacts.contains_key(k))
+            .collect();
+        for party in parties {
+            if let Some(id) = self.known.iter().find(|k| k.keyhash == party).cloned() {
+                self.note_horizon_contact(&id);
+            }
+        }
+    }
+
     /// **A record the serving node propagated** (design §15.1.1), into the
-    /// horizon. **Where a placement waits on its patron's material and
-    /// this record carries it, the material is taken first**: a record
-    /// introduces an identity under its own hash and no other
-    /// (`Record::carried_identity`), and the hash is the one this
-    /// identity's own adoption names.
+    /// horizon.
+    ///
+    /// **Horizon contact propagation** (`light-client-requirements.md` §4.3)
+    /// [author, 2026-11-30]: an `Adoption` carrying the adopted member's
+    /// `KeyMaterial` (§4.1 field 5) is verified against `known` plus that
+    /// candidate material. Only when the patron's signature verifies against
+    /// an already-pinned identity (`Took::Applied` or `Took::Duplicate`) is
+    /// the adopted member pinned into `known`, recorded as a `How::Horizon`
+    /// contact, and passed to [`Self::learned`] to release any downline
+    /// records parked on it.
     pub fn take_propagated(&mut self, object: &[u8]) -> crate::horizon::Took {
+        let parsed = Record::parse(object).ok();
+        let carried = parsed.as_ref().and_then(Record::carried_identity);
         if !self.placement_waiting.is_empty()
-            && let Some(id) = Record::parse(object)
-                .ok()
-                .and_then(|r| r.carried_identity())
+            && let Some(ref id) = carried
             && self
                 .placement_waiting
                 .values()
@@ -801,10 +920,47 @@ impl Client {
             && !self.known.iter().any(|k| k.keyhash == id.keyhash)
         {
             let who = id.keyhash;
-            self.known.push(id);
+            self.known.push(id.clone());
             self.learned(who);
         }
-        self.horizon.ingest(object, &self.known)
+        let mut newly_pinned: Option<Identity> = None;
+        let took = if let Some(ref id) = carried
+            && !self.known.iter().any(|k| k.keyhash == id.keyhash)
+        {
+            let mut trial = self.known.clone();
+            trial.push(id.clone());
+            let took = self.horizon.ingest(object, &trial);
+            if matches!(
+                took,
+                crate::horizon::Took::Applied | crate::horizon::Took::Duplicate
+            ) {
+                self.known.push(id.clone());
+                newly_pinned = Some(id.clone());
+            }
+            took
+        } else {
+            self.horizon.ingest(object, &self.known)
+        };
+        if let Some(id) = newly_pinned {
+            self.note_horizon_contact(&id);
+            self.learned(id.keyhash);
+        }
+        if matches!(
+            took,
+            crate::horizon::Took::Applied | crate::horizon::Took::Duplicate
+        ) {
+            if let Some(ref rec) = parsed {
+                self.note_horizon_contacts_from_record(rec);
+            }
+            if took == crate::horizon::Took::Applied {
+                self.changed.extend([
+                    rhtn_model::Noun::Subnets,
+                    rhtn_model::Noun::Lines,
+                    rhtn_model::Noun::Contacts,
+                ]);
+            }
+        }
+        took
     }
 
     /// This client's own `SignedLocator` for the subnet it acts in: its
@@ -1182,6 +1338,50 @@ impl Client {
         let (k, cid) = (self.session_key()?, self.anchored_id()?);
         crate::local::open_carriage(&k, &cid, sealed)
             .ok_or_else(|| abort("open_carriage", Abort::Unsealable))
+    }
+
+    /// The active ceremony's local session, or the just-finalised ceremony's
+    /// local session (`self.last_local`), for sealing/opening in-person local
+    /// frames (hello, Adoption, Peering) over the open Bluetooth bearer
+    /// [bench, 2026-11-30].
+    fn local_session(&self) -> Result<LocalSession, Abort> {
+        if let Some(a) = &self.active {
+            let peer = a.peer()?;
+            let cid = a.ceremony_id.ok_or(Abort::NoCeremonyId)?;
+            let key = self.session_key()?;
+            return Ok(LocalSession { peer, cid, key });
+        }
+        if let Some(s) = &self.last_local {
+            return Ok(LocalSession {
+                peer: s.peer,
+                cid: s.cid,
+                key: Zeroizing::new(*s.key),
+            });
+        }
+        Err(Abort::NoCeremonyId)
+    }
+
+    /// **Seal an in-person application frame (`[kind, bytes]`) under the
+    /// active or just-finalised ceremony's local session key** [bench,
+    /// 2026-11-30]: lets the shell move hello, Adoption, and Peering frames
+    /// across the open Bluetooth link encrypted and authenticated to the
+    /// optical ceremony, without requiring direct UDP or a serving node.
+    pub fn seal_local_frame(&self, kind: u64, bytes: &[u8]) -> Result<Vec<u8>, Abort> {
+        let s = self.local_session()?;
+        let wrapped = payload::wrap(kind, bytes);
+        Ok(crate::local::seal_carriage(&s.key, &s.cid, &wrapped))
+    }
+
+    /// **Open an in-person application frame sealed by
+    /// [`Client::seal_local_frame`]**, returning `(counterparty, kind, bytes)`
+    /// or `Abort::Unsealable` / `Abort::Malformed`.
+    pub fn open_local_frame(&self, sealed: &[u8]) -> Result<(Keyhash, u64, Vec<u8>), Abort> {
+        let s = self.local_session()?;
+        let plain = crate::local::open_carriage(&s.key, &s.cid, sealed)
+            .ok_or_else(|| abort("open_local_frame", Abort::Unsealable))?;
+        let (kind, bytes) = payload::unwrap(&plain)
+            .map_err(|_| Abort::Malformed("local frame does not unwrap".into()))?;
+        Ok((s.peer, kind, bytes))
     }
 
     /// Seal and open a carriage **as a co-present adversary would**.
@@ -2401,6 +2601,7 @@ impl Client {
             "cer.abandon"
         );
         self.active = None;
+        self.last_local = None;
         self.subject.responses.clear();
         self.drop_legs();
     }
@@ -2475,6 +2676,20 @@ impl Client {
         }
         if let Some(mut a) = self.active.take_if(|_| mine) {
             let peer = a.peer()?;
+            // preserve the optical ceremony's local session key in memory so
+            // post-ceremony Adoption and Peering frames can cross the open
+            // Bluetooth bearer authenticated to this meeting [bench, 2026-11-30]
+            self.last_local = match (a.their_contribution, a.ceremony_id) {
+                (Some(theirs), Some(cid)) => Some(LocalSession {
+                    peer,
+                    cid,
+                    key: crate::keys::session_key(
+                        (&self.public.keyhash, &a.contribution),
+                        (&peer, &theirs),
+                    ),
+                }),
+                _ => None,
+            };
             // the meeting's point goes with its result, the next meeting
             // replacing it whether or not that one carried any
             self.met_node = a.their_node.take().map(|n| (peer, n));

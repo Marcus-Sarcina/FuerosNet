@@ -581,7 +581,7 @@ impl LiveNode {
             let (v, a) = (attached.clone(), reconcile.clone());
             tokio::spawn(async move {
                 // snapshot under the lock, send outside it
-                let frames = v.lock().unwrap().replay_frames();
+                let frames = v.lock().unwrap().client_replay_frames();
                 for frame in frames {
                     a.send(&peer, crate::propagation::FRAME_TOPOLOGY_PUSH, &frame);
                 }

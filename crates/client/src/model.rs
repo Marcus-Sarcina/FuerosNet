@@ -57,6 +57,7 @@ impl Client {
                     subnet,
                     offset,
                     in_line,
+                    sealable: v.encryption_key.is_some(),
                 }
             })
             .collect();

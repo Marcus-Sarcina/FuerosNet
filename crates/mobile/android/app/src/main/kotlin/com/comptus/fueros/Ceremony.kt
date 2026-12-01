@@ -122,6 +122,17 @@ object Ceremony {
      *  in this ceremony: what picks each one's phase ([Carriage.Phase.conversation]). */
     private val sentCarriages = java.util.concurrent.atomic.AtomicInteger(0)
 
+    /** How many in-person local frames (`hello`, `Adoption`, `Peering`) this
+     *  side has sent over the bearer ([Carriage.Phase.local]). */
+    private val sentLocals = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** Serialises inbound local-frame dispatch off the BLE Binder callback
+     *  thread so Adoption/Peering steps preserve FIFO order without blocking
+     *  GATT writes [bench, 2026-11-30]. */
+    private val localExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "fueros-local-frame").apply { isDaemon = true }
+    }
+
     @Volatile internal var carriage: Carriage? = null
 
     /** The radio and the carriage over it, once the meeting opens one. */
@@ -298,12 +309,7 @@ object Ceremony {
             counterpartyName = m.counterpartyName,
             presence = txid,
             kern = adoptionKern(p),
-            post = { bytes ->
-                Gateway.call("send", { e -> Diag.warn("adopt.send", "refused" to e.reason); false }) {
-                    p.send(Gateway.unhex(them), Adoption.KIND, bytes)
-                    true
-                }
-            },
+            post = { bytes -> postLocalOrSend(p, them, Adoption.KIND, bytes, "adopt.send") },
         )
         a.onChanged = { m.rendered() }
         adoption = a
@@ -422,12 +428,7 @@ object Ceremony {
             counterpartyName = m.counterpartyName,
             presence = txid,
             kern = peeringKern(p),
-            post = { bytes ->
-                Gateway.call("send", { e -> Diag.warn("Attachments.peer.send", "refused" to e.reason); false }) {
-                    p.send(Gateway.unhex(them), Peering.KIND, bytes)
-                    true
-                }
-            },
+            post = { bytes -> postLocalOrSend(p, them, Peering.KIND, bytes, "Attachments.peer.send") },
         )
         pr.onChanged = { m.rendered() }
         peering = pr
@@ -707,6 +708,7 @@ object Ceremony {
             ble = radio
             carriage = Carriage(radio.link())
             sentCarriages.set(0)
+            sentLocals.set(0)
         }
         Thread {
             // THE LINK FIRST. offer and seek return as the radio starts,
@@ -720,6 +722,9 @@ object Ceremony {
             // 2026-11-21], declared here, with every choice of the brief
             // answered, and cleared for every other meeting
             Gateway.declareNode(m.by, meetingNode(m))
+            if (m.settled() == Meet.Adopt.THEM_UNDER_ME) {
+                m.scope()?.id?.takeIf { it.length == 64 }?.let { Gateway.declareGrandpatronIn(m.by, it) }
+            }
             val mine = Gateway.call("intentCarriage", { e ->
                 m.stop("the intent could not be built: ${e.reason}")
                 null
@@ -917,7 +922,7 @@ object Ceremony {
             // What a taken step owes the counterparty goes straight back
             Meet.Step.WINDOW, Meet.Step.REVIEW -> {
                 var taken = 0
-                for (phase in Carriage.Phase.CONVERSATION until Bearer.PHASES) {
+                for (phase in Carriage.Phase.CONVERSATION until Carriage.Phase.LOCAL) {
                     val set = live.received(phase) ?: continue
                     for (bytes in set) {
                         Gateway.call("takeCarriage", { e -> m.note("a carriage was refused: ${e.reason}") }) {
@@ -940,6 +945,63 @@ object Ceremony {
                 }
             }
             else -> {}
+        }
+        // **In-person local application frames (hello, Adoption, Peering)**
+        // [bench, 2026-11-30]: drained across WINDOW, REVIEW, and DONE so an
+        // early Adoption/Peering leg from a counterparty that finished first
+        // lands cleanly into `earlyAdoption`/`earlyPeering`, and dispatched
+        // off `bearerLock` on `localExecutor` in FIFO order.
+        if (m.step() == Meet.Step.WINDOW || m.step() == Meet.Step.REVIEW || m.step() == Meet.Step.DONE) {
+            for (phase in Carriage.Phase.LOCAL until Bearer.PHASES) {
+                val set = live.received(phase) ?: continue
+                for (bytes in set) {
+                    val frame = Gateway.call("openLocalFrame", { e ->
+                        Diag.warn("local.frame", "dir" to "in", "phase" to phase, "why" to e.reason)
+                        null
+                    }) { p.openLocalFrame(bytes) }
+                    if (frame != null) {
+                        Diag.event("local.frame", "dir" to "in", "kind" to frame.kind.toLong(), "phase" to phase, "bytes" to frame.bytes.size)
+                        localExecutor.execute {
+                            took(m.by, p, Event.Payload(frame.from, frame.kind, frame.bytes))
+                        }
+                    }
+                }
+                live.discard(phase)
+            }
+        }
+    }
+
+    /**
+     * **Send an in-person frame over the open Bluetooth bearer first, sealed
+     * under the optical ceremony's session key, falling back to `p.send`
+     * (direct QUIC / relay) when the BLE link is absent or closed** [bench,
+     * 2026-11-30]: prevents nodeless in-person adoption and peering from
+     * failing when direct UDP times out over Wi-Fi or cannot punch through
+     * symmetric CGNAT while the two phones are sitting side by side.
+     */
+    private fun postLocalOrSend(
+        p: Participant,
+        them: String,
+        kind: ULong,
+        bytes: ByteArray,
+        warnTag: String,
+    ): Boolean {
+        val radio = ble
+        val live = carriage
+        if (radio != null && live != null && radio.ready()) {
+            val sealed = Gateway.call("sealLocalFrame", { null }) { p.sealLocalFrame(kind, bytes) }
+            if (sealed != null) {
+                val phase = Carriage.Phase.local(sentLocals.getAndIncrement())
+                if (live.send(listOf(sealed), phase)) {
+                    Diag.event("local.frame", "dir" to "out", "kind" to kind.toLong(), "phase" to phase, "bytes" to sealed.size)
+                    return true
+                }
+                Diag.warn("local.frame", "dir" to "out", "kind" to kind.toLong(), "phase" to phase, "why" to "ble-send-failed")
+            }
+        }
+        return Gateway.call("send", { e -> Diag.warn(warnTag, "refused" to e.reason); false }) {
+            p.send(Gateway.unhex(them), kind, bytes)
+            true
         }
     }
 
@@ -990,7 +1052,7 @@ object Ceremony {
             // **A frame asked for after this reopens the camera**, which
             // [AndroidShell.capture] already does and retries: releasing
             // early is therefore recoverable, where holding on is not.
-            Gateway.shell?.endCapture()
+            AndroidShell.endCapture()
             m.poll(courier(m.by, p))
         }
     }
@@ -1041,34 +1103,41 @@ object Ceremony {
         // THE HOLD, turned from here for the window: each tick is one short
         // call into the kernel — a frame and the detector — so the
         // conversation's own calls interleave with it rather than waiting
-        // behind one call that held the kernel's thread for the window
+        // behind one call that held the kernel's thread for the window.
+        // Always release the selfie camera on exit [bench, 2026-11-30]:
+        // early exits (refusal, stop, step change before turn.done) bypass
+        // [trySeal] and must never leave Camera ID 1 streaming.
         val lost = { e: Refused.Reason -> m.stop("the capture was lost: ${e.reason}") }
-        refusal("captureBegin") { p.captureBegin() }?.let { return m.stop("capture: $it") }
-        var said = false
-        var face: Boolean? = null
-        var faceSaidAt = 0L
-        while (m.step() == Meet.Step.WINDOW || m.step() == Meet.Step.REVIEW) {
-            val turn = Gateway.call("captureTick", { lost(it); null }) { p.captureTick() } ?: return
-            if (turn.templateReady && !said) {
-                said = true
-                m.note("state: a frame yielded a template; the queries can go.")
+        try {
+            refusal("captureBegin") { p.captureBegin() }?.let { return m.stop("capture: $it") }
+            var said = false
+            var face: Boolean? = null
+            var faceSaidAt = 0L
+            while (m.step() == Meet.Step.WINDOW || m.step() == Meet.Step.REVIEW) {
+                val turn = Gateway.call("captureTick", { lost(it); null }) { p.captureTick() } ?: return
+                if (turn.templateReady && !said) {
+                    said = true
+                    m.note("state: a frame yielded a template; the queries can go.")
+                }
+                // the face, as state: said when it comes or goes, and every
+                // five seconds while it is absent (developer wording until the
+                // UX pass [author, 2026-10-24])
+                val now = System.currentTimeMillis()
+                if (face != turn.face || (!turn.face && now - faceSaidAt > 5_000L)) {
+                    face = turn.face
+                    faceSaidAt = now
+                    m.note(if (turn.face) "state: a face is in frame." else "state: no face in frame; absent ${turn.awayMs / 1000u} s of the window so far.")
+                }
+                if (turn.done) {
+                    m.note("state: the capture's window has elapsed, ${turn.frames} frame(s) kept.")
+                    captureWindowDone.set(true)
+                    trySeal(p, m)
+                    return
+                }
+                Thread.sleep(turn.nextMs.toLong().coerceIn(50L, 2_000L))
             }
-            // the face, as state: said when it comes or goes, and every
-            // five seconds while it is absent (developer wording until the
-            // UX pass [author, 2026-10-24])
-            val now = System.currentTimeMillis()
-            if (face != turn.face || (!turn.face && now - faceSaidAt > 5_000L)) {
-                face = turn.face
-                faceSaidAt = now
-                m.note(if (turn.face) "state: a face is in frame." else "state: no face in frame; absent ${turn.awayMs / 1000u} s of the window so far.")
-            }
-            if (turn.done) {
-                m.note("state: the capture's window has elapsed, ${turn.frames} frame(s) kept.")
-                captureWindowDone.set(true)
-                trySeal(p, m)
-                return
-            }
-            Thread.sleep(turn.nextMs.toLong().coerceIn(50L, 2_000L))
+        } finally {
+            AndroidShell.endCapture()
         }
     }
 
@@ -1096,9 +1165,10 @@ object Ceremony {
         override fun hello(): String? {
             val them = meet?.counterpartyKey ?: return "no counterparty yet"
             val name = Gateway.defaultAlias(by) ?: return null
-            return Gateway.call("send", { it.reason }) {
-                p.send(Gateway.unhex(them), Adoption.KIND, Adoption.Frame.hello(name))
+            return if (postLocalOrSend(p, them, Adoption.KIND, Adoption.Frame.hello(name), "hello.send")) {
                 null
+            } else {
+                "no path carried the message: it is unsent"
             }
         }
         override fun queries(): String? = refusal("converseQueries") { p.converseQueries() }.also { sendCarriages(p) }
@@ -1242,7 +1312,7 @@ object Ceremony {
         work?.shutdownNow()
         // the camera goes back with the meeting: held behind a dead
         // ceremony it is the kind of thing nobody consented to
-        Gateway.shell?.endCapture()
+        AndroidShell.endCapture()
     }
 
     /** The meeting in progress, where one is open. */

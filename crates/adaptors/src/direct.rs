@@ -149,6 +149,10 @@ struct Light {
     gate: Gate,
     inbound: Inbound,
     conns: Mutex<HashMap<Keyhash, quinn::Connection>>,
+    /// Last working remote address per peer, so [`LightDirect::deliver`] can
+    /// re-dial once if an idle Wi-Fi / NAT UDP flow went silent before falling
+    /// back to relay [bench, 2026-11-30].
+    addrs: Mutex<HashMap<Keyhash, SocketAddr>>,
     reachable: Reachable,
     dial_timeout: Duration,
     /// Where the checks' events go: nowhere by default.
@@ -189,7 +193,7 @@ impl LightDirect {
             quinn::crypto::rustls::QuicServerConfig::try_from(tls::server_config(&presenter))
                 .map_err(|e| io::Error::other(e.to_string()))?;
         let mut qcfg = quinn::ServerConfig::with_crypto(Arc::new(crypto));
-        qcfg.transport_config(Arc::new(tls::transport_config()));
+        qcfg.transport_config(Arc::new(tls::direct_transport_config()));
         let endpoint = endpoint(socket.clone(), Some(qcfg))?;
         let light = LightDirect(Arc::new(Light {
             presenter: presenter.clone(),
@@ -201,6 +205,7 @@ impl LightDirect {
             gate,
             inbound,
             conns: Mutex::new(HashMap::new()),
+            addrs: Mutex::new(HashMap::new()),
             reachable,
             dial_timeout: Duration::from_secs(3),
             log: rhtn_transport::session::Log::default(),
@@ -366,6 +371,11 @@ impl LightDirect {
             return false;
         }
         self.0.conns.lock().unwrap().insert(peer, conn.clone());
+        self.0
+            .addrs
+            .lock()
+            .unwrap()
+            .insert(peer, conn.remote_address());
         self.0.reachable.set(peer, true);
         // the control stream: an introduction, taken or needed by nothing
         let ctl = self.clone();
@@ -484,7 +494,7 @@ impl Direct for LightDirect {
             let n = bytes.len();
             let bound = self.0.dial_timeout + Duration::from_secs((n / (32 * 1024)) as u64);
             let started = std::time::Instant::now();
-            let ok = tokio::time::timeout(bound, deliver(&c, bytes))
+            let ok = tokio::time::timeout(bound, deliver(&c, bytes.clone()))
                 .await
                 .unwrap_or(false);
             tracing::info!(
@@ -496,12 +506,50 @@ impl Direct for LightDirect {
                 bound_ms = bound.as_millis() as u64,
                 "pay.direct.deliver"
             );
-            if !ok {
+            if ok {
+                return true;
+            }
+            self.0.conns.lock().unwrap().remove(&peer);
+            self.0.reachable.set(peer, false);
+            c.close(quinn::VarInt::from_u32(0), b"path lost");
+            // **One re-dial retry on the peer's last working address** [bench,
+            // 2026-11-30]: if an idle Wi-Fi power-save window or NAT rebind
+            // silently dropped the held connection, re-dialling the cached
+            // address recovers the direct path for nodeless peers that have no
+            // relay to fall back to.
+            let Some(addr) = self.0.addrs.lock().unwrap().get(&peer).copied() else {
+                return false;
+            };
+            let cand = rhtn_transport::traversal::Candidate {
+                kind: rhtn_transport::traversal::CandidateKind::Host,
+                addr,
+            };
+            if !self.open(peer, vec![cand]).await {
+                return false;
+            }
+            let Some(fresh) = self.0.conns.lock().unwrap().get(&peer).cloned() else {
+                return false;
+            };
+            let retry_started = std::time::Instant::now();
+            let retry_ok = tokio::time::timeout(bound, deliver(&fresh, bytes))
+                .await
+                .unwrap_or(false);
+            tracing::info!(
+                target: "pay",
+                peer = %hex4(&peer),
+                bytes = n,
+                ok = retry_ok,
+                retry = true,
+                took_ms = retry_started.elapsed().as_millis() as u64,
+                bound_ms = bound.as_millis() as u64,
+                "pay.direct.deliver"
+            );
+            if !retry_ok {
                 self.0.conns.lock().unwrap().remove(&peer);
                 self.0.reachable.set(peer, false);
-                c.close(quinn::VarInt::from_u32(0), b"path lost");
+                fresh.close(quinn::VarInt::from_u32(0), b"path lost");
             }
-            ok
+            retry_ok
         })
     }
 }

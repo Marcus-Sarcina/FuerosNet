@@ -170,6 +170,26 @@ pub struct Session {
     handle: client::Handle<Pin>,
     /// The host key the machine showed, as [`Machine::pinned`] holds one.
     pub host_key: String,
+    /// Whether this session has ever successfully opened a streamlocal
+    /// forward.
+    ///
+    /// **Boot-sequencing invariant [bench, 2026-11-30]:** On a newly booted
+    /// cloud-init host (Debian / DigitalOcean), `sshd` accepts public-key
+    /// auth *before* cloud-init finishes configuring PAM/root (`pam_unix:
+    /// expired password for user root (root enforced)`) and restarting
+    /// `sshd`. That early forked `sshd-session` permanently refuses every
+    /// `direct-streamlocal` channel (`refused streamlocal port forward`) for
+    /// its entire lifetime — and OpenSSH replies with `SSH_OPEN_CONNECT_FAILED`
+    /// (`ConnectFailed`), **not** `AdministrativelyProhibited`. If
+    /// [`Sessions`] keeps an unverified session after a `ConnectFailed` poll,
+    /// each 10 s poll resets `KEEPING` and reuses the same dead `sshd-session`
+    /// until the 4-minute boot wait times out, even though `rhtnd` opened
+    /// `/var/lib/rhtn/admin.sock` minutes earlier.
+    ///
+    /// Therefore a session is retained after a streamlocal open failure **only**
+    /// once `forward_ok` is `true` (it has proved forwarding works) and the
+    /// failure is not `AdministrativelyProhibited`.
+    forward_ok: std::sync::atomic::AtomicBool,
 }
 
 impl Session {
@@ -216,6 +236,7 @@ impl Session {
             Ok(Ok((handle, true))) => Ok(Session {
                 handle,
                 host_key: seen.unwrap_or_default(),
+                forward_ok: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -230,11 +251,28 @@ impl Session {
     /// A channel to the socket at `socket`, or why none opened. **Nothing
     /// of a request has crossed yet**, which is what lets [`Sessions`] ask
     /// again on a fresh session.
-    async fn channel_to(&self, socket: &str) -> Result<russh::Channel<client::Msg>, Failure> {
-        self.handle
-            .channel_open_direct_streamlocal(socket)
-            .await
-            .map_err(|e| Failure::NoSurface(e.to_string()))
+    ///
+    /// Returns `(Failure, keep)`: an `AdministrativelyProhibited` refusal
+    /// (for example a session opened before cloud-init enabled
+    /// `AllowStreamLocalForwarding` and reloaded `sshd`) stays permanent for
+    /// the lifetime of that forked `sshd-session`, so `keep` is `false` and
+    /// [`Sessions`] drops the session instead of reusing it across polls.
+    async fn channel_to(
+        &self,
+        socket: &str,
+    ) -> Result<russh::Channel<client::Msg>, (Failure, bool)> {
+        match self.handle.channel_open_direct_streamlocal(socket).await {
+            Ok(ch) => {
+                self.forward_ok
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(ch)
+            }
+            Err(e) => {
+                let verified = self.forward_ok.load(std::sync::atomic::Ordering::Relaxed);
+                let keep = verified && keep_after_channel_error(&e);
+                Err((Failure::NoSurface(e.to_string()), keep))
+            }
+        }
     }
 
     /// **One HTTP/1.1 exchange with the surface at `socket`**, through
@@ -249,7 +287,7 @@ impl Session {
         budget: Duration,
     ) -> Result<(u16, Vec<u8>), Failure> {
         let exchanged = async {
-            let channel = self.channel_to(socket).await?;
+            let channel = self.channel_to(socket).await.map_err(|(e, _)| e)?;
             converse(channel, method, path, media, body).await
         };
         tokio::time::timeout(budget, exchanged)
@@ -259,11 +297,11 @@ impl Session {
 
     /// A channel a command runs on, or why none opened; nothing has been
     /// asked of the machine yet.
-    async fn channel_for_a_command(&self) -> Result<russh::Channel<client::Msg>, Failure> {
+    async fn channel_for_a_command(&self) -> Result<russh::Channel<client::Msg>, (Failure, bool)> {
         self.handle
             .channel_open_session()
             .await
-            .map_err(|e| Failure::Protocol(e.to_string()))
+            .map_err(|e| (Failure::Protocol(e.to_string()), true))
     }
 
     /// **Run `command` on the machine for what it prints**: its exit
@@ -275,7 +313,7 @@ impl Session {
         budget: Duration,
     ) -> Result<(Option<u32>, Vec<u8>), Failure> {
         let ran = async {
-            let channel = self.channel_for_a_command().await?;
+            let channel = self.channel_for_a_command().await.map_err(|(e, _)| e)?;
             said_by(channel, command).await
         };
         tokio::time::timeout(budget, ran)
@@ -375,7 +413,7 @@ enum Want<'a> {
 
 impl Want<'_> {
     /// The channel, on `session`: nothing has crossed it yet.
-    async fn on(&self, session: &Session) -> Result<russh::Channel<client::Msg>, Failure> {
+    async fn on(&self, session: &Session) -> Result<russh::Channel<client::Msg>, (Failure, bool)> {
         match self {
             Want::Socket(socket) => session.channel_to(socket).await,
             Want::Command => session.channel_for_a_command().await,
@@ -484,24 +522,30 @@ impl Sessions {
         if let Some(session) = self.take(machine).await {
             match tokio::time::timeout(REOPENING, want.on(&session)).await {
                 Ok(Ok(channel)) => return Ok((session, channel)),
-                // the machine answered, on a session that lives: what was
-                // asked for is not there, and a fresh session would hear
-                // the same
-                Ok(Err(e)) if !session.ended() => {
+                // the machine answered, on a session that lives, and the
+                // refusal is not session-policy-bound: what was asked for
+                // is not there yet, and a fresh session would hear the same
+                Ok(Err((e, true))) if !session.ended() => {
                     self.keep(machine, session).await;
                     return Err(e);
                 }
-                // the kept session is gone
+                // the kept session is gone or bound to stale sshd policy
+                // (e.g. opened before cloud-init reloaded AllowStreamLocalForwarding)
                 _ => session.close().await,
             }
         }
         let session = Session::open(machine, key).await?;
         match tokio::time::timeout(OPENING, want.on(&session)).await {
             Ok(Ok(channel)) => Ok((session, channel)),
-            Ok(Err(e)) => {
+            Ok(Err((e, true))) => {
                 // the machine answered and its surface did not: the
                 // session is good, and the next asking need not open one
                 self.keep(machine, session).await;
+                Err(e)
+            }
+            Ok(Err((e, false))) => {
+                // do not keep a session whose sshd policy forbids the channel
+                session.close().await;
                 Err(e)
             }
             Err(_) => {
@@ -585,6 +629,23 @@ impl Sessions {
             session.close().await;
         }
     }
+
+    /// **Close every kept session to `host`** (any port): called when an
+    /// operator destroys or forgets a droplet so no stale SSH session outlives
+    /// the deleted instance record [bench, 2026-11-30].
+    pub async fn forget_host(&self, host: &str) {
+        let doomed: Vec<Session> = {
+            let mut kept = self.kept.lock().unwrap();
+            let keys: Vec<(String, u16)> =
+                kept.keys().filter(|(h, _)| h == host).cloned().collect();
+            keys.into_iter()
+                .filter_map(|k| kept.remove(&k).map(|(s, _)| s))
+                .collect()
+        };
+        for session in doomed {
+            session.close().await;
+        }
+    }
 }
 
 /// The status and the body of an HTTP/1.1 answer read whole.
@@ -625,9 +686,33 @@ pub async fn exchange(
     answered.map(|a| (a, host_key))
 }
 
+/// Whether a kept SSH session should be retained after a channel-open refusal.
+/// `AdministrativelyProhibited` is bound to the forked `sshd-session`'s loaded
+/// config (e.g. a session opened before cloud-init enabled
+/// `AllowStreamLocalForwarding` and reloaded `sshd`), so the session must be
+/// closed and replaced rather than reused.
+fn keep_after_channel_error(e: &russh::Error) -> bool {
+    !matches!(
+        e,
+        russh::Error::ChannelOpenFailure(russh::ChannelOpenFailure::AdministrativelyProhibited)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn administratively_prohibited_drops_kept_session_while_connect_failed_keeps_it() {
+        assert!(!keep_after_channel_error(
+            &russh::Error::ChannelOpenFailure(
+                russh::ChannelOpenFailure::AdministrativelyProhibited
+            )
+        ));
+        assert!(keep_after_channel_error(&russh::Error::ChannelOpenFailure(
+            russh::ChannelOpenFailure::ConnectFailed
+        )));
+    }
 
     #[test]
     fn an_answer_reads_as_its_status_and_body_and_silence_is_no_surface() {

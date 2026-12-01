@@ -428,11 +428,19 @@ impl crate::ceremony::Client {
             return Placed::NotThisMember(m);
         }
         match i.patron {
-            // **or a node this identity already serves from** [2026-11-16]:
-            // a light client two levels down is served by its patron's
-            // patron (SES-002), and a move of that node is invited by name.
-            // The agreement is the relationship, so nothing is introduced
-            Some(named) if patrons.contains(&named) || self.payload.agreed.contains_key(&named) => {
+            // **or a node this identity already serves from, or a grandpatron
+            // proved in-person at adoption (or pushed by an active patron on
+            // transfer)** [2026-11-16; bench, 2026-11-30]: a light client two
+            // levels down is served by its patron's patron (SES-002). Its
+            // grandpatron's KeyMaterial was cryptographically verified over
+            // Bluetooth at adoption (or via a signed `GrandpatronNotice`) and
+            // pinned in `payload.carried`, so a link naming that grandpatron
+            // introduces no stranger and can be proved immediately.
+            Some(named)
+                if patrons.contains(&named)
+                    || self.payload.agreed.contains_key(&named)
+                    || self.payload.carried.contains_key(&named) =>
+            {
                 Placed::Node(named)
             }
             Some(named) => Placed::NotAPatron(named),

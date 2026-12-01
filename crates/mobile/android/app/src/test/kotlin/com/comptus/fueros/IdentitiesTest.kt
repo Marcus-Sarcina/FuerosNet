@@ -204,7 +204,7 @@ class IdentitiesTest {
         val afterSeal = kernel.substring(seal, seal + 1200)
         assertTrue(
             "the seal does not give the camera back, so it is held through the proposal and the review",
-            afterSeal.contains("shell?.endCapture()"),
+            afterSeal.contains("AndroidShell.endCapture()"),
         )
         // **and the backstop stays**, for a ceremony that never seals: an
         // abort, a stall, a dismissal
@@ -212,7 +212,16 @@ class IdentitiesTest {
         assertTrue("stopMeet is not there to read", stop > 0)
         assertTrue(
             "nothing releases the camera for a ceremony that never reached a seal",
-            kernel.substring(stop, stop + 1400).contains("shell?.endCapture()"),
+            kernel.substring(stop, stop + 1400).contains("AndroidShell.endCapture()"),
+        )
+        // **and every exit from runWindow releases it** [bench, 2026-11-30],
+        // via the process-wide FaceCaptureHolder rather than the unscoped
+        // Gateway.shell instance (which never held the scoped identity's camera).
+        val win = kernel.indexOf("fun runWindow(")
+        assertTrue("runWindow is not there to read", win > 0)
+        assertTrue(
+            "runWindow does not release the camera in a finally block",
+            kernel.substring(win, win + 2500).contains("AndroidShell.endCapture()"),
         )
         // **closing twice is what makes two release points safe**, and
         // that is a property of the code rather than of its comment:
@@ -579,5 +588,62 @@ class IdentitiesTest {
         )) {
             assertNull("$act cannot be refused for want of an identity", Identities.refusal(act))
         }
+    }
+
+    /**
+     * **Restoring a backup reloads DM threads and re-attaches immediately**
+     * [bench, 2026-11-30]: without reloading `Threads` into `Gateway.front`
+     * and invoking `Attachments.attachTabs`, a restored phone sits detached
+     * with an empty conversation list until manually restarted or re-invited.
+     */
+    @Test
+    fun restore_backup_reloads_threads_and_reattaches_immediately() {
+        val text = source("Identities.kt")
+        val fn = text.indexOf("fun restoreBackup(")
+        assertTrue("restoreBackup is not there to read", fn > 0)
+        val body = text.substring(fn, (fn + 1800).coerceAtMost(text.length))
+        assertTrue(
+            "restoreBackup does not wire thread persistence callbacks before reloading",
+            body.contains("Attachments.wireThreads()"),
+        )
+        assertTrue(
+            "restoreBackup does not reload restored DM threads into Gateway.front",
+            body.contains("Gateway.front.restore(") && body.contains("Gateway.front.restorePeople("),
+        )
+        assertTrue(
+            "restoreBackup does not re-attach the restored identity to its serving nodes",
+            body.contains("Attachments.attachTabs("),
+        )
+        val att = source("Attachments.kt")
+        val tabsFn = att.indexOf("internal fun attachTabs(")
+        assertTrue("attachTabs is not there to read", tabsFn > 0)
+        val tabsBody = att.substring(tabsFn, (tabsFn + 2200).coerceAtMost(att.length))
+        assertTrue(
+            "attachTabs must skip already-attached nodes so retrying one offline subnet never tears down healthy tabs",
+            tabsBody.contains("p.attachments()"),
+        )
+        assertTrue(
+            "attachTabs must sweep non-infra contacts rather than an empty population",
+            tabsBody.contains("p.contacts()"),
+        )
+    }
+
+    /**
+     * **Depth-2+ members served by a grandpatron resolve resources via
+     * `servingIn`, and external `fueros://install` deep links resolve the
+     * active identity** [bench, 2026-11-30].
+     */
+    @Test
+    fun subnet_resources_resolve_serving_node_and_offering_deep_links_resolve_identity() {
+        val shell = source("ShellActivity.kt")
+        assertTrue(
+            "ShellActivity must resolve each subnet's serving node via servingIn so grandpatron-served members see granted resources",
+            shell.contains("Gateway.servingIn(o.by, sid)"),
+        )
+        val offering = source("OfferingActivity.kt")
+        assertTrue(
+            "OfferingActivity must fall back to Identities.focused() for external fueros://install deep links",
+            offering.contains("Identities.focused()"),
+        )
     }
 }

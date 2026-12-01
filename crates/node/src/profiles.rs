@@ -29,6 +29,13 @@ impl ProfileStore {
         if p.verify(ids).is_err() {
             return Err("profile signature fails".into());
         }
+        if let Some(ek) = &p.encryption_key {
+            let verified = rhtn_crypto::verify::encryption_key(ids, ek)
+                .map_err(|_| "profile encryption key signature fails")?;
+            if verified.keyhash != p.subject {
+                return Err("profile encryption key names another subject".into());
+            }
+        }
         let triple = (p.subject, p.subnet, p.kind);
         if let Some(held) = self.held.get(&triple)
             && let Ok(h) = Profile::parse(held)

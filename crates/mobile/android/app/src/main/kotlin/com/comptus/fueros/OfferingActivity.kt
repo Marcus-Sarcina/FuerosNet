@@ -64,11 +64,17 @@ class OfferingActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        by = intent.getStringExtra("by") ?: run {
-            Diag.warn("offering.opened", "why" to "no identity named")
-            finish()
-            return
-        }
+        // OperatorActivity passes `by` explicitly; an external `fueros://install`
+        // deep link carries no extra, so fall back to the active identity
+        // (matching InviteActivity) [bench, 2026-11-30].
+        by = intent.getStringExtra("by")?.takeIf { it.isNotEmpty() }
+            ?: Identities.focused().takeIf { it.isNotEmpty() }
+            ?: Identities.identities(applicationContext).firstOrNull()?.id
+            ?: run {
+                Diag.warn("offering.opened", "why" to "no identity named")
+                finish()
+                return
+            }
         val g = Screen.gutter(this)
 
         narration = TextView(this).apply {
@@ -197,14 +203,9 @@ class OfferingActivity : Activity() {
 
     /** The instances this client was told about ([OperatorActivity]). */
     private fun instances(): List<String> =
-        OperatorStore.prefs(this, by)
-            .getString("instances", "")
-            .orEmpty()
-            .lineSequence()
-            .filter { it.isNotBlank() }
-            .mapNotNull { it.split('\t').firstOrNull()?.trim() }
+        OperatorStore.instances(this, by)
+            .map { it.at.trim() }
             .filter { it.isNotEmpty() }
-            .toList()
 
     /**
      * **Hand it to the act**, filled in: the declared install, with what

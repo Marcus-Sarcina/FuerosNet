@@ -1319,7 +1319,6 @@ impl Net {
         &self,
         msgs: Vec<rhtn_client::ceremony::Msg>,
     ) -> Result<Vec<Keyhash>, Refused> {
-        use rhtn_client::ceremony::Msg;
         let courier = match self.courier() {
             Ok(c) => c,
             Err(_) if msgs.is_empty() => return Ok(Vec::new()),
@@ -1337,17 +1336,44 @@ impl Net {
                 carried.left.len()
             )));
         }
-        let mut unreached: Vec<Keyhash> = carried
-            .refused
-            .iter()
-            .filter_map(|m| match m {
-                Msg::Payload { to, .. } | Msg::Sealed { to, .. } => Some(*to),
-                _ => None,
-            })
-            .collect();
+        Ok(unreached_recipients(&carried.refused))
+    }
+
+    /// Carry a ceremony conversation step, noting every witness, nominee, or
+    /// verifier leg that could not be carried — whether a serving node
+    /// refused it (`carried.refused`) or no network path existed while
+    /// detached (`carried.left`, design §7.1).
+    ///
+    /// **Why both `carried.refused` and `carried.left` are non-fatal here
+    /// [bench, 2026-11-30]:** In a nodeless sequence where A met B on LAN
+    /// (opening a direct QUIC link) and then met C nodeless, A nominated B as
+    /// a witness and B entered `everyone()` on C. Because C had no serving
+    /// node and no direct path to B, C's `converse_gathered` emitted
+    /// `Msg::NodeKeyRequest([B])` alongside the BLE carriage to A. The
+    /// detached courier returned that request in `carried.left` rather than
+    /// `carried.refused`. `carry_noting` treated `carried.left` as fatal,
+    /// aborting C *after* BLE had already delivered C's responses to A and
+    /// leaving A stranded in `REVIEW` with B's signature.
+    ///
+    /// Invariant: a ceremony's counterparty leg travels over the local bearer
+    /// (`carriages()`); any unsent third-party leg in `msgs` means that
+    /// witness/nominee will not hear from this device, never that the
+    /// ceremony between the two parties present should abort. Non-ceremony
+    /// acts (`propose_transfer`, `answer_transfer`) remain on [`carry_noting`]
+    /// so an unsent transfer still refuses explicitly.
+    pub(crate) fn carry_ceremony(&self, msgs: Vec<rhtn_client::ceremony::Msg>) -> Vec<Keyhash> {
+        if msgs.is_empty() {
+            return Vec::new();
+        }
+        let Ok(courier) = self.courier() else {
+            return unreached_recipients(&msgs);
+        };
+        let carried = self.rt().block_on(async move { courier.carry(msgs).await });
+        let mut unreached = unreached_recipients(&carried.refused);
+        unreached.extend(unreached_recipients(&carried.left));
         unreached.sort_unstable();
         unreached.dedup();
-        Ok(unreached)
+        unreached
     }
 
     pub(crate) fn maintain(&self, handle: &Handle) -> Result<(), Refused> {
@@ -1945,4 +1971,48 @@ pub(crate) fn pins_for(known: &[rhtn_crypto::Identity]) -> Pins {
         p.pin_identity(k);
     }
     p
+}
+
+/// Recipients named by unsent or refused ceremony messages (`Msg::Payload`,
+/// `Msg::Sealed`, and `Msg::NodeKeyRequest`), sorted and deduplicated.
+fn unreached_recipients(msgs: &[rhtn_client::ceremony::Msg]) -> Vec<Keyhash> {
+    use rhtn_client::ceremony::Msg;
+    let mut out = Vec::new();
+    for m in msgs {
+        match m {
+            Msg::Payload { to, .. } | Msg::Sealed { to, .. } => out.push(*to),
+            Msg::NodeKeyRequest(recipients) => out.extend_from_slice(recipients),
+            _ => {}
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rhtn_client::ceremony::Msg;
+
+    #[test]
+    fn unreached_recipients_collects_payload_sealed_and_node_key_requests() {
+        let a = [0x11u8; 32];
+        let b = [0x22u8; 32];
+        let c = [0x33u8; 32];
+        let msgs = vec![
+            Msg::NodeKeyRequest(vec![c, a]),
+            Msg::Payload {
+                to: b,
+                bytes: vec![1, 2],
+            },
+            Msg::Sealed {
+                to: a,
+                sealed: vec![3],
+                plain: vec![4],
+            },
+            Msg::Record(vec![5]),
+        ];
+        assert_eq!(unreached_recipients(&msgs), vec![a, b, c]);
+    }
 }

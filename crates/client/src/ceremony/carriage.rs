@@ -277,13 +277,22 @@ impl Client {
         .map(|p| p.published_at)
         .unwrap_or(0);
         let at = now.max(last + 1);
-        let bytes = rhtn_archive::profile::Profile::build(
+        // §7.11 field 8 [author, 2026-11-30]: attach this identity's signed
+        // EncryptionKey (§2.5) to KIND_OWN profiles so trust-horizon members
+        // can seal direct messages without meeting in person or scanning a card.
+        let ek = if kind == rhtn_archive::profile::KIND_OWN {
+            Some(self.own_encryption_key()?)
+        } else {
+            None
+        };
+        let bytes = rhtn_archive::profile::Profile::build_with_encryption_key(
             self.signer()?,
             &subnet,
             kind,
             alias,
             image.as_ref().map(|(f, b)| (*f, b.as_slice())),
             at,
+            ek.as_deref(),
         );
         match kind {
             0 => self.store.profiles.insert(subnet, bytes.clone()),
@@ -306,18 +315,12 @@ impl Client {
         )
     }
 
-    /// The fetches for every contact's own profile in the subnet its
-    /// locator names: what a client asks after it takes a locator
-    /// (`light-client-requirements.md` §4.3).
-    pub fn profile_requests(&self) -> Vec<Msg> {
-        // **where each contact is asked about: the subnet its locator
-        // names, and every subnet an adoption record this client holds
-        // places it in**, as node or as patron.  A locator reaches this
-        // client only by introduction or over a peering, so a party met
-        // and adopted here, with no peering, would otherwise never be
-        // asked about in the one subnet both of them now stand in
-        // [found on the bench, 2026-10-29: two names typed at creation
-        // and neither ever fetched]
+    /// `(contact, subnet)` pairs whose `KIND_OWN` profile this client can
+    /// fetch: contacts with a locator naming a subnet, parties in this
+    /// client's own adoption records, and open members of its trust horizon
+    /// (`light-client-requirements.md` §4.3) [author, 2026-11-30].
+    fn profile_target_pairs(&self) -> std::collections::BTreeSet<(Keyhash, Txid)> {
+        let me = self.keyhash();
         let mut asked: std::collections::BTreeSet<(Keyhash, Txid)> =
             std::collections::BTreeSet::new();
         for (k, c) in &self.store.contacts {
@@ -344,6 +347,45 @@ impl Client {
                 }
             }
         }
+        // Horizon bindings: a member learned via TopologyPush holds no
+        // SignedLocator and is in none of this client's own archive records,
+        // so map each of our subnets' anchors to every subnet id under it
+        // and ask for every open binding under that anchor.
+        let mut anchor_to_subnets: std::collections::BTreeMap<Keyhash, Vec<Txid>> =
+            std::collections::BTreeMap::new();
+        for s in self.subnets() {
+            if let Some(anchor) = self
+                .position_in(&s)
+                .map(|p| p.anchor)
+                .or_else(|| self.archive.get(&s).and_then(|r| r.field_hash(2)))
+            {
+                let list = anchor_to_subnets.entry(anchor).or_default();
+                if !list.contains(&s) {
+                    list.push(s);
+                }
+            }
+        }
+        for b in self.horizon.table.bindings().iter().filter(|b| b.open()) {
+            let Some(anchor) = b.anchor else { continue };
+            let Some(subnets) = anchor_to_subnets.get(&anchor) else {
+                continue;
+            };
+            for &subnet in subnets {
+                for party in [b.node, b.patron] {
+                    if party != me && self.store.contacts.contains_key(&party) {
+                        asked.insert((party, subnet));
+                    }
+                }
+            }
+        }
+        asked
+    }
+
+    /// The fetches for every contact's own profile in the subnet its
+    /// locator or horizon placement names: what a client asks after it takes
+    /// a locator or attaches (`light-client-requirements.md` §4.3).
+    pub fn profile_requests(&self) -> Vec<Msg> {
+        let asked = self.profile_target_pairs();
         let contacts = asked
             .into_iter()
             .map(|(k, subnet)| self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN));
@@ -376,11 +418,31 @@ impl Client {
         out
     }
 
+    /// Targeted profile fetches for contacts that still lack either an alias
+    /// or an `EncryptionKey` — triggered when `TopologyPush` adds a new
+    /// trust-horizon member after the initial attach sweep
+    /// (`light-client-requirements.md` §4.3) [author, 2026-11-30].
+    pub fn missing_profile_requests(&self) -> Vec<Msg> {
+        self.profile_target_pairs()
+            .into_iter()
+            .filter(|(k, _)| {
+                self.store
+                    .contacts
+                    .get(k)
+                    .is_some_and(|c| c.alias.is_none() || c.encryption_key.is_none())
+            })
+            .map(|(k, subnet)| self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN))
+            .collect()
+    }
+
     /// Take a `ProfileReply`: a profile is verified under the subject it
     /// names, which must be a party this client knows, and kept beside the
     /// contact (its own) or by subnet (the subnet's) where it is later
     /// than what is held.  **Never shown unverified**, and the keyhash
     /// stands in where nothing came (`light-client-requirements.md` §4.3).
+    /// Where a `KIND_OWN` profile carries field 8 (`EncryptionKey`, §2.5),
+    /// its hybrid signature is verified under the subject's pinned identity
+    /// and kept beside the contact so direct messages can be sealed to it.
     pub fn take_profile_reply(&mut self, bytes: &[u8]) -> Result<bool, String> {
         // a profile taken names a contact or a subnet: both readers redraw
         self.changed.insert(rhtn_model::Noun::Profiles);
@@ -392,12 +454,36 @@ impl Client {
         };
         let profile = rhtn_archive::profile::Profile::parse(&p)?;
         profile.verify(&self.known)?;
+        let verified_ek = match (&profile.encryption_key, profile.kind) {
+            (Some(ek), rhtn_archive::profile::KIND_OWN) => {
+                let checked = rhtn_crypto::verify::encryption_key(&self.known[..], ek)
+                    .map_err(|e| e.to_string())?;
+                if checked.keyhash != profile.subject {
+                    return Err("profile encryption key names another subject".into());
+                }
+                Some(ek.clone())
+            }
+            (Some(_), _) => return Err("a subnet profile carries no encryption key".into()),
+            (None, _) => None,
+        };
         let taken = match profile.kind {
             rhtn_archive::profile::KIND_OWN => {
-                match self.store.contacts.get_mut(&profile.subject) {
+                let took_profile = match self.store.contacts.get_mut(&profile.subject) {
                     Some(c) => c.take_profile(&profile),
                     None => return Err("a profile of a party that is not a contact".into()),
+                };
+                let mut took_ek = false;
+                if let Some(ek) = verified_ek {
+                    let had = self
+                        .store
+                        .contacts
+                        .get(&profile.subject)
+                        .and_then(|c| c.encryption_key.as_deref())
+                        == Some(ek.as_slice());
+                    self.hold_encryption_key(&profile.subject, &ek);
+                    took_ek = !had;
                 }
+                took_profile || took_ek
             }
             _ => {
                 let later = self
@@ -1225,6 +1311,211 @@ impl Client {
             .collect()
     }
 
+    /// **Every infrastructure instance this identity administers**, in key
+    /// order (`ClientStore::operator_instances`), omitting bare pre-enrolment
+    /// host-key stubs that have not been remembered as an instance yet.
+    pub fn operator_instances(&self) -> Vec<rhtn_model::OperatorInstance> {
+        self.store
+            .operator_instances
+            .values()
+            .filter(|i| {
+                !i.label.is_empty()
+                    || !i.provider.is_empty()
+                    || i.subnet.is_some()
+                    || !i.endpoint.is_empty()
+                    || i.unassigned
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Locate the existing key in `store.operator_instances` for `at`,
+    /// matching `at` verbatim first and falling back to host-part equality
+    /// (`"1.2.3.4"` ↔ `"1.2.3.4:7449"`).
+    ///
+    /// **Why host-part fallback is required** [bench, 2026-11-30]: a launched
+    /// instance's surface is keyed by bare IP (`"1.2.3.4"`), whereas older
+    /// records and typed enrolments may carry `:7449`, and `host_key` /
+    /// `agreed` lookups may supply either form. Resolving both to the same
+    /// row prevents duplicate rows and missed host-key pins.
+    fn find_operator_instance_key(&self, at: &str) -> Option<String> {
+        if self.store.operator_instances.contains_key(at) {
+            return Some(at.to_string());
+        }
+        let target = host_part(at);
+        if target.is_empty() {
+            return None;
+        }
+        self.store
+            .operator_instances
+            .keys()
+            .find(|k| host_part(k) == target)
+            .cloned()
+    }
+
+    /// **Record or update one operator instance row**, preserving any pinned
+    /// `host_key`, pending `token`, or `visited_ms` already held for `at`
+    /// (or a host-matching key) where the incoming record leaves them unset.
+    pub fn remember_operator_instance(&mut self, mut instance: rhtn_model::OperatorInstance) {
+        if let Some(prev_key) = self.find_operator_instance_key(&instance.at)
+            && let Some(prev) = self.store.operator_instances.remove(&prev_key)
+        {
+            if instance.host_key.is_none() {
+                instance.host_key = prev.host_key;
+            }
+            if instance.token.is_none() {
+                instance.token = prev.token;
+            }
+            if instance.visited_ms == 0 {
+                instance.visited_ms = prev.visited_ms;
+            }
+        }
+        self.store
+            .operator_instances
+            .insert(instance.at.clone(), instance);
+    }
+
+    /// Pinned SSH host key line for `at`, if any.
+    pub fn operator_host_key(&self, at: &str) -> Option<&str> {
+        let key = self.find_operator_instance_key(at)?;
+        self.store
+            .operator_instances
+            .get(&key)
+            .and_then(|i| i.host_key.as_deref())
+    }
+
+    /// Pin the SSH host key line for `at` inside the instance's single row.
+    pub fn pin_operator_host_key(&mut self, at: &str, host_key: String) {
+        let key = self
+            .find_operator_instance_key(at)
+            .unwrap_or_else(|| at.to_string());
+        let entry = self
+            .store
+            .operator_instances
+            .entry(key.clone())
+            .or_insert_with(|| rhtn_model::OperatorInstance {
+                at: key,
+                ..Default::default()
+            });
+        entry.host_key = Some(host_key);
+    }
+
+    /// Pending enrolment token for `at`, if any.
+    pub fn operator_token(&self, at: &str) -> Option<&str> {
+        let key = self.find_operator_instance_key(at)?;
+        self.store
+            .operator_instances
+            .get(&key)
+            .and_then(|i| i.token.as_deref())
+    }
+
+    /// Set or clear the pending enrolment token on `at`'s row.
+    pub fn set_operator_token(&mut self, at: &str, token: Option<String>) {
+        if let Some(tok) = token {
+            let key = self
+                .find_operator_instance_key(at)
+                .unwrap_or_else(|| at.to_string());
+            let entry = self
+                .store
+                .operator_instances
+                .entry(key.clone())
+                .or_insert_with(|| rhtn_model::OperatorInstance {
+                    at: key,
+                    ..Default::default()
+                });
+            entry.token = Some(tok);
+        } else if let Some(key) = self.find_operator_instance_key(at)
+            && let Some(entry) = self.store.operator_instances.get_mut(&key)
+        {
+            entry.token = None;
+        }
+    }
+
+    /// Last upkeep visit timestamp (ms since epoch) for `at`, or `0`.
+    pub fn operator_visited(&self, at: &str) -> u64 {
+        let Some(key) = self.find_operator_instance_key(at) else {
+            return 0;
+        };
+        self.store
+            .operator_instances
+            .get(&key)
+            .map_or(0, |i| i.visited_ms)
+    }
+
+    /// Record the last upkeep visit timestamp (ms since epoch) on `at`'s row.
+    pub fn set_operator_visited(&mut self, at: &str, visited_ms: u64) {
+        if let Some(key) = self.find_operator_instance_key(at)
+            && let Some(entry) = self.store.operator_instances.get_mut(&key)
+        {
+            entry.visited_ms = visited_ms;
+        }
+    }
+
+    /// Record the installed package-runner version on `at`'s row.
+    pub fn set_operator_runner(&mut self, at: &str, runner: u32) {
+        if let Some(key) = self.find_operator_instance_key(at)
+            && let Some(entry) = self.store.operator_instances.get_mut(&key)
+        {
+            entry.runner = runner;
+        }
+    }
+
+    /// **Atomically remove every local trace of a destroyed or forgotten
+    /// droplet** [bench, 2026-11-30]:
+    ///
+    /// 1. Removes `at`'s row (and any other row matching its host) from
+    ///    `ClientStore::operator_instances` (deleting its subnet link, label,
+    ///    provider/remote_id, endpoint, SSH host-key pin, pending enrolment
+    ///    token, runner version, and upkeep timestamp together).
+    /// 2. Drops any `invited` entries pointing at that host.
+    /// 3. If this identity's own serving-node agreement (`payload.agreed[me]`)
+    ///    points at that host, withdraws it (`self.disagree(&me)`) so nothing
+    ///    can re-dial a destroyed IP.
+    ///
+    /// Returns `true` when `self.disagree(&me)` fired so the caller can also
+    /// detach any live QUIC session to `me`.
+    pub fn forget_operator_instance(&mut self, at: &str) -> bool {
+        let removed = self
+            .find_operator_instance_key(at)
+            .and_then(|k| self.store.operator_instances.remove(&k));
+        let host = host_part(at).to_string();
+        let ep_host = removed
+            .as_ref()
+            .filter(|i| !i.endpoint.is_empty())
+            .map(|i| host_part(&i.endpoint).to_string());
+        let matches = |addr: &str| {
+            let h = host_part(addr);
+            (!host.is_empty() && h == host)
+                || ep_host
+                    .as_deref()
+                    .is_some_and(|eh| !eh.is_empty() && h == eh)
+        };
+        self.store.operator_instances.retain(|k, _| !matches(k));
+        self.store.invited.retain(|_, v| !matches(v));
+        let me = self.keyhash();
+        let agreed_matches = self
+            .payload
+            .agreed
+            .get(&me)
+            .is_some_and(|addrs| addrs.iter().any(|a| matches(a)));
+        if agreed_matches {
+            self.disagree(&me);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Last node address `who` was invited to, if any.
+    pub fn invited_to(&self, who: &Keyhash) -> Option<&str> {
+        self.store.invited.get(who).map(String::as_str)
+    }
+
+    /// Record that `who` has been invited to `at`.
+    pub fn remember_invited(&mut self, who: Keyhash, at: String) {
+        self.store.invited.insert(who, at);
+    }
+
     /// **The addresses to dial a node at**: the ones given, no address
     /// twice, and **none for a node this client may not use**
     /// ([`Client::node_usable`]).
@@ -1939,6 +2230,9 @@ impl Client {
             payload::KIND_TRANSFER_RECORD => {
                 Dispatched::Transfer(self.take_transfer_record(from, &inner))
             }
+            payload::KIND_GRANDPATRON_NOTICE => {
+                Dispatched::Transfer(self.take_grandpatron_notice(from, &inner))
+            }
             // the record that makes a peer, from anybody it names
             payload::KIND_PEERING_RECORD => match self.take_peering_record(&from, &inner) {
                 Ok(what) => Dispatched::Peer(what),
@@ -2206,4 +2500,16 @@ pub fn conversation_from(kind: u64, bytes: &[u8]) -> Result<Msg, Abort> {
             )));
         }
     })
+}
+
+/// Extract the host portion of `host`, `host:port`, `[ipv6]`, or `[ipv6]:port`.
+fn host_part(addr: &str) -> &str {
+    let s = addr.trim();
+    if let Some(rest) = s.strip_prefix('[') {
+        rest.split_once(']').map_or(rest, |(h, _)| h)
+    } else if s.matches(':').count() == 1 {
+        s.split_once(':').map_or(s, |(h, _)| h)
+    } else {
+        s
+    }
 }

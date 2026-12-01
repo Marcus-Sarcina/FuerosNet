@@ -1168,6 +1168,14 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   messages, since the consent names the one asking and the subject is a
   prior counterparty of yours. Design §12.4's rule stands: there is no cold
   *lookup* — the locator had to reach them some other way.
+- **Hold every member of your trust horizon as a contact** [author,
+  2026-11-30]. When topology propagation delivers a verified adoption in your
+  horizon carrying the adopted member's `KeyMaterial` (`wire-format.md` §4.1
+  field 5), pin that material once the patron's signature verifies, keep the
+  member as a contact, and fetch its `Profile` (`wire-format.md` §7.11), taking
+  its verified `EncryptionKey` (`wire-format.md` §7.11 field 8) so you can message any member of
+  your trust horizon directly without having met them in person or scanned a
+  card.
 - **Show a contact by the alias and image it published for the subnet its
   locator is in, and by keyhash where none has reached you** [author,
   2026-10-15]. A locator names a subnet (`wire-format.md` §2.3), and a

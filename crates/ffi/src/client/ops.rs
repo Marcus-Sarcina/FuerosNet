@@ -831,9 +831,10 @@ impl Participant {
                 .handle
                 .with_blocking(|c| c.converse_engage())
                 .map_err(|a| Refused::new(format!("{a:?}")))?;
-            // a nominee whose engagement the node refused was not reached,
-            // and leaves the set the counterparty will be offered
-            let unreached = self.net.carry_noting(msgs)?;
+            // a nominee whose engagement the node refused, or that this
+            // detached device has no path to reach, was not reached and
+            // leaves the set the counterparty will be offered
+            let unreached = self.net.carry_ceremony(msgs);
             if !unreached.is_empty() {
                 self.handle
                     .with_blocking(move |c| c.engagement_unreached(&unreached));
@@ -1122,6 +1123,19 @@ impl Participant {
             };
             self.handle
                 .with_blocking(move |c| c.declare_node(declared.clone()))
+                .map_err(Refused::new)
+        })
+    }
+
+    /// **Carry this identity's own patron (the adoptee's grandpatron) into a
+    /// nodeless adoption in `subnet`** [bench, 2026-11-30]: no-op where a node
+    /// with an address was already declared or where this identity is the
+    /// subnet root.
+    pub fn declare_grandpatron_in(&self, subnet: Id) -> Result<(), Refused> {
+        self.call("declare_grandpatron_in", || {
+            let s = keyhash(&subnet).ok_or_else(|| Refused::new("a subnet is 32 bytes"))?;
+            self.handle
+                .with_blocking(move |c| c.declare_grandpatron_in(s))
                 .map_err(Refused::new)
         })
     }

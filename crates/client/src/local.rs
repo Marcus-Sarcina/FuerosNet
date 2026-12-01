@@ -259,6 +259,16 @@ pub struct IntentExchange {
 pub enum CarriedNode {
     /// The sender's own node, answering as the sender: `[point]`.
     Own(Vec<u8>),
+    /// The sender's patron (the adoptee's grandpatron) where no node address
+    /// is held yet (nodeless adoption into a held subnet) [bench, 2026-11-30]:
+    /// `[adoption, material]`.
+    Grandpatron {
+        /// The adoption placing the sender under that patron in the
+        /// subnet, an envelope as it lies.
+        adoption: Vec<u8>,
+        /// That patron's `KeyMaterial` (§2.2).
+        material: Vec<u8>,
+    },
     /// The node of the sender's patron, answering as that patron:
     /// `[point, adoption, material]`.
     Patrons {
@@ -273,21 +283,24 @@ pub enum CarriedNode {
 }
 
 impl CarriedNode {
-    /// Where the node answers, an encoded `NetworkPoint` without a zone.
+    /// Where the node answers, an encoded `NetworkPoint` without a zone,
+    /// where one was carried.
     #[must_use]
-    pub fn point(&self) -> &[u8] {
+    pub fn point(&self) -> Option<&[u8]> {
         match self {
-            CarriedNode::Own(p) | CarriedNode::Patrons { point: p, .. } => p,
+            CarriedNode::Own(p) | CarriedNode::Patrons { point: p, .. } => Some(p),
+            CarriedNode::Grandpatron { .. } => None,
         }
     }
 }
 
 impl std::fmt::Debug for CarriedNode {
-    /// Which of the two, and nothing of the bytes: an address and a
+    /// Which of the three, and nothing of the bytes: an address and a
     /// relationship are the sender's, and a log is not where they belong.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             CarriedNode::Own(_) => "Own",
+            CarriedNode::Grandpatron { .. } => "Grandpatron",
             CarriedNode::Patrons { .. } => "Patrons",
         })
     }
@@ -350,6 +363,11 @@ impl IntentExchange {
             Some(CarriedNode::Own(p)) => {
                 emit_array_head(&mut out, 1);
                 out.extend_from_slice(p);
+            }
+            Some(CarriedNode::Grandpatron { adoption, material }) => {
+                emit_array_head(&mut out, 2);
+                out.extend_from_slice(adoption);
+                out.extend_from_slice(material);
             }
             Some(CarriedNode::Patrons {
                 point,
@@ -987,14 +1005,24 @@ fn node_field(b: &[u8]) -> Result<CarriedNode, String> {
         .into_iter()
         .map(|r| b[r].to_vec())
         .collect();
-    match <[Vec<u8>; 3]>::try_from(parts) {
-        Ok([point, adoption, material]) => Ok(CarriedNode::Patrons {
-            point,
-            adoption,
-            material,
-        }),
-        Err(mut one) if one.len() == 1 => Ok(CarriedNode::Own(one.remove(0))),
-        Err(_) => Err("a node is one part or three".into()),
+    match parts.len() {
+        1 => {
+            let [point]: [Vec<u8>; 1] = parts.try_into().expect("len 1");
+            Ok(CarriedNode::Own(point))
+        }
+        2 => {
+            let [adoption, material]: [Vec<u8>; 2] = parts.try_into().expect("len 2");
+            Ok(CarriedNode::Grandpatron { adoption, material })
+        }
+        3 => {
+            let [point, adoption, material]: [Vec<u8>; 3] = parts.try_into().expect("len 3");
+            Ok(CarriedNode::Patrons {
+                point,
+                adoption,
+                material,
+            })
+        }
+        _ => Err("a node is one, two, or three parts".into()),
     }
 }
 

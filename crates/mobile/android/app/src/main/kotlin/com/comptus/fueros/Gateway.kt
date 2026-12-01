@@ -71,6 +71,46 @@ object Gateway {
     fun unbind(u: Front.Ui) = front.unbind(u)
 
     /**
+     * Outcome of [enrol]: human-readable lines and whether every required
+     * object actually landed on the instance.
+     *
+     * **Why this is a boolean and never inferred from `said` [bench,
+     * 2026-11-30]:** Callers previously checked
+     * `said.any { it.startsWith("credential") }`, which matched error lines
+     * (`"credential 1 of 7: ... ConnectFailed"`), while [enrol] checked only
+     * `placed.signed` and ignored `!placed.taken`. When a container restart
+     * raced enrolment, `anchor-entry` and credentials #1–#3 failed while
+     * #4–#7 landed; the client forgot the enrolment token and left the node
+     * permanently stuck in `phase enrolling` with a 6-day gap before its
+     * earliest delegation (`Upkeep` then renewed from +14 d onward, never
+     * filling the gap at `now`).
+     */
+    data class Enrolled(val said: List<String>, val ok: Boolean)
+
+    /**
+     * Retry an idempotent operator `PUT` across a brief socket restart or
+     * transient channel refusal [bench, 2026-11-30]. All operator `PUT`s
+     * (`/node/endpoint-record`, `/node/anchor-entry`, `/node/run`) are
+     * idempotent on `rhtnd`, so a brief restart window should not leave a
+     * half-enrolled node with missing records or a gap in its delegation run.
+     */
+    internal fun retryPut(
+        attempts: Int = 3,
+        delayMs: Long = 1_000L,
+        sleep: (Long) -> Unit = Thread::sleep,
+        attempt: () -> Result<String>,
+    ): Result<String> {
+        var last = attempt()
+        var n = 1
+        while (last.isFailure && n < attempts) {
+            sleep(delayMs)
+            last = attempt()
+            n++
+        }
+        return last
+    }
+
+    /**
      * **Enrol an instance of this operator's** (`Provision`,
      * `infra-client-requirements.md` §8.2, §8.3): fetch the transport key
      * it minted, check the proof that the key is *its*, then sign and hand
@@ -117,15 +157,15 @@ object Gateway {
          *  which was told neither. */
         asn: Long? = null,
         zone: String? = null,
-    ): List<String> {
-        val p = loaded[by] ?: return listOf("the kernel is not running")
+    ): Enrolled {
+        val p = loaded[by] ?: return Enrolled(listOf("the kernel is not running"), false)
         val said = mutableListOf<String>()
         val token = runCatching { Provision.unhex(tokenHex.trim()) }.getOrElse {
-            return listOf("the token is 64 lower-case hex digits")
+            return Enrolled(listOf("the token is 64 lower-case hex digits"), false)
         }
-        if (token.size != 32) return listOf("the token is 64 lower-case hex digits")
+        if (token.size != 32) return Enrolled(listOf("the token is 64 lower-case hex digits"), false)
 
-        val got = Provision.fetch(by, at).getOrElse { return listOf("${it.message}") }
+        val got = Provision.fetch(by, at).getOrElse { return Enrolled(listOf("${it.message}"), false) }
         val checks = call("enrolmentProofChecks", { false }) {
             uniffi.rhtn_ffi.enrolmentProofChecks(token, got.nonce, got.transportKey, got.proof)
         }
@@ -133,10 +173,13 @@ object Gateway {
             // **the one refusal that matters here**: something answered
             // that does not hold this configuration's token, so the key it
             // offered is not this instance's.  Nothing was signed
-            return listOf(
-                "the proof did not check: whatever answered at $at does not hold the token " +
-                    "this instance was configured with, so the key it offered is not its own. " +
-                    "Nothing was signed.",
+            return Enrolled(
+                listOf(
+                    "the proof did not check: whatever answered at $at does not hold the token " +
+                        "this instance was configured with, so the key it offered is not its own. " +
+                        "Nothing was signed.",
+                ),
+                false,
             )
         }
         said += "transport key ${Provision.hex(got.transportKey).take(16)}…, proof checks"
@@ -148,21 +191,25 @@ object Gateway {
         // and none rooted under this key, the line under it is the subnet
         // the next adoption creates, and the kernel refuses to place the
         // instance there unasked
+        var allTaken = true
         if (subnet == null && unassigned(by)) {
             said += SERVES_NONE
         } else {
             val placed = place(by, at, endpoint, subnet, asn, zone)
             said += placed.said
-            if (!placed.signed) return said
+            if (!placed.signed) return Enrolled(said, false)
+            if (!placed.taken) allTaken = false
         }
         val run = call("delegate", { null }) {
             p.delegate(got.transportKey, now(), credentials.toUInt())
-        } ?: return said + "the run was not signed"
+        } ?: return Enrolled(said + "the run was not signed", false)
+        if (run.isEmpty()) return Enrolled(said + "the run was empty", false)
         run.forEachIndexed { i, credential ->
-            said += "credential ${i + 1} of ${run.size}: " +
-                Provision.put(by, at, "/node/run", credential).fold({ it }, { "${it.message}" })
+            val put = retryPut { Provision.put(by, at, "/node/run", credential) }
+            if (put.isFailure) allTaken = false
+            said += "credential ${i + 1} of ${run.size}: " + put.fold({ it }, { "${it.message}" })
         }
-        return said
+        return Enrolled(said, allTaken)
     }
 
     /**
@@ -220,7 +267,7 @@ object Gateway {
             val line = subnet?.takeIf { it.length == 64 }?.let { unhex(it) }
             val record = call("endpointRecord", { null }) { p.endpointRecord(line, listOf(point), 1u) }
                 ?: return Placed(said + "the endpoint record was not signed", false, false)
-            val put = Provision.put(by, at, "/node/endpoint-record", record)
+            val put = retryPut { Provision.put(by, at, "/node/endpoint-record", record) }
             taken = put.isSuccess
             said += "endpoint record naming $endpoint: " + put.fold({ it }, { "${it.message}" })
         }
@@ -235,7 +282,7 @@ object Gateway {
         val entry = call("anchorEntryFresh", { null }) {
             p.anchorEntryFresh(line2, listOf(point), 1u)
         } ?: return Placed(said + "the anchor entry was not signed", false, false)
-        val put = Provision.put(by, at, "/node/anchor-entry", entry)
+        val put = retryPut { Provision.put(by, at, "/node/anchor-entry", entry) }
         said += "anchor entry, nothing beneath it yet: " + put.fold({ it }, { "${it.message}" })
         return Placed(said, true, taken && put.isSuccess)
     }
@@ -360,36 +407,62 @@ object Gateway {
         } ?: return said + "the renewal was not signed"
         run.forEachIndexed { i, credential ->
             said += "credential ${i + 1} of ${run.size}: " +
-                Provision.put(by, at, "/node/run", credential).fold({ it }, { "${it.message}" })
+                retryPut { Provision.put(by, at, "/node/run", credential) }.fold({ it }, { "${it.message}" })
         }
         // **the anchor entry, re-signed where the subtree moved under it**
         // (`infra-client-requirements.md` §4.4; [author, 2026-10-26]): the
-        // size is the instance's own count, so the renewal — the visit an
-        // operator already makes — compares it against what the entry
-        // claims and re-signs at the next counter over the same points
+        // size is the instance's own count, so compare it against what the
+        // entry claims and re-sign at the next counter over the same points
+        said += resignAnchorWith(p, by, at, got, subnet, unassigned).second
+        return said
+    }
+
+    /**
+     * **Re-sign the anchor entry alone when the node's live subtree has
+     * moved away from what the standing entry claims**
+     * (`infra-client-requirements.md` §4.4) [bench, 2026-11-30]: without
+     * waiting up to 60 days for credential renewal to fall due. Only acts
+     * over a transport key this identity already signed for ([own]).
+     */
+    fun resignAnchor(
+        by: String,
+        at: String,
+        subnet: String? = null,
+        unassigned: Boolean = false,
+    ): Pair<Boolean, String> {
+        val p = loaded[by] ?: return false to "the kernel is not running"
+        val own = own(by, at).getOrElse { return false to "${it.message}" }
+        return resignAnchorWith(p, by, at, own.got, subnet, unassigned)
+    }
+
+    private fun resignAnchorWith(
+        p: Participant,
+        by: String,
+        at: String,
+        got: Provision.Fetched,
+        subnet: String?,
+        unassigned: Boolean,
+    ): Pair<Boolean, String> {
         val claims = got.anchorClaims
         val seqno = got.anchorSeqno
         if (unassigned) {
-            said += "it serves no subnet yet, so it holds no anchor entry to re-sign"
+            return true to "it serves no subnet yet, so it holds no anchor entry to re-sign"
         } else if (claims == null || seqno == null) {
-            said += "no anchor entry is signed there: enrolling signs the first"
+            return false to "no anchor entry is signed there: enrolling signs the first"
         } else if (claims == got.subtree) {
-            said += "anchor entry: it claims a subtree of $claims and counts ${got.subtree}, so it stands"
-        } else {
-            val points = got.anchorPoints.map { Provision.unhex(it) }
-                .ifEmpty { listOfNotNull(point("${at.substringBefore(':')}:${Launch.QUIC_PORT}")) }
-            val line = subnet?.takeIf { it.length == 64 }?.let { unhex(it) }
-            val entry = call("anchorEntry", { null }) {
-                p.anchorEntry(line, points, got.subtree.toULong(), (seqno + 1).toUInt())
-            }
-            said += if (entry == null) {
-                "the re-signed anchor entry was not signed"
-            } else {
-                "anchor entry re-signed at seqno ${seqno + 1}, a subtree of ${got.subtree} where it claimed $claims: " +
-                    Provision.put(by, at, "/node/anchor-entry", entry).fold({ it }, { "${it.message}" })
-            }
+            return true to "anchor entry: it claims a subtree of $claims and counts ${got.subtree}, so it stands"
         }
-        return said
+        val points = got.anchorPoints.map { Provision.unhex(it) }
+            .ifEmpty { listOfNotNull(point("${at.substringBefore(':')}:${Launch.QUIC_PORT}")) }
+        val line = subnet?.takeIf { it.length == 64 }?.let { unhex(it) }
+        val entry = call("anchorEntry", { null }) {
+            p.anchorEntry(line, points, got.subtree.toULong(), (seqno + 1).toUInt())
+        } ?: return false to "the re-signed anchor entry was not signed"
+        val res = Provision.put(by, at, "/node/anchor-entry", entry)
+        val ok = res.isSuccess
+        val msg = "anchor entry re-signed at seqno ${seqno + 1}, a subtree of ${got.subtree} where it claimed $claims: " +
+            res.fold({ it }, { "${it.message}" })
+        return ok to msg
     }
 
     // ---- intake: a party who was never met ----------------------------
@@ -634,6 +707,91 @@ object Gateway {
     fun hostRunnerPrivateKey(by: String): String? {
         val p = loaded[by] ?: return null
         return call("hostRunnerPrivateKey", { null }) { p.hostRunnerPrivateKey() }
+    }
+
+    /** Every infrastructure instance `by` administers, from `ClientStore`. */
+    fun operatorInstances(by: String): List<uniffi.rhtn_model.OperatorInstance> {
+        val p = loaded[by] ?: return emptyList()
+        return call("operatorInstances", { emptyList() }) { p.operatorInstances() }
+    }
+
+    /** Record or update an operator instance row in `ClientStore`. */
+    fun rememberOperatorInstance(by: String, instance: uniffi.rhtn_model.OperatorInstance) {
+        val p = loaded[by] ?: return
+        call("rememberOperatorInstance", {}) { p.rememberOperatorInstance(instance) }
+    }
+
+    /** Pinned SSH host key for `at`, from `ClientStore`. */
+    fun operatorHostKey(by: String, at: String): String? {
+        val p = loaded[by] ?: return null
+        return call("operatorHostKey", { null }) { p.operatorHostKey(at) }
+    }
+
+    /** Pin the SSH host key for `at` in `ClientStore`. */
+    fun pinOperatorHostKey(by: String, at: String, hostKey: String) {
+        val p = loaded[by] ?: return
+        call("pinOperatorHostKey", {}) { p.pinOperatorHostKey(at, hostKey) }
+    }
+
+    /** Pending enrolment token for `at`, from `ClientStore`. */
+    fun operatorToken(by: String, at: String): String? {
+        val p = loaded[by] ?: return null
+        return call("operatorToken", { null }) { p.operatorToken(at) }
+    }
+
+    /** Set or clear the pending enrolment token for `at` in `ClientStore`. */
+    fun setOperatorToken(by: String, at: String, token: String?) {
+        val p = loaded[by] ?: return
+        call("setOperatorToken", {}) { p.setOperatorToken(at, token) }
+    }
+
+    /** Last upkeep visit timestamp (ms) for `at`, from `ClientStore`. */
+    fun operatorVisited(by: String, at: String): Long {
+        val p = loaded[by] ?: return 0L
+        return call("operatorVisited", { 0L }) { p.operatorVisited(at).toLong() }
+    }
+
+    /** Record the last upkeep visit timestamp (ms) for `at` in `ClientStore`. */
+    fun setOperatorVisited(by: String, at: String, visitedMs: Long) {
+        val p = loaded[by] ?: return
+        call("setOperatorVisited", {}) { p.setOperatorVisited(at, visitedMs.toULong()) }
+    }
+
+    /** Record the package-runner version for `at` in `ClientStore`. */
+    fun setOperatorRunner(by: String, at: String, runner: Int) {
+        val p = loaded[by] ?: return
+        call("setOperatorRunner", {}) { p.setOperatorRunner(at, runner.toUInt()) }
+    }
+
+    /**
+     * **Atomically forget a destroyed or removed instance** [bench, 2026-11-30]:
+     * deletes its row (IP, subnet, host key, token, visited, runner), clears
+     * matching invitations, closes cached SSH sessions to that host, and if the
+     * serving agreement pointed at it, withdraws the agreement, detaches QUIC,
+     * and cancels any pending reattach backoff.
+     */
+    fun forgetOperatorInstance(by: String, at: String): Boolean {
+        val p = loaded[by] ?: return false
+        val disagreed = call("forgetOperatorInstance", { false }) { p.forgetOperatorInstance(at) }
+        if (disagreed) {
+            Attachments.reattaching.remove(by)
+            Attachments.show(p, uniffi.rhtn_model.Connection.Detached)
+        }
+        return disagreed
+    }
+
+    /** Last node address `whoHex` was invited to, from `ClientStore`. */
+    fun invitedTo(by: String, whoHex: String): String? {
+        val p = loaded[by] ?: return null
+        val who = runCatching { unhex(whoHex) }.getOrNull() ?: return null
+        return call("invitedTo", { null }) { p.invitedTo(who) }
+    }
+
+    /** Record that `whoHex` was invited to `at` in `ClientStore`. */
+    fun rememberInvited(by: String, whoHex: String, at: String) {
+        val p = loaded[by] ?: return
+        val who = runCatching { unhex(whoHex) }.getOrNull() ?: return
+        call("rememberInvited", {}) { p.rememberInvited(who, at) }
     }
 
     /**
@@ -931,6 +1089,19 @@ object Gateway {
         val point = carried?.let { point(it.at) }
         val node = carried?.node?.takeIf { point != null }?.let { unhex(it) }
         call("declareNode", { }) { p.declareNode(point, node) }
+    }
+
+    /**
+     * **Carry this identity's own patron (the adoptee's grandpatron) during a
+     * nodeless adoption into `subnet`** [bench, 2026-11-30]: called right after
+     * [declareNode] when adopting into a held subnet so that even before any
+     * infrastructure node exists, the adoptee receives and pins its
+     * grandpatron's verified `KeyMaterial` over Bluetooth.
+     */
+    fun declareGrandpatronIn(by: String, subnetHex: String) {
+        val p = loaded[by] ?: return
+        if (subnetHex.length != 64) return
+        call("declareGrandpatronIn", { }) { p.declareGrandpatronIn(unhex(subnetHex)) }
     }
 
     /**

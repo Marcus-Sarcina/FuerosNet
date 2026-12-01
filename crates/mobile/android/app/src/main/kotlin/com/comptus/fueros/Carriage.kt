@@ -71,12 +71,28 @@ class Carriage(private val radio: Bearer.Link?) {
          */
         const val CONVERSATION = 5
 
-        /** How many phases the conversation has to wrap through. */
-        const val CONVERSATIONS = Bearer.PHASES - CONVERSATION
+        /**
+         * In-person application frames (`hello`, `Adoption`, `Peering`),
+         * sealed under the ceremony's local session key [bench, 2026-11-30]:
+         * disjoint from [CONVERSATION] (`5..11`) so a side that finishes the
+         * ceremony first never collides with a late conversation carriage on
+         * the other device.
+         */
+        const val LOCAL = 12
+
+        /** How many phases the conversation has to wrap through (`5..11`). */
+        const val CONVERSATIONS = LOCAL - CONVERSATION
+
+        /** How many phases local application frames wrap through (`12..15`). */
+        const val LOCALS = Bearer.PHASES - LOCAL
 
         /** The phase the `n`th conversation carriage this side sends
          *  goes as, counted from zero. */
         fun conversation(n: Int): Int = CONVERSATION + Math.floorMod(n, CONVERSATIONS)
+
+        /** The phase the `n`th local application frame this side sends
+         *  goes as, counted from zero. */
+        fun local(n: Int): Int = LOCAL + Math.floorMod(n, LOCALS)
     }
 
     /** Which bearer a carriage runs over. */
@@ -101,6 +117,7 @@ class Carriage(private val radio: Bearer.Link?) {
     }
 
     private val inward = Bearer.Reassembly()
+    private val sendLock = Any()
 
     /**
      * One phase's traffic, for the diagnostics (`Robot/field-test-
@@ -184,7 +201,7 @@ class Carriage(private val radio: Bearer.Link?) {
      * the packets cut from `messages` are zeroed once sent: what the
      * CAPTURE_KEY phase carries is not kept anywhere on this side.
      */
-    fun send(messages: List<ByteArray>, phase: Int = Phase.INTENT, wipe: Boolean = false): Boolean {
+    fun send(messages: List<ByteArray>, phase: Int = Phase.INTENT, wipe: Boolean = false): Boolean = synchronized(sendLock) {
         val link = radio ?: return false
         val c = counters(phase)
         val counting = object : Bearer.Link {
@@ -215,7 +232,7 @@ class Carriage(private val radio: Bearer.Link?) {
             "ok" to ok,
             "took_ms" to (Diag.ms() - started),
         )
-        return ok
+        ok
     }
 
     /**

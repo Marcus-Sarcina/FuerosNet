@@ -57,6 +57,14 @@ object Model {
     /** The aliases held, by keyhash in hex, which is how a screen names a party. */
     @Volatile var aliases: Map<String, String> = emptyMap(); private set
 
+    /**
+     * **The node actually serving each `(identity, subnet)`** [bench, 2026-11-30]:
+     * cached off the UI thread so `ShellActivity.launchersOf` matches resources
+     * hosted by an ancestor's node (e.g. a grandpatron two hops above) rather
+     * than assuming the direct patron runs the node.
+     */
+    @Volatile var servingNodes: Map<Pair<String, String>, String> = emptyMap(); private set
+
     private val lock = Any()
     private val watchers = mutableListOf<Watcher>()
 
@@ -92,6 +100,14 @@ object Model {
                 .toMap()
         }
         if (Noun.SUBNETS in nouns || Noun.PROFILES in nouns) subnets = Gateway.subnetsHeld()
+        if (Noun.SUBNETS in nouns || Noun.PROFILES in nouns || Noun.CONNECTION in nouns || Noun.RESOURCES in nouns) {
+            val map = HashMap<Pair<String, String>, String>()
+            for (o in subnets) {
+                val sid = o.row.id.hex()
+                Gateway.servingIn(o.by, sid)?.node?.let { map[o.by to sid] = it }
+            }
+            servingNodes = map
+        }
         if (Noun.LINES in nouns) lines = Gateway.linesHeld()
         if (Noun.INSTANCES in nouns) instances = Gateway.instances(Identities.focused())
         if (Noun.RESOURCES in nouns) resources = Gateway.resourcesHeld()

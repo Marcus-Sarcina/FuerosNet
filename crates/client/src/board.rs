@@ -741,6 +741,22 @@ impl Client {
         self.boards.pools = read;
         Some(self.boards.pools.len())
     }
+
+    /// Whether any subnet board pool holds at least one post.
+    #[must_use]
+    pub(crate) fn has_boards(&self) -> bool {
+        self.boards.pools.values().any(|p| !p.is_empty())
+    }
+
+    /// Clear per-node catch-up cursors across every restored board pool so
+    /// re-attaching to active subnet nodes replays anything posted since the
+    /// backup while keeping every backed-up post and its read state intact
+    /// (including past or offline subnets) [bench, 2026-11-30].
+    pub(crate) fn reset_board_cursors(&mut self) {
+        for pool in self.boards.pools.values_mut() {
+            pool.cursors.clear();
+        }
+    }
 }
 
 // ------------------------------------------------------- the model's nouns

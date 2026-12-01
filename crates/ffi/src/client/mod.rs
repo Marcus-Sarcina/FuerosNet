@@ -436,10 +436,11 @@ impl Participant {
             .handle
             .with_blocking(step)
             .map_err(|a| Refused::new(format!("{a:?}")))?;
-        // **a leg a witness's node refused is a witness that will not
-        // appear, not a stopped ceremony** (design §7.1) [bench,
-        // 2026-10-24]: said, and the step stands
-        let unreached = self.net.carry_noting(msgs)?;
+        // **a leg a witness's node refused — or that this detached device has
+        // no path to carry — is a witness that will not appear, not a stopped
+        // ceremony** (design §7.1) [bench, 2026-10-24, 2026-11-30]: said, and
+        // the step stands
+        let unreached = self.net.carry_ceremony(msgs);
         if !unreached.is_empty() {
             tracing::warn!(target: "cer", unreached = unreached.len(), "cer.leg.refused");
         }
@@ -1112,29 +1113,41 @@ impl Participant {
     /// material and the sessions are this device's own and do not travel.
     pub fn export_backup(&self) -> Result<Vec<u8>, Refused> {
         self.call("export_backup", || {
+            let threads = self.threads(|t| t.export_snapshot());
             self.handle
-                .with_blocking(|c| c.export())
+                .with_blocking(|c| c.export_with_threads(threads))
                 .map_err(|e| Refused::new(e.to_string()))
         })
     }
 
     /// Open a backup under this identity, scan it, and install it into a
-    /// client that holds nothing yet; then write the result to storage.
-    /// Refused where this client already has an archive, where the backup
-    /// does not open under this identity, or where it names another.
+    /// client that holds nothing yet; then write the result to storage
+    /// (including re-sealing any backed-up DM threads under this device's
+    /// storage key). Refused where this client already has an archive, where
+    /// the backup does not open under this identity, or where it names another.
     pub fn restore_backup(&self, blob: Vec<u8>) -> Result<Restored, Refused> {
         self.call("restore_backup", || {
-            let r = self
+            let (r, threads) = self
                 .handle
                 .with_blocking(move |c| {
                     let (contents, discarded) = c.import(&blob).map_err(|e| e.to_string())?;
-                    let records = c.install(contents)?;
-                    Ok::<_, String>(Restored {
-                        records: records as u64,
-                        discarded: (discarded.captures + discarded.own) as u64,
-                    })
+                    let (records, threads) = c.install_returning_threads(contents)?;
+                    Ok::<_, String>((
+                        Restored {
+                            records: records as u64,
+                            discarded: (discarded.captures + discarded.own) as u64,
+                        },
+                        threads,
+                    ))
                 })
                 .map_err(Refused::new)?;
+            if !threads.is_empty() {
+                self.threads(|t| t.import_snapshot(&threads));
+            }
+            // Pin every restored contact and carried grandpatron operator key
+            // into `Net` before immediate attach/direct dial, matching
+            // `Participant::open` [bench, 2026-11-30].
+            self.pin_known();
             self.save()?;
             Ok(r)
         })
@@ -1750,6 +1763,36 @@ impl Participant {
         })
     }
 
+    /// **Seal an in-person application frame (`kind`, `bytes`) under the
+    /// active or just-finalised ceremony's local session key** [bench,
+    /// 2026-11-30], so the shell can send hello, Adoption, and Peering frames
+    /// over the open Bluetooth bearer without relying on direct UDP or a
+    /// serving node.
+    pub fn seal_local_frame(&self, kind: u64, bytes: Vec<u8>) -> Result<Vec<u8>, Refused> {
+        self.call("seal_local_frame", || {
+            self.handle
+                .with_blocking(move |c| c.seal_local_frame(kind, &bytes))
+                .map_err(|a| Refused::new(format!("{a:?}")))
+        })
+    }
+
+    /// **Open an in-person application frame off the local ceremony bearer**
+    /// ([`Participant::seal_local_frame`]).
+    pub fn open_local_frame(&self, sealed: Vec<u8>) -> Result<LocalFrame, Refused> {
+        self.call("open_local_frame", || {
+            self.handle
+                .with_blocking(move |c| {
+                    c.open_local_frame(&sealed)
+                        .map(|(from, kind, bytes)| LocalFrame {
+                            from: id_of(&from),
+                            kind,
+                            bytes,
+                        })
+                })
+                .map_err(|a| Refused::new(format!("{a:?}")))
+        })
+    }
+
     /// The verifiers this client selected of the counterparty's pool, and
     /// the basis each was eligible on (`wire-format.md` §5.5).
     pub fn select_verifiers(&self) -> Result<Vec<Selected>, Refused> {
@@ -2146,6 +2189,137 @@ impl Participant {
                     })
                     .collect()
             })
+        })
+    }
+
+    /// **Every infrastructure instance this identity administers**, from
+    /// `ClientStore::operator_instances` (`rhtn_model::OperatorInstance`).
+    #[must_use]
+    pub fn operator_instances(&self) -> Vec<rhtn_model::OperatorInstance> {
+        self.call_plain("operator_instances", || {
+            self.handle.with_blocking(|c| c.operator_instances())
+        })
+    }
+
+    /// Record or update an operator instance row in `ClientStore`, preserving
+    /// any existing SSH host key, pending token, or upkeep timestamp when the
+    /// incoming record leaves them unset.
+    pub fn remember_operator_instance(
+        &self,
+        instance: rhtn_model::OperatorInstance,
+    ) -> Result<(), Refused> {
+        self.call("remember_operator_instance", || {
+            self.handle
+                .with_blocking(move |c| c.remember_operator_instance(instance));
+            self.save()
+        })
+    }
+
+    /// Pinned SSH host key line for `at`, if any.
+    #[must_use]
+    pub fn operator_host_key(&self, at: String) -> Option<String> {
+        self.call_plain("operator_host_key", || {
+            self.handle
+                .with_blocking(move |c| c.operator_host_key(&at).map(String::from))
+        })
+    }
+
+    /// Pin the SSH host key line for `at` on its single `OperatorInstance` row.
+    pub fn pin_operator_host_key(&self, at: String, host_key: String) -> Result<(), Refused> {
+        self.call("pin_operator_host_key", || {
+            self.handle
+                .with_blocking(move |c| c.pin_operator_host_key(&at, host_key));
+            self.save()
+        })
+    }
+
+    /// Pending enrolment token for `at`, if any.
+    #[must_use]
+    pub fn operator_token(&self, at: String) -> Option<String> {
+        self.call_plain("operator_token", || {
+            self.handle
+                .with_blocking(move |c| c.operator_token(&at).map(String::from))
+        })
+    }
+
+    /// Set or clear the pending enrolment token on `at`'s row.
+    pub fn set_operator_token(&self, at: String, token: Option<String>) -> Result<(), Refused> {
+        self.call("set_operator_token", || {
+            self.handle
+                .with_blocking(move |c| c.set_operator_token(&at, token));
+            self.save()
+        })
+    }
+
+    /// Last upkeep visit timestamp (ms since epoch) for `at`, or `0`.
+    #[must_use]
+    pub fn operator_visited(&self, at: String) -> u64 {
+        self.call_plain("operator_visited", || {
+            self.handle.with_blocking(move |c| c.operator_visited(&at))
+        })
+    }
+
+    /// Record the last upkeep visit timestamp (ms since epoch) on `at`'s row.
+    pub fn set_operator_visited(&self, at: String, visited_ms: u64) -> Result<(), Refused> {
+        self.call("set_operator_visited", || {
+            self.handle
+                .with_blocking(move |c| c.set_operator_visited(&at, visited_ms));
+            self.save()
+        })
+    }
+
+    /// Record the installed package-runner version on `at`'s row.
+    pub fn set_operator_runner(&self, at: String, runner: u32) -> Result<(), Refused> {
+        self.call("set_operator_runner", || {
+            self.handle
+                .with_blocking(move |c| c.set_operator_runner(&at, runner));
+            self.save()
+        })
+    }
+
+    /// **Atomically remove every trace of a destroyed or forgotten droplet**
+    /// [bench, 2026-11-30]: deletes the row (subnet link, IP, SSH host key,
+    /// token, upkeep timestamp, runner), clears matching `invited` entries,
+    /// withdraws the serving agreement (`disagree`) if it pointed at that
+    /// host, detaches any live QUIC session to that node, closes any cached
+    /// SSH session to that host, and persists the updated state.
+    pub fn forget_operator_instance(&self, at: String) -> Result<bool, Refused> {
+        self.call("forget_operator_instance", || {
+            let host = machine_of(&at).ok();
+            let at_clone = at.clone();
+            let (me, disagreed) = self.handle.with_blocking(move |c| {
+                let me = c.keyhash();
+                let disagreed = c.forget_operator_instance(&at_clone);
+                (me, disagreed)
+            });
+            if let Some(h) = host {
+                self.net.drive(self.machines.forget_host(&h));
+            }
+            if disagreed {
+                self.net.detach_from(&self.handle, &me);
+            }
+            self.save()?;
+            Ok(disagreed)
+        })
+    }
+
+    /// Last node address `who` was invited to, if any.
+    #[must_use]
+    pub fn invited_to(&self, who: Id) -> Option<String> {
+        self.call_plain("invited_to", || {
+            let k = keyhash(&who)?;
+            self.handle
+                .with_blocking(move |c| c.invited_to(&k).map(String::from))
+        })
+    }
+
+    /// Record that `who` has been invited to `at`.
+    pub fn remember_invited(&self, who: Id, at: String) -> Result<(), Refused> {
+        self.call("remember_invited", || {
+            let k = keyhash(&who).ok_or_else(|| Refused::new("a member is 32 bytes"))?;
+            self.handle
+                .with_blocking(move |c| c.remember_invited(k, at));
+            self.save()
         })
     }
 

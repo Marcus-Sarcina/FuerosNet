@@ -42,6 +42,21 @@ class UpkeepTest {
 
     // functional: OPS-038
     @Test
+    fun `an assigned instance re-signs its anchor entry whenever the live subtree differs from what it claims`() {
+        assertFalse("unassigned instance holds no anchor entry", Upkeep.owesAnchorResign(true, 2L, 2, 4L))
+        assertFalse("no standing anchor entry yet", Upkeep.owesAnchorResign(false, null, null, 4L))
+        assertFalse("standing entry already matches live subtree", Upkeep.owesAnchorResign(false, 4L, 3, 4L))
+        assertTrue("live subtree grew past claimed subtree", Upkeep.owesAnchorResign(false, 2L, 2, 4L))
+        assertTrue("live subtree shrank below claimed subtree", Upkeep.owesAnchorResign(false, 4L, 3, 2L))
+        val upkeep = File("src/main/kotlin/com/comptus/fueros/Upkeep.kt").readText()
+        assertTrue(
+            "Upkeep.one re-signs the anchor entry independently of credential renewal",
+            upkeep.contains("owesAnchorResign(") && upkeep.contains("Gateway.resignAnchor("),
+        )
+    }
+
+    // functional: OPS-038
+    @Test
     fun `the visit hangs off the attach and the screen keeps no copy of it`() {
         val src = "src/main/kotlin/com/comptus/fueros"
         val attach = File("$src/Attachments.kt").readText()

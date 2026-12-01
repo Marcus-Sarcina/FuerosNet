@@ -159,4 +159,16 @@ class ConversationCarriageTest {
             assertNull("a discarded phase holds nothing", cb.received(ph))
         }
     }
+
+    @Test
+    fun local_application_phases_are_disjoint_from_conversation_phases_and_wrap_cleanly() {
+        val convPhases = (0 until Carriage.Phase.CONVERSATIONS).map { Carriage.Phase.conversation(it) }.toSet()
+        val localPhases = (0 until Carriage.Phase.LOCALS).map { Carriage.Phase.local(it) }.toSet()
+        assertTrue("conversation and local phase ranges do not overlap", convPhases.intersect(localPhases).isEmpty())
+        assertEquals(Carriage.Phase.LOCAL, Carriage.Phase.local(0))
+        assertEquals(Carriage.Phase.LOCAL, Carriage.Phase.local(Carriage.Phase.LOCALS))
+        for (ph in localPhases) {
+            assertTrue("phase $ph fits header nibble", ph in Carriage.Phase.LOCAL until Bearer.PHASES)
+        }
+    }
 }

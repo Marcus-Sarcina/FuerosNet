@@ -1014,3 +1014,120 @@ fn a_node_declared_is_a_bare_point_or_nothing() {
     assert!(a.declare_node(Some((POINT.to_vec(), me))).is_ok());
     assert!(a.declare_node(None).is_ok(), "and cleared");
 }
+
+/// **Nodeless adoption into a held subnet still carries the grandpatron's
+/// adoption and `KeyMaterial` over Bluetooth** [bench, 2026-11-30]: when a
+/// non-root patron adopts a subordinate before any infrastructure node exists
+/// in that subnet, `declare_grandpatron_in` carries arity-2
+/// `[Envelope, KeyMaterial]`. The adoptee verifies and pins the grandpatron's
+/// `KeyMaterial` (with no relocation yet), so when the grandpatron launches a
+/// node later and sends a `fueros://attach` link, `place_invitation` accepts
+/// the verified grandpatron while still refusing any stranger.
+#[test]
+fn a_nodeless_adoption_into_a_held_subnet_carries_the_grandpatrons_material_so_a_later_invitation_places()
+ {
+    use rhtn_client::invitation::{Invitation, Placed};
+
+    let mut s = setup(&["alice", "bob", "carol", "c2", "witness"]);
+    s.stranger("alice", "carol");
+    s.stranger("alice", "c2");
+    let subnet = s.adopted("bob", "carol", "witness", 1);
+
+    // bob has no node and carol has no node yet
+    s.client("bob").declare_node(None).unwrap();
+    s.client("bob")
+        .declare_grandpatron_in(subnet)
+        .expect("nodeless grandpatron carriage declared");
+    opened(&mut s, "alice", "bob");
+    let pop = s.met("alice", "bob", "witness");
+    s.h.adopt(kh("alice"), kh("bob"), pop, 1)
+        .expect("bob adopts alice into carol's subnet");
+
+    let a = s.client("alice");
+    assert!(
+        a.relocations().is_empty(),
+        "no node address existed yet, so no relocation is held"
+    );
+    assert_eq!(a.take_adoption_invited(), None);
+    assert!(
+        a.known.iter().any(|k| k.keyhash == kh("carol")),
+        "carol's KeyMaterial was verified and pinned from the nodeless adoption"
+    );
+    assert!(
+        a.payload.carried.contains_key(&kh("carol")),
+        "carol's material persists in payload.carried across restarts"
+    );
+
+    // Later, carol launches a node and sends an out-of-band link: alice places it
+    let link = Invitation {
+        at: "137.184.194.43:7431".into(),
+        patron: Some(kh("carol")),
+        subnet: Some(subnet),
+        member: Some(kh("alice")),
+        as_label: Some("carol".into()),
+    };
+    assert_eq!(
+        a.place_invitation(&link),
+        Placed::Node(kh("carol")),
+        "a verified grandpatron carried at adoption places cleanly"
+    );
+
+    // An unrelated stranger is still refused
+    let stranger_link = Invitation {
+        patron: Some(kh("c2")),
+        ..link
+    };
+    assert_eq!(
+        a.place_invitation(&stranger_link),
+        Placed::NotAPatron(kh("c2")),
+        "an uncarried stranger cannot be introduced by a link"
+    );
+}
+
+/// **In-person local application frames (hello, Adoption, Peering) seal and
+/// open under the ceremony's local session key both during the ceremony and
+/// immediately after `finalize()`, until cleared by `abandon()` or the next
+/// `begin()`** [bench, 2026-11-30].
+#[test]
+fn post_ceremony_local_frames_seal_and_open_under_the_finalised_session_until_next_ceremony() {
+    let mut s = setup(&["alice", "bob", "witness"]);
+
+    // Before any ceremony, sealing is refused
+    assert!(s.client("alice").seal_local_frame(1001, b"hello").is_err());
+
+    // Open a ceremony: during the active ceremony, frames seal/open both ways
+    opened(&mut s, "alice", "bob");
+    let hello = s
+        .client("alice")
+        .seal_local_frame(1001, b"alice-hello")
+        .expect("seals during active ceremony");
+    assert_eq!(
+        s.client("bob").open_local_frame(&hello).expect("bob opens"),
+        (kh("alice"), 1001, b"alice-hello".to_vec())
+    );
+
+    // Finalise the presence ceremony: `active` is gone, `last_local` holds the
+    // session key so Adoption/Peering legs still cross Bluetooth sealed
+    let _pop = s.met("alice", "bob", "witness");
+    let dir = s
+        .client("bob")
+        .seal_local_frame(1001, b"adopt-direction")
+        .expect("seals after finalize");
+    assert_eq!(
+        s.client("alice")
+            .open_local_frame(&dir)
+            .expect("alice opens after finalize"),
+        (kh("bob"), 1001, b"adopt-direction".to_vec())
+    );
+
+    // Tampered ciphertext is refused
+    let mut tampered = dir.clone();
+    let last = tampered.len() - 1;
+    tampered[last] ^= 1;
+    assert!(s.client("alice").open_local_frame(&tampered).is_err());
+
+    // Abandoning clears the preserved local session key
+    s.client("alice").abandon();
+    assert!(s.client("alice").seal_local_frame(1001, b"late").is_err());
+    assert!(s.client("alice").open_local_frame(&dir).is_err());
+}

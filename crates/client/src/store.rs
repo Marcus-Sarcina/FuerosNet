@@ -352,6 +352,18 @@ pub struct ClientStore {
     /// party. Kept, since each answer comes when that party's client next
     /// attaches, which may be after this one has restarted.
     pub transfers: BTreeMap<Keyhash, Transfer>,
+    /// **The infrastructure instances this identity administers**
+    /// (`light-client-requirements.md` §10), keyed by `at` (host or
+    /// `host:port`). Every piece of per-droplet state — subnet, label,
+    /// provider/remote_id, runner version, endpoint, ASN/zone, SSH host-key
+    /// pin, pending enrolment token, and last upkeep timestamp — lives in
+    /// this single row so forgetting/destroying a droplet removes every
+    /// trace atomically and travels in encrypted backups [bench, 2026-11-30].
+    pub operator_instances: BTreeMap<String, rhtn_model::OperatorInstance>,
+    /// **The node address each horizon member was last invited to**, keyed
+    /// by member keyhash, so the operator screen does not re-open the
+    /// composer for a member already invited to the current node.
+    pub invited: BTreeMap<Keyhash, String>,
 }
 
 /// **One move of `node` from `former` to `new_patron`**, as one of the
@@ -631,16 +643,31 @@ impl ClientStore {
             &dir.join("transfers"),
             self.transfers.iter().map(|(k, t)| (*k, t.encode())),
         )?;
+        let ops_path = dir.join("operator-instances");
+        if self.operator_instances.is_empty() {
+            let _ = std::fs::remove_file(&ops_path);
+        } else {
+            let mut buf = Vec::new();
+            encode_operator_instances(&mut buf, &self.operator_instances);
+            std::fs::write(&ops_path, &buf)?;
+            restrict(&ops_path)?;
+        }
+        rewrite(
+            &dir.join("invited"),
+            self.invited
+                .iter()
+                .map(|(k, at)| (*k, at.as_bytes().to_vec())),
+        )?;
         Ok(())
     }
 
     /// The whole store as one document, for a backup to carry
-    /// (`backup`): the same six encodings the directory holds, in one
+    /// (`backup`): the same collections the directory holds, in one
     /// place, since a blob has no directory to spread them over.
     pub fn encode(&self) -> Vec<u8> {
         use rhtn_codec::encode::*;
         let mut out = Vec::new();
-        emit_array_head(&mut out, 14);
+        emit_array_head(&mut out, 16);
         keyed(&mut out, self.records.iter().map(|(t, b)| (*t, b.clone())));
         keyed(
             &mut out,
@@ -690,6 +717,13 @@ impl ClientStore {
             &mut out,
             self.transfers.iter().map(|(k, t)| (*k, t.encode())),
         );
+        encode_operator_instances(&mut out, &self.operator_instances);
+        keyed(
+            &mut out,
+            self.invited
+                .iter()
+                .map(|(k, at)| (*k, at.as_bytes().to_vec())),
+        );
         out
     }
 
@@ -707,9 +741,10 @@ impl ClientStore {
         // ten-shape ran on the bench for an afternoon and opens), twelve
         // with the default alias (2026-10-29), thirteen with the
         // placements (2026-11-20), fourteen with the transfers
-        // (2026-11-28): a store written by an earlier shape opens with
+        // (2026-11-28), sixteen with operator instances and invitations
+        // (2026-11-30): a store written by an earlier shape opens with
         // none of what it did not hold
-        if !matches!(f.len(), 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14) {
+        if !matches!(f.len(), 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) {
             return None;
         }
         let m = |i: usize| unkeyed(b, &f[i]);
@@ -780,9 +815,18 @@ impl ClientStore {
                 st.placements.insert(k, v);
             }
         }
-        if f.len() == 14 {
+        if f.len() >= 14 {
             for (k, v) in m(13)? {
                 st.transfers.insert(k, Transfer::decode(&v)?);
+            }
+        }
+        if f.len() >= 15 {
+            st.operator_instances = decode_operator_instances(b, &f[14])?;
+        }
+        if f.len() >= 16 {
+            for (k, v) in m(15)? {
+                let at = String::from_utf8(v).ok()?;
+                st.invited.insert(k, at);
             }
         }
         Some(st)
@@ -850,6 +894,22 @@ impl ClientStore {
         for (k, b) in read_dir_of(&dir.join("transfers"))? {
             if let Some(t) = Transfer::decode(&b) {
                 st.transfers.insert(k, t);
+            }
+        }
+        match std::fs::read(dir.join("operator-instances")) {
+            Ok(bytes) => {
+                if let Ok(item) = rhtn_codec::cbor::parse_all(&bytes)
+                    && let Some(map) = decode_operator_instances(&bytes, &item)
+                {
+                    st.operator_instances = map;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        for (k, b) in read_dir_of(&dir.join("invited"))? {
+            if let Ok(at) = String::from_utf8(b) {
+                st.invited.insert(k, at);
             }
         }
         Ok(st)
@@ -1102,4 +1162,109 @@ fn unkeyed(b: &[u8], it: &rhtn_codec::cbor::Item) -> Option<Vec<(Txid, Vec<u8>)>
             }
         })
         .collect()
+}
+
+fn text_at(b: &[u8], it: &rhtn_codec::cbor::Item) -> Option<String> {
+    match it {
+        rhtn_codec::cbor::Item::Text(r) => {
+            std::str::from_utf8(&b[r.clone()]).ok().map(String::from)
+        }
+        _ => None,
+    }
+}
+
+fn opt_text_at(b: &[u8], it: &rhtn_codec::cbor::Item) -> Option<Option<String>> {
+    match it {
+        rhtn_codec::cbor::Item::Null => Some(None),
+        rhtn_codec::cbor::Item::Text(r) => {
+            Some(Some(std::str::from_utf8(&b[r.clone()]).ok()?.to_string()))
+        }
+        _ => None,
+    }
+}
+
+fn opt_uint_at(it: &rhtn_codec::cbor::Item) -> Option<Option<u64>> {
+    match it {
+        rhtn_codec::cbor::Item::Null => Some(None),
+        rhtn_codec::cbor::Item::Uint(n) => Some(Some(*n)),
+        _ => None,
+    }
+}
+
+fn bool_at(it: &rhtn_codec::cbor::Item) -> Option<bool> {
+    match it {
+        rhtn_codec::cbor::Item::Bool(v) => Some(*v),
+        _ => None,
+    }
+}
+
+fn encode_operator_instances(
+    out: &mut Vec<u8>,
+    map: &BTreeMap<String, rhtn_model::OperatorInstance>,
+) {
+    use rhtn_codec::encode::*;
+    emit_array_head(out, map.len());
+    for inst in map.values() {
+        emit_array_head(out, 13);
+        emit_tstr(out, &inst.at);
+        match &inst.subnet {
+            Some(s) => emit_tstr(out, s),
+            None => emit_null(out),
+        }
+        emit_tstr(out, &inst.label);
+        emit_tstr(out, &inst.provider);
+        emit_tstr(out, &inst.remote_id);
+        emit_uint(out, u64::from(inst.runner));
+        emit_bool(out, inst.unassigned);
+        emit_tstr(out, &inst.endpoint);
+        match inst.asn {
+            Some(a) => emit_uint(out, a),
+            None => emit_null(out),
+        }
+        emit_tstr(out, &inst.zone);
+        match &inst.host_key {
+            Some(h) => emit_tstr(out, h),
+            None => emit_null(out),
+        }
+        match &inst.token {
+            Some(t) => emit_tstr(out, t),
+            None => emit_null(out),
+        }
+        emit_uint(out, inst.visited_ms);
+    }
+}
+
+fn decode_operator_instances(
+    b: &[u8],
+    it: &rhtn_codec::cbor::Item,
+) -> Option<BTreeMap<String, rhtn_model::OperatorInstance>> {
+    let rhtn_codec::cbor::Item::Array(rows) = it else {
+        return None;
+    };
+    let mut map = BTreeMap::new();
+    for row in rows {
+        let rhtn_codec::cbor::Item::Array(f) = row else {
+            return None;
+        };
+        if f.len() != 13 {
+            return None;
+        }
+        let inst = rhtn_model::OperatorInstance {
+            at: text_at(b, &f[0])?,
+            subnet: opt_text_at(b, &f[1])?,
+            label: text_at(b, &f[2])?,
+            provider: text_at(b, &f[3])?,
+            remote_id: text_at(b, &f[4])?,
+            runner: u32::try_from(uint_at(&f[5])?).ok()?,
+            unassigned: bool_at(&f[6])?,
+            endpoint: text_at(b, &f[7])?,
+            asn: opt_uint_at(&f[8])?,
+            zone: text_at(b, &f[9])?,
+            host_key: opt_text_at(b, &f[10])?,
+            token: opt_text_at(b, &f[11])?,
+            visited_ms: uint_at(&f[12])?,
+        };
+        map.insert(inst.at.clone(), inst);
+    }
+    Some(map)
 }

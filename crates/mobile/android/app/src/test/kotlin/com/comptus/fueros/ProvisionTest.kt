@@ -145,4 +145,26 @@ class ProvisionTest {
         assertEquals(16, a.size)
         assertFalse("two fetches do not share a nonce", a.contentEquals(b))
     }
+
+    @Test
+    fun `retryPut recovers from transient failures and fails cleanly when exhausted`() {
+        var calls = 0
+        var slept = 0
+        val ok = Gateway.retryPut(attempts = 3, delayMs = 1L, sleep = { slept++ }) {
+            calls++
+            if (calls < 3) Result.failure(RuntimeException("ConnectFailed")) else Result.success("taken")
+        }
+        assertTrue("succeeded on the third try", ok.isSuccess)
+        assertEquals("taken", ok.getOrNull())
+        assertEquals(3, calls)
+        assertEquals(2, slept)
+
+        var failCalls = 0
+        val err = Gateway.retryPut(attempts = 3, delayMs = 1L, sleep = {}) {
+            failCalls++
+            Result.failure(RuntimeException("ConnectFailed"))
+        }
+        assertTrue("exhausted retries stays failure", err.isFailure)
+        assertEquals(3, failCalls)
+    }
 }

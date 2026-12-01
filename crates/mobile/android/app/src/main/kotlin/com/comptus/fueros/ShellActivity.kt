@@ -448,12 +448,27 @@ class ShellActivity : Activity() {
     }
 
     /**
-     * **What a subnet's serving node offers its holder**: the node is the
-     * patron's, which speaks as the patron, else the holder's own where it
-     * is the subnet's root.
+     * **The node actually serving `o`'s holder in this subnet**
+     * (`light-client-requirements.md` §4, SES-002) [bench, 2026-11-30]:
+     * a member two or more hops down (under a patron who runs no node) is
+     * served by an ancestor's node, not by its direct patron. Consults the
+     * kernel's `serving_in(subnet)` first and falls back to `patron ?: me`.
+     */
+    private fun servingNodeOf(o: Identities.Owned<uniffi.rhtn_model.Subnet>): String? {
+        val sid = o.row.id.hex()
+        return Model.servingNodes[o.by to sid]
+            ?: Gateway.servingIn(o.by, sid)?.node
+            ?: o.row.patron?.hex()
+            ?: Gateway.keyhash(o.by)
+    }
+
+    /**
+     * **What a subnet's serving node offers its holder**: resolved through
+     * [servingNodeOf] so depth-2+ members served by a grandpatron see every
+     * granted resource hosted on that node.
      */
     private fun launchersOf(o: Identities.Owned<uniffi.rhtn_model.Subnet>): List<Chrome.Launcher> {
-        val node = o.row.patron?.hex() ?: Gateway.keyhash(o.by) ?: return emptyList()
+        val node = servingNodeOf(o) ?: return emptyList()
         return Chrome.launchers(Gateway.resourcesHeld().filter { it.by == o.by }.map { it.row }, node)
     }
 
@@ -466,7 +481,7 @@ class ShellActivity : Activity() {
      */
     private fun sweep(id: String) {
         val o = scopes.firstOrNull { it.row.id.hex() == id } ?: return
-        val node = o.row.patron?.hex() ?: Gateway.keyhash(o.by) ?: return
+        val node = servingNodeOf(o) ?: return
         Thread({
             Gateway.browse(o.by, node)
             Model.refresh(setOf(uniffi.rhtn_model.Noun.RESOURCES))

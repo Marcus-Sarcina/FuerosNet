@@ -215,17 +215,17 @@ class AttachActivity : Activity() {
      * surface this device talks to it over.
      */
     private fun ownInstances(): List<Pair<String, String>> =
-        OperatorStore.prefs(this, by)
-            .getString("instances", "")!!
-            .lines()
-            .filter { it.isNotBlank() }
-            .mapNotNull { line ->
-                val parts = line.split('\t')
-                val at = parts.getOrNull(0)?.trim().orEmpty()
-                val host = at.substringBeforeLast(':', "").ifEmpty { return@mapNotNull null }
-                val label = parts.getOrElse(2) { at }.ifEmpty { at }
-                label to "$host:${Launch.QUIC_PORT}"
+        OperatorStore.instances(this, by).mapNotNull { inst ->
+            val at = inst.at.trim()
+            if (at.isEmpty()) return@mapNotNull null
+            val addr = inst.endpoint.trim().ifEmpty {
+                val host = uniffi.rhtn_shell.hostOf(at)
+                if (host.isEmpty()) return@mapNotNull null
+                "$host:${Launch.QUIC_PORT}"
             }
+            val label = inst.label.ifEmpty { at }
+            label to addr
+        }
 
 
     private companion object {

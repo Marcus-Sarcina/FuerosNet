@@ -636,6 +636,9 @@ impl Client {
         self.store.records.insert(t, envelope.to_vec());
         self.adopt_own_positions();
         self.invite_from_meeting(under);
+        if let Some((patron, subnet)) = under {
+            self.notify_subordinates_of_grandpatron(patron, subnet, envelope);
+        }
         self.outbox.push(Msg::Record(envelope.to_vec()));
         // **a position just gained is a subnet the default name goes to
         // now**, not at the next attach: the counterparty of this very
@@ -689,13 +692,22 @@ impl Client {
             return;
         };
         let (point, above) = match carried {
-            CarriedNode::Own(point) => (point, None),
+            CarriedNode::Own(point) => (Some(point), None),
+            CarriedNode::Grandpatron { adoption, material } => {
+                match self.patrons_adoption_carried(&sender, &subnet, &adoption, &material) {
+                    Ok(id) => (None, Some(id)),
+                    Err(why) => {
+                        dropped(&why);
+                        return;
+                    }
+                }
+            }
             CarriedNode::Patrons {
                 point,
                 adoption,
                 material,
             } => match self.patrons_adoption_carried(&sender, &subnet, &adoption, &material) {
-                Ok(id) => (point, Some(id)),
+                Ok(id) => (Some(point), Some(id)),
                 Err(why) => {
                     dropped(&why);
                     return;
@@ -708,16 +720,25 @@ impl Client {
             dropped("this identity's own");
             return;
         }
-        let Some(at) = point_address(&point) else {
-            dropped("no address");
-            return;
-        };
         if let Some(id) = above {
+            // **pin the verified grandpatron's KeyMaterial unconditionally**
+            // [bench, 2026-11-30]: even when no NetworkPoint was carried yet
+            // (nodeless adoption), the adoptee now holds its grandpatron's
+            // verified material so a later `fueros://attach` link verifies and
+            // attaches without re-meeting in person
             self.payload.carried.insert(node, id.key_material());
             if !self.known.iter().any(|k| k.keyhash == id.keyhash) {
                 self.known.push(id);
             }
+            self.changed.insert(rhtn_model::Noun::Contacts);
         }
+        let Some(point) = point else {
+            return;
+        };
+        let Some(at) = point_address(&point) else {
+            dropped("no address");
+            return;
+        };
         if self.offer_relocation(node, at, Some(subnet), None) {
             self.adoption_invited = Some(node);
         }
@@ -1308,6 +1329,7 @@ impl Client {
         self.adopt_own_positions();
         // derived state is derived at every start (see `at`)
         self.sync_known_from_contacts();
+        self.sync_horizon_contacts();
         self.refresh_acquaintance();
         Ok(Restored {
             records,
@@ -1320,7 +1342,16 @@ impl Client {
     /// installed, positions re-derived.  **Refused on a client with an
     /// archive**: what a client does with contents that would replace an
     /// intact identity is a decision, not a side effect of opening a file.
-    pub fn install(&mut self, mut contents: backup::Contents) -> Result<usize, String> {
+    pub fn install(&mut self, contents: backup::Contents) -> Result<usize, String> {
+        self.install_returning_threads(contents).map(|(n, _)| n)
+    }
+
+    /// Install a backup and hand back any carried DM-thread snapshot for the
+    /// FFI layer to re-seal under this device's storage key [bench, 2026-11-30].
+    pub fn install_returning_threads(
+        &mut self,
+        mut contents: backup::Contents,
+    ) -> Result<(usize, backup::ThreadSnapshot), String> {
         if !self.archive.is_empty() {
             return Err("this client already holds an archive".into());
         }
@@ -1347,12 +1378,100 @@ impl Client {
         // on drop, and a type that drops cannot be moved out of piecemeal
         self.store = std::mem::take(&mut contents.store);
         self.provider_credential = contents.provider.take();
+        let agreed = std::mem::take(&mut contents.agreed);
+        let threads = std::mem::take(&mut contents.threads);
+        let extras = std::mem::take(&mut contents.extras);
+        for (node, addrs) in agreed {
+            if !addrs.is_empty() {
+                self.agree_to(node, addrs);
+            }
+        }
+        for (node, material) in extras.carried {
+            self.payload.carried.insert(node, material);
+        }
+        for (anchor, node) in extras.serving_at {
+            self.payload.serving_at.insert(anchor, node);
+        }
+        for (peer, anchor) in extras.last_from {
+            self.payload.last_from.insert(peer, anchor);
+        }
+        for (node, held) in extras.relocations {
+            self.payload.relocations.insert(node, held);
+        }
+        // Fallback for pre-6-field backups of an operator: recover serving
+        // agreement from any assigned operator instance remembered in the
+        // restored store so the restored operator attaches automatically.
+        if self.payload.agreed.is_empty() {
+            let own_addrs: Vec<String> = self
+                .store
+                .operator_instances
+                .values()
+                .filter(|i| !i.unassigned)
+                .filter_map(|i| {
+                    if !i.endpoint.is_empty() {
+                        Some(i.endpoint.clone())
+                    } else if !i.at.is_empty() {
+                        Some(format!("{}:7431", i.at.split(':').next().unwrap_or(&i.at)))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if !own_addrs.is_empty() {
+                self.agree_to(self.public.keyhash, own_addrs);
+            }
+        }
+        // Rebuild `known` from restored contacts AND carried grandpatron keys
+        // before waking `horizon` so every subnet's topology verifies cleanly
+        // [bench, 2026-11-30].
+        self.sync_known_from_contacts();
+        if let Some(board_bytes) = extras.boards {
+            self.restore_board(&board_bytes);
+            self.reset_board_cursors();
+        }
+        if let Some(hb) = extras.horizon
+            && let Some((_, hf)) = crate::durable::parse_array(&hb, 2)
+        {
+            let mut horizon = Horizon::new(self.public.keyhash);
+            if let Some(seen_items) = crate::durable::array(&hf[0]) {
+                for entry in seen_items {
+                    if let Some(pair) = crate::durable::array(entry)
+                        && pair.len() == 2
+                        && let Some(txid) = crate::durable::fixed::<32>(&hb, &pair[0])
+                        && let Some(eff) = crate::durable::uint(&pair[1])
+                    {
+                        horizon.restore_seen(txid, eff);
+                    }
+                }
+            }
+            if let Some(snap_bytes) = crate::durable::bytes(&hb, &hf[1])
+                && let Some(snap) = rhtn_archive::topology::Snapshot::decode(&snap_bytes)
+            {
+                horizon.wake(Some(&snap), &self.known);
+            }
+            if let Some(db) = extras.delegations {
+                let _ = horizon.restore_delegations(&db);
+            }
+            self.horizon = horizon;
+        }
         self.positions.clear();
         self.root_subnet = None;
         self.scopes.clear();
         self.root_carried = false;
         self.adopt_own_positions();
-        Ok(n)
+        self.sync_horizon_contacts();
+        self.refresh_acquaintance();
+        self.changed.extend([
+            rhtn_model::Noun::Contacts,
+            rhtn_model::Noun::Subnets,
+            rhtn_model::Noun::Lines,
+            rhtn_model::Noun::Profiles,
+            rhtn_model::Noun::Meetings,
+            rhtn_model::Noun::Connection,
+            rhtn_model::Noun::Board,
+            rhtn_model::Noun::Instances,
+        ]);
+        Ok((n, threads))
     }
 
     /// Everything a device loss would take away, enveloped under the key
@@ -1363,15 +1482,82 @@ impl Client {
     /// hand (`light-client-requirements.md` §2), and a device holding no
     /// seed can write no backup — [`backup::Failure::NoKey`].
     pub fn export(&self) -> Result<Vec<u8>, backup::Failure> {
+        self.export_with_threads(Vec::new())
+    }
+
+    /// Same as [`Self::export`], carrying decrypted DM-thread snapshots
+    /// and multi-subnet routing/board/horizon state inside the encrypted
+    /// backup envelope [bench, 2026-11-30].
+    pub fn export_with_threads(
+        &self,
+        threads: backup::ThreadSnapshot,
+    ) -> Result<Vec<u8>, backup::Failure> {
+        use rhtn_codec::encode::*;
         let root = self
             .signer()
             .map_err(|_| backup::Failure::NoKey)?
             .identity_root();
+        let seen = self.horizon.seen();
+        let snap = self.horizon.materialise().encode();
+        let horizon = if !seen.is_empty() || !self.horizon.table.bindings().is_empty() {
+            let mut h = Vec::new();
+            emit_array_head(&mut h, 2);
+            emit_array_head(&mut h, seen.len());
+            for (txid, effective) in seen {
+                emit_array_head(&mut h, 2);
+                emit_bstr(&mut h, &txid);
+                emit_uint(&mut h, effective);
+            }
+            emit_bstr(&mut h, &snap);
+            Some(h)
+        } else {
+            None
+        };
+        let delegations_bytes = self.horizon.delegations_held();
+        let delegations =
+            (!delegations_bytes.is_empty() && horizon.is_some()).then_some(delegations_bytes);
+        let boards = self.has_boards().then(|| self.board_part());
         let contents = backup::Contents {
             owner: Some(self.public.keyhash),
             records: self.archive.records().map(|r| r.bytes.clone()).collect(),
             store: self.store.clone(),
             provider: self.provider_credential.clone(),
+            agreed: self
+                .payload
+                .agreed
+                .iter()
+                .map(|(k, v)| (*k, v.clone()))
+                .collect(),
+            threads,
+            extras: backup::BackupExtras {
+                carried: self
+                    .payload
+                    .carried
+                    .iter()
+                    .map(|(k, v)| (*k, v.clone()))
+                    .collect(),
+                serving_at: self
+                    .payload
+                    .serving_at
+                    .iter()
+                    .map(|(k, v)| (*k, *v))
+                    .collect(),
+                last_from: self
+                    .payload
+                    .last_from
+                    .iter()
+                    .map(|(k, v)| (*k, *v))
+                    .collect(),
+                relocations: self
+                    .payload
+                    .relocations
+                    .iter()
+                    .map(|(k, v)| (*k, v.clone()))
+                    .collect(),
+                boards,
+                horizon,
+                delegations,
+            },
         };
         backup::export(&contents, &backup::Wrap::identity(), root)
     }
@@ -1391,6 +1577,28 @@ impl Client {
             records: self.archive.records().map(|r| r.bytes.clone()).collect(),
             store: self.store_for_peer(),
             provider: None,
+            agreed: self
+                .payload
+                .agreed
+                .iter()
+                .map(|(k, v)| (*k, v.clone()))
+                .collect(),
+            threads: Vec::new(),
+            extras: backup::BackupExtras {
+                carried: self
+                    .payload
+                    .carried
+                    .iter()
+                    .map(|(k, v)| (*k, v.clone()))
+                    .collect(),
+                serving_at: self
+                    .payload
+                    .serving_at
+                    .iter()
+                    .map(|(k, v)| (*k, *v))
+                    .collect(),
+                ..Default::default()
+            },
         };
         backup::export(&contents, &backup::Wrap::identity(), root)
     }
@@ -1455,15 +1663,41 @@ impl Client {
         // **the contacts carry the material the records verify under**: a
         // device restored from its phrase knows nobody, so the material
         // comes in ahead of the records, and the pins follow the contacts
-        // (§9.1)
+        // (§9.1). Insert the rich contacts from `theirs.contacts` BEFORE
+        // calling `self.learned(who)`, so pending horizon replay cannot
+        // pre-populate bare `How::Horizon` stubs that shadow the richer
+        // backed-up contacts [bench, 2026-12-01].
+        let mut newly_known = Vec::new();
         for c in theirs.contacts.values() {
             if let Some(idn) = Identity::from_key_material(&c.material)
                 && !self.known.iter().any(|k| k.keyhash == idn.keyhash)
             {
-                let who = idn.keyhash;
+                newly_known.push(idn.keyhash);
                 self.known.push(idn);
-                self.learned(who);
             }
+        }
+        for (node, material) in contents.extras.carried {
+            if !self.payload.carried.contains_key(&node) {
+                if let Some(idn) = Identity::from_key_material(&material)
+                    && !self.known.iter().any(|k| k.keyhash == idn.keyhash)
+                {
+                    newly_known.push(idn.keyhash);
+                    self.known.push(idn);
+                }
+                self.payload.carried.insert(node, material);
+            }
+        }
+        for (node, addrs) in contents.agreed {
+            if !addrs.is_empty() {
+                self.payload.agreed.entry(node).or_insert(addrs);
+            }
+        }
+        for (anchor, node) in contents.extras.serving_at {
+            self.payload.serving_at.entry(anchor).or_insert(node);
+        }
+        out.contacts += insert_absent(&mut self.store.contacts, theirs.contacts);
+        for who in newly_known {
+            self.learned(who);
         }
         // records: the ones not held, each verified under the keys this
         // client knows before it is appended, oldest first.  **A successor
@@ -1508,7 +1742,6 @@ impl Client {
             self.store.default_alias = theirs.default_alias.clone();
             out.other += 1;
         }
-        out.contacts += insert_absent(&mut self.store.contacts, theirs.contacts);
         out.other += insert_absent(&mut self.store.records, theirs.records);
         out.other += insert_absent(&mut self.store.own, theirs.own);
         out.other += insert_absent(&mut self.store.late, theirs.late);
@@ -1734,6 +1967,9 @@ impl Client {
             records,
             store: self.store.clone(),
             provider: None,
+            agreed: Vec::new(),
+            threads: Vec::new(),
+            extras: Default::default(),
         };
         let heads = self.archive.heads();
         let mut out = Vec::new();
@@ -2656,6 +2892,315 @@ impl Client {
             }
             Err(e) => format!("{}'s adoption here was not kept: {e:?}", hex8(&from)),
         }
+    }
+
+    /// Whether this client operates an infrastructure node of its own for
+    /// `subnet` (either an `EndpointRecord` on this key's line in `subnet`, or
+    /// a remembered non-unassigned operator instance serving `subnet`).
+    fn operates_node_for(&self, subnet: &Txid) -> bool {
+        let me = self.keyhash();
+        if self
+            .line_in(Some(*subnet))
+            .ok()
+            .is_some_and(|series| self.horizon.infra_on(&me, series))
+        {
+            return true;
+        }
+        let hex_subnet: String = subnet.iter().map(|b| format!("{b:02x}")).collect();
+        self.store.operator_instances.values().any(|i| {
+            !i.unassigned
+                && !i.at.is_empty()
+                && i.subnet
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(&hex_subnet))
+        })
+    }
+
+    /// **Automatic point-to-point push from a nodeless patron to every active
+    /// subordinate after a transfer or re-adoption under a new patron**
+    /// (`wire-format.md` §7.10.4, kind 37) [bench, 2026-11-30]:
+    ///
+    /// When a nodeless patron moves under a different grandpatron than the one
+    /// active when its subordinates were adopted, those subordinates are not
+    /// physically present over Bluetooth and hold only the old grandpatron's
+    /// `KeyMaterial`. Pushing `GrandpatronNotice` (`{ 1: Envelope, 2:
+    /// KeyMaterial, ? 3: NetworkPoint }`) over the normal sealed end-to-end
+    /// payload path delivers the new grandpatron's verified key material (and,
+    /// where known, its node address) to every active subordinate — whether
+    /// over a direct path or queued at the subordinate's serving node.
+    fn notify_subordinates_of_grandpatron(&mut self, patron: Keyhash, subnet: Txid, env: &[u8]) {
+        use rhtn_codec::cbor::value_slice;
+        use rhtn_codec::encode::{emit_map_head, emit_uint};
+
+        let me = self.keyhash();
+        if patron == me || self.operates_node_for(&subnet) {
+            return;
+        }
+        let Some(material) = self
+            .known
+            .iter()
+            .find(|k| k.keyhash == patron)
+            .map(Identity::key_material)
+        else {
+            return;
+        };
+        let is_transfer = Record::parse(env)
+            .ok()
+            .is_some_and(|r| value_slice(&r.bytes[r.body.clone()], 9).is_some());
+
+        let ended: std::collections::BTreeSet<Txid> = self
+            .horizon
+            .table
+            .bindings()
+            .iter()
+            .filter(|b| !b.open())
+            .map(|b| b.adoption)
+            .collect();
+
+        let mut subs: std::collections::BTreeSet<Keyhash> = std::collections::BTreeSet::new();
+        for rec in self.archive.records() {
+            if rec.tx_type != TYPE_ADOPTION
+                || rec.field_hash(2) != Some(me)
+                || ended.contains(&rec.txid)
+            {
+                continue;
+            }
+            let Some(sub) = rec.field_hash(1) else {
+                continue;
+            };
+            if sub == me || sub == patron {
+                continue;
+            }
+            let Some(loc) = rec.locator() else {
+                continue;
+            };
+            let sub_subnet = loc.subnet.unwrap_or(rec.txid);
+            if sub_subnet == subnet || (is_transfer && !self.operates_node_for(&sub_subnet)) {
+                subs.insert(sub);
+            }
+        }
+        if subs.is_empty() {
+            return;
+        }
+
+        // Optional zone-free NetworkPoint where `patron`'s node answers, from
+        // this client's own agreement or from `patron`'s published endpoint
+        // records in the horizon.
+        let point = self
+            .payload
+            .agreed
+            .get(&patron)
+            .and_then(|addrs| addrs.iter().find_map(|a| point_bytes(a)))
+            .or_else(|| {
+                self.horizon
+                    .endpoints_of(&patron)
+                    .iter()
+                    .find_map(|ep| bare_point_from_endpoint(ep))
+            });
+
+        let mut body = Vec::new();
+        emit_map_head(&mut body, 2 + usize::from(point.is_some()));
+        emit_uint(&mut body, 1);
+        body.extend_from_slice(env);
+        emit_uint(&mut body, 2);
+        body.extend_from_slice(&material);
+        if let Some(ref pt) = point {
+            emit_uint(&mut body, 3);
+            body.extend_from_slice(pt);
+        }
+
+        for sub in subs {
+            match self.send_payload(sub, payload::KIND_GRANDPATRON_NOTICE, &body) {
+                Ok(msgs) => {
+                    self.outbox.extend(msgs);
+                    tracing::info!(
+                        target: "transfer",
+                        sub = %id8(&sub),
+                        grandpatron = %id8(&patron),
+                        has_point = point.is_some(),
+                        "transfer.grandpatron.pushed"
+                    );
+                }
+                Err(e) => {
+                    tracing::warn!(
+                        target: "transfer",
+                        sub = %id8(&sub),
+                        grandpatron = %id8(&patron),
+                        ?e,
+                        "transfer.grandpatron.unsent"
+                    );
+                }
+            }
+        }
+    }
+
+    /// **As a subordinate: take a `GrandpatronNotice` (kind 37) pushed by an
+    /// active patron** (`wire-format.md` §7.10.4) [bench, 2026-11-30]:
+    ///
+    /// Strictly verifies that `from` is an active patron of this identity,
+    /// that both hybrid signatures on the carried adoption verify under
+    /// `from`'s pinned key and the carried `KeyMaterial`, and that the
+    /// adoption either places `from` in a subnet where `from` is this
+    /// identity's patron or carries a `Transfer` block (field 9). Pins the
+    /// new grandpatron's `KeyMaterial` into `payload.carried` + `known` (and
+    /// marks `Contacts` so transport pins refresh), and where a `NetworkPoint`
+    /// rides in field 3, holds it as an unproved relocation on that subnet.
+    pub(super) fn take_grandpatron_notice(&mut self, from: Keyhash, inner: &[u8]) -> String {
+        use rhtn_codec::cbor::{Item, parse_all, value_slice};
+
+        let me = self.keyhash();
+        struct Notice {
+            adoption: Vec<u8>,
+            material: Vec<u8>,
+            point: Option<Vec<u8>>,
+        }
+        let read = || -> Option<Notice> {
+            let item = parse_all(inner).ok()?;
+            let Item::Map(m) = &item else {
+                return None;
+            };
+            if m.len() != 2 && m.len() != 3 {
+                return None;
+            }
+            for (k, _) in m {
+                let key = rhtn_codec::cbor::as_uint(k)?;
+                if !(1..=3).contains(&key) {
+                    return None;
+                }
+            }
+            let r1 = value_slice(inner, 1)?;
+            let r2 = value_slice(inner, 2)?;
+            let point = match value_slice(inner, 3) {
+                Some(r3) => {
+                    let b = inner[r3].to_vec();
+                    rhtn_codec::schema::unsigned_network_point(&b).ok()?;
+                    Some(b)
+                }
+                None if m.len() == 2 => None,
+                None => return None,
+            };
+            Some(Notice {
+                adoption: inner[r1].to_vec(),
+                material: inner[r2].to_vec(),
+                point,
+            })
+        };
+        let Some(Notice {
+            adoption,
+            material,
+            point,
+        }) = read()
+        else {
+            return format!("{}'s grandpatron notice does not decode", hex8(&from));
+        };
+
+        let rels: Vec<_> = crate::rotation::relationships(&self.archive)
+            .into_iter()
+            .filter(|r| r.patron == from)
+            .collect();
+        if rels.is_empty() {
+            return format!(
+                "{} sent a grandpatron notice and is not a patron of this key",
+                hex8(&from)
+            );
+        }
+
+        let Some(new_gp) = Identity::from_key_material(&material) else {
+            return format!(
+                "{}'s grandpatron notice carries malformed key material",
+                hex8(&from)
+            );
+        };
+        if new_gp.keyhash == me {
+            return format!("{} named this identity as its own grandpatron", hex8(&from));
+        }
+        let rec = match Record::parse(&adoption) {
+            Ok(r) => r,
+            Err(e) => {
+                return format!(
+                    "{}'s grandpatron notice adoption does not parse: {e}",
+                    hex8(&from)
+                );
+            }
+        };
+        if rec.tx_type != TYPE_ADOPTION
+            || rec.field_hash(1) != Some(from)
+            || rec.field_hash(2) != Some(new_gp.keyhash)
+        {
+            return format!(
+                "{}'s grandpatron notice adoption does not name the sender and carried key",
+                hex8(&from)
+            );
+        }
+        let Some(at_loc) = rec.locator() else {
+            return format!(
+                "{}'s grandpatron notice adoption carries no locator",
+                hex8(&from)
+            );
+        };
+        let ad_subnet = at_loc.subnet.unwrap_or(rec.txid);
+        let carries_transfer = value_slice(&rec.bytes[rec.body.clone()], 9).is_some();
+
+        let target_subnet = rels
+            .iter()
+            .map(|r| r.position.subnet.unwrap_or(r.chain.adoption.txid))
+            .find(|s| *s == ad_subnet)
+            .or_else(|| {
+                carries_transfer.then(|| {
+                    rels[0]
+                        .position
+                        .subnet
+                        .unwrap_or(rels[0].chain.adoption.txid)
+                })
+            });
+        let Some(target_subnet) = target_subnet else {
+            return format!("{}'s grandpatron notice is for another subnet", hex8(&from));
+        };
+
+        if !self.known.iter().any(|k| k.keyhash == from) {
+            return format!("{} is not pinned", hex8(&from));
+        }
+        // Include `self.known` beside `new_gp` so a transfer adoption's
+        // field-9 `Transfer` block verifies under the former grandpatron's
+        // key already held here [bench, 2026-11-30].
+        let mut keys = self.known.clone();
+        if !keys.iter().any(|k| k.keyhash == new_gp.keyhash) {
+            keys.push(new_gp.clone());
+        }
+        if let Err(e) = verify::envelope(&keys[..], &adoption) {
+            return format!(
+                "{}'s grandpatron notice adoption failed signature verification: {e}",
+                hex8(&from)
+            );
+        }
+
+        let gp_keyhash = new_gp.keyhash;
+        self.payload
+            .carried
+            .insert(gp_keyhash, new_gp.key_material());
+        if !self.known.iter().any(|k| k.keyhash == gp_keyhash) {
+            self.known.push(new_gp);
+        }
+        self.changed.insert(rhtn_model::Noun::Contacts);
+
+        let mut offered = false;
+        if let Some(pt) = point
+            && let Some(at) = point_address(&pt)
+        {
+            offered = self.offer_relocation(gp_keyhash, at, Some(target_subnet), None);
+        }
+        tracing::info!(
+            target: "transfer",
+            patron = %id8(&from),
+            grandpatron = %id8(&gp_keyhash),
+            offered,
+            "transfer.grandpatron.taken"
+        );
+        format!(
+            "{} moved under grandpatron {}",
+            hex8(&from),
+            hex8(&gp_keyhash)
+        )
     }
 
     /// Open a backup and **scan it before any of it lands**

@@ -324,8 +324,8 @@ const HORIZON_ASSERTION: Fields = &[
     (10, false, KeyMaterial),
     (11, true, Nonce16),
 ];
-// §7.11: a signed map, its image checked by hand, so extensions above 7
-// are admitted by `check_map_signed`
+// §7.11: a signed map, its image and optional encryption key checked by hand,
+// so extensions above 8 are admitted by `check_map_signed`
 const PROFILE: Fields = &[
     (1, true, Keyhash),
     (2, true, Bytes32),
@@ -334,6 +334,7 @@ const PROFILE: Fields = &[
     (5, false, Any),
     (6, true, Uint),
     (7, true, Any),
+    (8, false, Any),
 ];
 /// A post as its writer signs it (§10.3.1): the reference client's, which
 /// no node reads.
@@ -1223,14 +1224,14 @@ fn proposed_type(item: &Item) -> Option<u64> {
 }
 
 /// §7.11's rules a schema cannot say: the kind is 0 or 1, the alias is
-/// not empty, and the image, where one is carried, is a format the wire
-/// names and at most 64 KiB of bytes.
+/// not empty, the image (where carried) is a format the wire names and at
+/// most 64 KiB of bytes, and field 8 (where carried) is a well-formed
+/// `EncryptionKey` (§2.5) naming the same subject on kind 0 only.
 fn profile_ok(b: &[u8], m: &[(Item, Item)]) -> Result<(), Error> {
-    if map_get(m, 3)
+    let kind = map_get(m, 3)
         .and_then(as_uint)
-        .ok_or(Error("profile kind"))?
-        > 1
-    {
+        .ok_or(Error("profile kind"))?;
+    if kind > 1 {
         return Err(Error("profile kind out of range"));
     }
     if let Some(img) = map_get(m, 5) {
@@ -1247,6 +1248,22 @@ fn profile_ok(b: &[u8], m: &[(Item, Item)]) -> Result<(), Error> {
         match bs(b, &a[1]).map(|s| s.len()) {
             Some(n) if (1..=crate::bounds::PROFILE_IMAGE_BYTES).contains(&n) => {}
             _ => return Err(Error("profile image bytes out of range")),
+        }
+    }
+    if let Some(ek_range) = value_slice(b, 8) {
+        if kind != 0 {
+            return Err(Error("a subnet profile carries no encryption key"));
+        }
+        let ek = &b[ek_range];
+        let ek_item = parse_all(ek)?;
+        check_kind(ek, "EncryptionKey", &ek_item)?;
+        let Item::Map(em) = &ek_item else {
+            return Err(Error("an encryption key is a map"));
+        };
+        if keyhash_at(ek, em, 1) != keyhash_at(b, m, 1) {
+            return Err(Error(
+                "a profile's encryption key names another identity than its subject",
+            ));
         }
     }
     Ok(())
@@ -1331,7 +1348,7 @@ fn record_extension_bounds(b: &[u8], kind: &str, item: &Item) -> Result<(), Erro
     let top: Option<u64> = match kind {
         "CurrencyAttestation" => Some(8),
         "NodeKey" => Some(6),
-        "Profile" => Some(7),
+        "Profile" => Some(8),
         "Post" => Some(12),
         "AnchorEntry" | "SubtreeAck" | "AbuseReport" | "Witness" | "Delegation" => Some(5),
         "EncryptionKey" => Some(4),
@@ -1358,6 +1375,8 @@ fn record_extension_bounds(b: &[u8], kind: &str, item: &Item) -> Result<(), Erro
         }
         // and so is a locator, four (§2.3)
         "SignedLocator" => nested_extension_bounds(b, 0, 2, &|k| (1..=4).contains(&k)),
+        // and a Profile's optional field 8 EncryptionKey, four (§2.5, §7.11)
+        "Profile" => nested_extension_bounds(b, 0, 8, &|k| (1..=4).contains(&k)),
         _ => Ok(()),
     }
 }
@@ -1921,18 +1940,21 @@ pub fn check_kind(b: &[u8], kind: &str, item: &Item) -> Result<(), Error> {
             if a.len() == 11 {
                 let r = top.get(10).ok_or(Error("node"))?;
                 let parts = array_item_ranges(b, r.start)
-                    .filter(|p| p.len() == 1 || p.len() == 3)
+                    .filter(|p| matches!(p.len(), 1..=3))
                     .ok_or(Error(
-                        "a node is a point, or a point, an adoption and its patron's material",
+                        "a node is a point, an adoption and its patron's material, or all three",
                     ))?;
-                network_point_at(b, parts[0].start, false)?;
-                if parts.len() == 3 {
-                    let env = crate::envelope::parse(&b[parts[1].clone()])
+                if parts.len() == 1 || parts.len() == 3 {
+                    network_point_at(b, parts[0].start, false)?;
+                }
+                if parts.len() == 2 || parts.len() == 3 {
+                    let off = parts.len() - 2;
+                    let env = crate::envelope::parse(&b[parts[off].clone()])
                         .map_err(|_| Error("the patron's adoption is an envelope"))?;
                     if env.tx_type != 1 {
                         return Err(Error("the record beside the node is an adoption"));
                     }
-                    check_type(b, parts[2].start, T::KeyMaterial)
+                    check_type(b, parts[off + 1].start, T::KeyMaterial)
                         .map_err(|_| Error("the patron's material is KeyMaterial"))?;
                 }
             }

@@ -3816,6 +3816,7 @@ before attribution.
 | 34 | `TransferAccept` (§7.10.4) | The node back, signed for: what the new patron needs to build the body |
 | 35 | `TransferBody` (§7.10.4) | The new patron to the node: the adoption body and its two envelope entries |
 | 36 | `TransferRecord` (§7.10.4) | The node to its new patron: the finalised adoption |
+| 37 | `GrandpatronNotice` (§7.10.4) | A nodeless patron to each active subordinate: its new patron's finalised adoption, key material, and optional node point after a transfer or re-adoption |
 
 An unknown kind is application payload to a recipient that does not know it,
 and a kind whose body does not decode is dropped by the recipient that
@@ -4176,7 +4177,31 @@ TransferBody = {       ; kind 35, the new patron to the node
 TransferRecord = Envelope  ; kind 36: the finalised adoption (§3), which the
                        ;   recipient keeps where it is the adoption of the
                        ;   sender it offered, carrying field 9
+
+GrandpatronNotice = {  ; kind 37: a nodeless patron to an active subordinate,
+                       ;   pushed point-to-point when the patron moves under a
+                       ;   new patron (transfer or re-adoption) so the
+                       ;   subordinate holds the new grandpatron's verified key
+                       ;   material and, where known, where its node answers
+  1: Envelope,         ; the sender's finalised adoption (§4.1) under the new
+                       ;   grandpatron, byte-for-byte
+  2: KeyMaterial,      ; the new grandpatron's KeyMaterial (§2.2)
+  ? 3: NetworkPoint    ; optional: where the new grandpatron's node answers,
+                       ;   §4.4 encoding WITHOUT a zone; absent where no node
+                       ;   address is known yet
+}
 ```
+
+**A `GrandpatronNotice` is accepted only from an active patron of the
+recipient**, and only once both hybrid signatures on field 1 verify under the
+sender's pinned key and field 2's `KeyMaterial`, with field 1 naming the sender
+as subject and field 2's holder as patron, and either placing the sender in a
+subnet where the sender is the recipient's patron or carrying a `Transfer`
+block (field 9). Whatever fails any check is dropped. On acceptance, the
+recipient pins field 2's `KeyMaterial` so a later invitation link naming the
+new grandpatron verifies against it; where field 3 is present, the recipient
+also holds it as an unproved relocation on that subnet, proved and presented to
+the person before attaching.
 
 ### 7.11 Profile
 
@@ -4204,10 +4229,17 @@ Profile = {
                                ;   one replaces an earlier, as §7.8's node key,
                                ;   and one no later than the one held does
                                ;   not replace it
-  7: COSE_Sign1                ; BY THE SUBJECT over canonical CBOR of fields
-                               ;   1-6; external_aad = "rhtn/1:profile".
-                               ;   Classical only: relevance ends on
-                               ;   replacement, so §7.1's horizon does not apply
+  7: COSE_Sign1,               ; BY THE SUBJECT over canonical CBOR of fields
+                               ;   1-6 and (where present) 8; external_aad =
+                               ;   "rhtn/1:profile". Classical only: relevance
+                               ;   ends on replacement, so §7.1's horizon does
+                               ;   not apply
+  ? 8: EncryptionKey           ; the subject's own signed EncryptionKey (§2.5);
+                               ;   permitted on kind 0 (subject's own profile)
+                               ;   and forbidden on kind 1 (subnet profile), so
+                               ;   members inside a trust horizon learn each
+                               ;   other's encryption key without meeting or
+                               ;   exchanging a card [author, 2026-11-30]
 }
 
 ProfileRequest = {             ; request type 14, read-only
@@ -5249,7 +5281,10 @@ protocol to specify beyond what propagation already defines.
 **An attach replays in both directions** [2026-11-01]. The serving edge is an
 adjacency like any other (§10.1.1), so when a client attaches, **the node replays
 what it holds to the client and the client replays its own acts to the node** —
-the same frames, each way, decided by each side's own store rule. **It is not an
+the same frames, each way, decided by each side's own store rule. On the node's
+side, what it holds includes its own acts, the current relationship records in
+force in its horizon (`infra-client-requirements.md` §4.3), and its current-state
+objects. **It is not an
 optimisation**: a node newly enrolled into a subnet that already exists has heard
 of none of it, and a node that learned only from acts made after it started could
 never serve a subnet older than itself. What a client replays is what it was party
@@ -6308,39 +6343,40 @@ IntentExchange = [             ; carried by the bearer (§14.3.1), not optical
                                ;   no transaction body, reaches no witness or
                                ;   verifier, and is not in the card that
                                ;   introduces that party (§2.4)
-  ? ( [ NetworkPoint ] //       ; the node serving the subnet the meeting's
-      [ NetworkPoint, Envelope, ;   adoption is into [author, 2026-11-21], so
-        KeyMaterial ] ),       ;   a member whose number nobody holds is
-                               ;   invited at the adoption itself. One
-                               ;   element: the sender's own node, answering
-                               ;   as the sender. Three: where the sender
-                               ;   runs none there, the node of its own
-                               ;   patron, which is as far up as a serving
-                               ;   node can be (design §3.3), with the
-                               ;   adoption placing the sender under that
-                               ;   patron in that subnet and the patron's
-                               ;   key material (§1.1), and nothing else
-                               ;   [author, 2026-11-22]: the record proves
-                               ;   the chain and names the operator, and the
-                               ;   material is what its signature and the
-                               ;   node's are checked under, a member
-                               ;   holding nothing of anybody above its
-                               ;   patron. Any other arity, and an envelope
-                               ;   that is not an adoption, are MALFORMED. The
-                               ;   point is §4.4's encoding WITHOUT the zone,
-                               ;   as every unsigned carriage writes it; a
-                               ;   point carrying one is MALFORMED. Absent
-                               ;   where the sender is served from no node
-                               ;   in that subnet, and in a meeting that
-                               ;   adopts nobody. The receiver acts on it
-                               ;   only once the adoption placing it under
-                               ;   the sender is recorded, as an invitation
-                               ;   (`light-client-requirements.md` §1.5);
-                               ;   from anyone else it is dropped, and so is
-                               ;   a three-element field whose record is not
-                               ;   the sender's adoption by the holder of
-                               ;   that material in that subnet, or does not
-                               ;   verify
+  ? ( [ NetworkPoint ] //       ; the node or grandpatron for the subnet the
+      [ Envelope, KeyMaterial ] // ; meeting's adoption is into:
+      [ NetworkPoint, Envelope, ;   One element: the sender's own node,
+        KeyMaterial ] ),        ;   answering as the sender.
+                                ;   Two: where the sender runs no node there
+                                ;   and holds no node address for its patron
+                                ;   yet (nodeless adoption into a held subnet),
+                                ;   the adoption placing the sender under its
+                                ;   patron in that subnet and that patron's
+                                ;   KeyMaterial (§2.2), so the member already
+                                ;   holds its grandpatron's verified key
+                                ;   material when a node is launched later.
+                                ;   Three: where the sender runs no node there
+                                ;   and is already served by its patron's node,
+                                ;   which is as far up as a serving node can be
+                                ;   (design §3.3), that node's NetworkPoint
+                                ;   beside the adoption and KeyMaterial.
+                                ;   Any other arity, and an envelope that is
+                                ;   not an adoption, are MALFORMED. Every
+                                ;   NetworkPoint is §4.4's encoding WITHOUT the
+                                ;   zone, as every unsigned carriage writes it;
+                                ;   a point carrying one is MALFORMED. Absent
+                                ;   for a root adopting into a nodeless subnet
+                                ;   and in a meeting that adopts nobody. The
+                                ;   receiver acts on it only once the adoption
+                                ;   placing it under the sender is recorded:
+                                ;   for two or three elements, verifying the
+                                ;   adoption under the sender's pinned key and
+                                ;   the carried KeyMaterial, pinning that
+                                ;   KeyMaterial, and (where a NetworkPoint is
+                                ;   present) holding it as an invitation
+                                ;   (`light-client-requirements.md` §1.5); from
+                                ;   anyone else, or where verification fails,
+                                ;   it is dropped
 ]
 
 BundleContinuation = [         ; the bundle past its first carriage

@@ -204,3 +204,86 @@ fn sub_13_a_node_holds_the_current_profile_and_no_history_of_its_publications() 
     inspect(&again, &later, "after a restart");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `Profile` field 8 carries the subject's signed `EncryptionKey` (§7.11,
+/// §2.5) on `KIND_OWN` profiles so horizon members can seal direct messages
+/// without meeting or scanning a card [author, 2026-11-30]. A mismatched
+/// encryption key or one placed on `KIND_SUBNET` is refused.
+#[test]
+fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_kind() {
+    let mut n = view("bob", Table::with_me(kh("bob")), "alice", &[]);
+    let carol = id("carol");
+    let carol_ek = rhtn_crypto::encryption_key::own(&carol);
+    let own = Profile::build_with_encryption_key(
+        &carol,
+        &SUBNET,
+        KIND_OWN,
+        "Carol",
+        None,
+        1_800_000_001,
+        Some(&carol_ek),
+    );
+    let parsed = Profile::parse(&own).expect("profile with field 8 parses");
+    assert_eq!(parsed.encryption_key.as_deref(), Some(carol_ek.as_slice()));
+    assert_eq!(publish(&mut n, "carol", own, 11), SUBMISSION_ACCEPTED);
+
+    // Reply round-trips field 8 intact
+    let req = ProfileRequest {
+        subject: kh("carol"),
+        subnet: SUBNET,
+        kind: KIND_OWN,
+        nonce: [12; 16],
+    }
+    .encode();
+    let reply = ProfileReply::decode(&n.profiles.answer(&req).expect("reply")).unwrap();
+    let fetched = Profile::parse(reply.profile.as_deref().expect("profile held")).unwrap();
+    assert_eq!(
+        fetched.encryption_key.as_deref(),
+        Some(carol_ek.as_slice()),
+        "ProfileReply preserves field 8 EncryptionKey"
+    );
+
+    // An EncryptionKey belonging to another identity (alice) inside carol's
+    // profile fails schema validation (field 8 subject != field 1 subject).
+    let alice_ek = rhtn_crypto::encryption_key::own(&id("alice"));
+    let bad = Profile::build_with_encryption_key(
+        &carol,
+        &SUBNET,
+        KIND_OWN,
+        "Carol",
+        None,
+        1_800_000_002,
+        Some(&alice_ek),
+    );
+    assert!(
+        Profile::parse(&bad).is_err(),
+        "schema rejects a profile whose EncryptionKey names another identity"
+    );
+    assert!(
+        rhtn_node::submissions::profile(
+            &mut n,
+            &ids(),
+            &kh("carol"),
+            &ProfilePublication {
+                profile: bad,
+                nonce: [13; 16],
+            }
+            .encode(),
+        )
+        .is_none(),
+        "ProfilePublication containing a mismatched EncryptionKey fails wire decode"
+    );
+
+    // build_with_encryption_key omits field 8 on KIND_SUBNET
+    let subnet_prof = Profile::build_with_encryption_key(
+        &carol,
+        &SUBNET,
+        KIND_SUBNET,
+        "Malkovich Reach",
+        None,
+        1_800_000_003,
+        Some(&carol_ek),
+    );
+    let sp = Profile::parse(&subnet_prof).expect("subnet profile omits field 8");
+    assert!(sp.encryption_key.is_none());
+}

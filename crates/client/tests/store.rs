@@ -2,6 +2,8 @@
 //! other, and anything short of an authenticated, whole capture is a
 //! decryption failure, never a likeness and never evidence.
 
+mod common;
+
 use rhtn_client::keys::capture_key;
 use rhtn_client::store::{
     Capture, ClientStore, Frame, NONCE_LEN, OpenFailure, SLOT_VERSION, SealParams, open, seal,
@@ -167,4 +169,127 @@ fn the_store_shows_what_it_holds_and_discards_beside_a_record() {
     st.discard_record(&[8; 32]);
     assert!(!st.holds_bytes(b"late response"), "gone with the record");
     assert!(st.records.is_empty());
+}
+
+/// **Operator instances and member invitations live in `ClientStore`,
+/// round-trip through both CBOR and directory storage, and forget
+/// atomically** [bench, 2026-11-30]: deleting a destroyed droplet clears
+/// its row, its SSH host key, pending enrolment token, upkeep timestamp,
+/// member invitation pointers to that host, and the client's serving-node
+/// agreement to that host — leaving unrelated instances and invitations
+/// untouched.
+#[test]
+fn operator_instances_and_invitations_round_trip_and_forget_atomically() {
+    use common::harness::device;
+    use common::{id, kh};
+    use rhtn_client::ceremony::Client;
+    use rhtn_model::OperatorInstance;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    let alice_kh = kh("alice");
+    let bob = kh("bob");
+    let carol = kh("carol");
+    let subnet_a = "a".repeat(64);
+    let subnet_b = "b".repeat(64);
+
+    let inst_a = OperatorInstance {
+        at: "142.93.196.236:7449".into(),
+        subnet: Some(subnet_a.clone()),
+        label: "Malkovich Reach".into(),
+        provider: "digitalocean".into(),
+        remote_id: "624800001".into(),
+        runner: 3,
+        unassigned: false,
+        endpoint: "142.93.196.236:7431".into(),
+        asn: Some(14061),
+        zone: "nyc1".into(),
+        host_key: Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIoldkey".into()),
+        token: Some("enrol-token-a".into()),
+        visited_ms: 1_800_000_000_000,
+    };
+    let inst_b = OperatorInstance {
+        at: "67.205.185.130:7449".into(),
+        subnet: Some(subnet_b.clone()),
+        label: "Second Reach".into(),
+        provider: "hetzner".into(),
+        remote_id: "99".into(),
+        runner: 2,
+        unassigned: true,
+        endpoint: "67.205.185.130:7431".into(),
+        asn: Some(24940),
+        zone: "nbg1".into(),
+        host_key: Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIotherkey".into()),
+        token: None,
+        visited_ms: 1_800_000_100_000,
+    };
+
+    // 1. CBOR encode/decode and directory save/load round-trip all 13 fields + invited
+    let mut st = ClientStore::default();
+    st.operator_instances
+        .insert(inst_a.at.clone(), inst_a.clone());
+    st.operator_instances
+        .insert(inst_b.at.clone(), inst_b.clone());
+    st.invited.insert(bob, "142.93.196.236:7431".into());
+    st.invited.insert(carol, "67.205.185.130:7431".into());
+
+    let encoded = st.encode();
+    let decoded = ClientStore::decode(&encoded).expect("v16 ClientStore decodes");
+    assert_eq!(decoded.operator_instances, st.operator_instances);
+    assert_eq!(decoded.invited, st.invited);
+
+    let dir = std::env::temp_dir().join(format!("rhtn-client-store-op-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    st.save(&dir).expect("save");
+    let loaded = ClientStore::load(&dir).expect("load");
+    assert_eq!(loaded.operator_instances, st.operator_instances);
+    assert_eq!(loaded.invited, st.invited);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // 2. Client::forget_operator_instance clears the instance, matching
+    //    invitations, and serving-node agreement on that host atomically
+    let (dev, _handles) = device(Rc::new(Cell::new(1_800_000_000_000)), 1, 0);
+    let mut client = Client::new(id("alice"), vec![], Default::default(), dev);
+    client.remember_operator_instance(inst_a.clone());
+    client.remember_operator_instance(inst_b.clone());
+    client.remember_invited(bob, "142.93.196.236:7431".into());
+    client.remember_invited(carol, "67.205.185.130:7431".into());
+    client.agree_to(alice_kh, vec!["142.93.196.236:7431".into()]);
+
+    assert_eq!(
+        client.operator_host_key("142.93.196.236:7449"),
+        inst_a.host_key.as_deref()
+    );
+    assert_eq!(
+        client.operator_host_key("142.93.196.236"),
+        inst_a.host_key.as_deref(),
+        "host-matched lookup finds the key whether or not a port is supplied"
+    );
+
+    // forgetting inst_a withdraws agreement (same host, different port :7449 vs :7431)
+    assert!(
+        client.forget_operator_instance("142.93.196.236:7449"),
+        "agreement pointing at the forgotten host is withdrawn"
+    );
+    assert_eq!(client.operator_host_key("142.93.196.236:7449"), None);
+    assert_eq!(client.operator_token("142.93.196.236:7449"), None);
+    assert_eq!(client.operator_visited("142.93.196.236:7449"), 0);
+    assert_eq!(
+        client.invited_to(&bob),
+        None,
+        "invitation to destroyed host cleared"
+    );
+    assert!(
+        client.agreed().is_empty(),
+        "serving-node agreement to destroyed host withdrawn"
+    );
+
+    // inst_b and carol's invitation remain intact
+    assert_eq!(client.operator_instances(), vec![inst_b.clone()]);
+    assert_eq!(client.invited_to(&carol), Some("67.205.185.130:7431"));
+
+    // forgetting inst_b when no agreement points to it returns false
+    assert!(!client.forget_operator_instance("67.205.185.130:7449"));
+    assert!(client.operator_instances().is_empty());
+    assert_eq!(client.invited_to(&carol), None);
 }

@@ -1,8 +1,8 @@
 {
  "specs": {
-  "wire-format.md": "8c567414b6fb425e7c45943c87f5b255dac7c64f19e6de535f5fbcf6beffe2d7",
+  "wire-format.md": "32b5d3bcebfd38a48eda3de9a648e48c3c95a9bfb9970a5797a6caa560063e44",
   "network-design.md": "24b8e109a7077ce306528285286a880a434da3e3a99a8d63ec2b6f088b6967fc",
-  "light-client-requirements.md": "fb14ff60eafd601d72a9e1094195181e57e2ab049723fc04382fb9ff8b68b3c7"
+  "light-client-requirements.md": "5be615346fbed970e6fec27e28ecf46ddf65ca79ddd2e6f0b3460b5aa726abde"
  },
  "generator": "304231b3cb408a626ded7d51f45b3502015cccdb46a7236c3d00682a5b48b42b",
  "verifier": "a3f1dd179fb351920682acccaf0f2e24bfa9914cdaca77e88a9bd326969b6998",
@@ -11,15 +11,15 @@
   "cryptography": "41.0.7"
  },
  "outputs": {
-  "keys.md": "ad596a8d466c3ede34e97ed3c40291754c7bb5e439c7855dcc20c492def45da0",
-  "primitives.md": "4db876e468101986d4911845ae0af0009d16f1610798368b3881b31db8a545ab",
-  "transactions.md": "d9798650bb2fdebbee1fed78e74beaae02dd6baf6f7e3cd89489b2b0e3f79b93",
-  "records.md": "f3dffa8daefdbe5e8b57f643f0a459a0259d69b93bb58b0375d6a1d78bb1f83c",
-  "verifier-selection.md": "1e6a40997248d7db5e64c37bfa920c97c1af01f8dd99ac498ca72bdf3edfb181",
-  "messages.md": "501aeabe7f5c1e026be88848d974d13b590664413acd4f126c01e6554232f2af",
-  "local-interfaces.md": "f163f68113013b6a35a20579ec0e651b4e5bef787dd048f6c7691367ff4eb841",
-  "corpus.json": "edd97aa9261f5d5f9b763405cf53e792369a04c2e25bc723e7727b6b0b1973e7",
-  "README.md": "a8bfd0c3f813ad11f499c664ac90654f21432a24ca4b4f3622c84fb5028173fb",
-  "negative-vectors.md": "e2a5a05033161b15736c62a34bc1cebc013c7fb2bc76100c5bfbb15f95aeca8e"
+  "keys.md": "b9266f270b6880b867b65a322c8b6d3028fa27e98f721092ae0dd23acc3d5201",
+  "primitives.md": "8c906cd5803cf22e225ecfa88cce77b04552e22f6db11c50fd7fadb817d01d8a",
+  "transactions.md": "8d2b754edc31ab354e881b4a895436915b35842492d9b6d8141894b81aaea338",
+  "records.md": "d9ecc81025aa049411bc64ccb94648cd302558e44253afc5c8331545d7054065",
+  "verifier-selection.md": "983431d9343d878f063503938f981548b83a6f77872f55919927be7febdbd1f9",
+  "messages.md": "ebdf84ea0cb45c506cda43811f86fe6b6da00616b8fbdc52bc0ada72a059b975",
+  "local-interfaces.md": "0e6d69bac2287b3f961f1cd00c5e58f0cb78d92a5da47cb2a0c9f64fd42e4eef",
+  "corpus.json": "c43321f24332a08192b62d08a807252f1b67c2b5412bd1f50d39fa52a3514190",
+  "README.md": "67faabb649db2df23b49d3b4884dd34b53a0cde1d49b7a8c34fd55f4f640097e",
+  "negative-vectors.md": "c6a24451128714c4d309b7dbe228488efd31aabbb2c1b0a0a71b584b7c8af4d6"
  }
 }

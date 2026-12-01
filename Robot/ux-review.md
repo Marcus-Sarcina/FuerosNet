@@ -79,3 +79,13 @@ trace to no quote of his, so they are mine and are not flagged.
 - **`D-27` (wording and plumbing labels)**: review remaining "Resource" labels
   on consent, leaving, and notification screens, the phone's "Serving node"
   row, and the desktop's "Connect to a node" form during the UX pass.
+- **Ceremony exchange screen "Go on without them" control** [author,
+  2026-11-30] (`MeetActivity.kt` line 1017): once selected (`m.goOn()`),
+  hide/dismiss the button immediately rather than leaving it visible after
+  the user has already chosen it.
+- **Operator launch progress display** [author, 2026-11-30]
+  (`OperatorActivity.kt`): suppress the raw automatic poll/error logging
+  during cloud launch (which currently prints repeated "not connected …
+  yours to destroy" messages a dozen+ times while cloud-init downloads and
+  installs, making a normal launch look broken); replace with a progress
+  indicator and calm, user-legible launch-stage notes.

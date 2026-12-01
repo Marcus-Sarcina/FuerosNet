@@ -356,14 +356,22 @@ impl Horizon {
         }
     }
 
+    /// Remove and return every propagated record waiting on `who`'s key
+    /// material, oldest first, so a caller that can also inspect carried
+    /// identities (`Client::take_propagated`) can re-ingest them in order.
+    pub fn take_pending(&mut self, who: &Keyhash) -> Vec<Vec<u8>> {
+        let Some(mut held) = self.pending.remove(who) else {
+            return Vec::new();
+        };
+        held.sort_by_key(|b| Record::parse(b).map(|r| (r.effective, r.txid)).ok());
+        held
+    }
+
     /// **`who`'s material is held now**: whatever waited on it is taken
     /// again, oldest first, each parking anew under the next signer still
     /// missing.  How many applied.
     pub fn material_arrived<L: Lookup + ?Sized>(&mut self, who: &Keyhash, ids: &L) -> usize {
-        let Some(mut held) = self.pending.remove(who) else {
-            return 0;
-        };
-        held.sort_by_key(|b| Record::parse(b).map(|r| (r.effective, r.txid)).ok());
+        let held = self.take_pending(who);
         let mut applied = 0;
         for bytes in held {
             if matches!(self.ingest(&bytes, ids), Took::Applied) {

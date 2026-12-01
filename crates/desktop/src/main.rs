@@ -1365,9 +1365,15 @@ fn snapshot(idents: &[Ident], focus: &Participant, device: Device, dir: &Path) -
         let colour = participant::colour_of(dir, &me);
         let resources = p.resources();
         snap.subnets.extend(p.subnets().into_iter().map(|s| {
-            // **the node serving this key there**: the patron's, which
-            // speaks as the patron, else this key's own as the root
-            let node = s.patron.map_or_else(|| me.clone(), |k| k.to_vec());
+            // **the node serving this key there** [bench, 2026-11-30]: consult
+            // `serving_in(subnet)` first so depth-2+ members served by a
+            // grandpatron match resources on that node, falling back to patron
+            // or self as root.
+            let node = p
+                .serving_in(s.id.to_vec())
+                .map(|a| a.serving)
+                .or_else(|| s.patron.map(|k| k.to_vec()))
+                .unwrap_or_else(|| me.clone());
             // **the orb's count** [author, 2026-11-23]: a move of its node
             // to answer, as the phone marks one, and what waits at its
             // resources, rolled up
@@ -1408,12 +1414,17 @@ fn snapshot(idents: &[Ident], focus: &Participant, device: Device, dir: &Path) -
         snap.people.extend(
             p.contacts()
                 .into_iter()
-                .filter(|c| c.how == rhtn_model::How::Counterparty)
+                .filter(|c| c.sealable)
                 .map(|c| Person {
                     key: hex(&c.keyhash),
-                    how: match c.count {
-                        1 => "met once".to_string(),
-                        n => format!("met {n} times"),
+                    how: match c.how {
+                        rhtn_model::How::Counterparty => match c.count {
+                            1 => "met once".to_string(),
+                            n => format!("met {n} times"),
+                        },
+                        rhtn_model::How::Horizon => "in horizon".to_string(),
+                        rhtn_model::How::Introduced => "introduced".to_string(),
+                        _ => "contact".to_string(),
                     },
                     by: by.clone(),
                     picture: c.image_format.zip(c.image),
@@ -1804,12 +1815,12 @@ fn opened(up: &Up, back: &EventLoopProxy<Said>, id: &str) {
         return;
     };
     let me = p.me();
-    let Some(node) = p
-        .subnets()
-        .into_iter()
-        .find(|s| hex(&s.id) == id)
-        .map(|s| s.patron.map_or_else(|| me.clone(), |k| k.to_vec()))
-    else {
+    let Some(node) = p.subnets().into_iter().find(|s| hex(&s.id) == id).map(|s| {
+        p.serving_in(s.id.to_vec())
+            .map(|a| a.serving)
+            .or_else(|| s.patron.map(|k| k.to_vec()))
+            .unwrap_or_else(|| me.clone())
+    }) else {
         return;
     };
     if let Err(why) = p.browse(node) {
@@ -1818,12 +1829,10 @@ fn opened(up: &Up, back: &EventLoopProxy<Said>, id: &str) {
     draw(up, back, false);
 }
 
-/// The nodes agreed to, in the kernel's order, until one answers.
+/// Every agreed node across all subnets attached [bench, 2026-11-30].
 fn reattach(p: &Participant) {
     for a in p.agreed() {
-        if attach_to(p, a.serving, a.addresses).is_ok() {
-            return;
-        }
+        let _ = attach_to(p, a.serving, a.addresses);
     }
 }
 

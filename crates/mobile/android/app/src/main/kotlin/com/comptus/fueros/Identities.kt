@@ -604,8 +604,24 @@ object Identities {
             Thread.sleep(200)
             p = activeId?.let { Gateway.loaded[it] }
         }
+        val id = activeId ?: return Result.failure(IllegalStateException("no active identity"))
         val held = p ?: return Result.failure(IllegalStateException("the kernel did not start"))
-        return runCatching { held.restoreBackup(blob) }
+        return runCatching { held.restoreBackup(blob) }.onSuccess {
+            // **Wire thread persistence, reload restored DM threads, refresh
+            // the UI model, and attach to every agreed serving node across all
+            // subnets immediately** [bench, 2026-11-30]: `Attachments.bringUp`
+            // returned early on a wiped device before wiring `Gateway.front`'s
+            // thread callbacks, and `launchHeld` ran while the newly restored
+            // identity was still empty (`agreed == []`).
+            Attachments.wireThreads()
+            val store = Threads(held)
+            Gateway.front.restore(id, store.index())
+            Gateway.front.restorePeople(id, store.people())
+            Model.refreshAll()
+            val app = Gateway.appContext
+            val scope = app?.let { identities(it).firstOrNull { h -> h.id == id }?.scope }
+            Thread({ Attachments.attachTabs(id, held, scope, 0) }, "fueros-restore-attach").start()
+        }
     }
 
     /**

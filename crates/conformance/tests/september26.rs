@@ -606,6 +606,9 @@ fn r02_backup_install_must_not_accept_another_identitys_blob() {
         records: Vec::new(),
         store: Default::default(),
         provider: Some(b"foreign-provider-secret".to_vec()),
+        agreed: Vec::new(),
+        threads: Vec::new(),
+        extras: Default::default(),
     };
     let blob = backup::export(
         &contents,
@@ -642,6 +645,9 @@ fn r02_ownerless_backup_must_still_be_bound_to_an_identity() {
         records: Vec::new(),
         store: Default::default(),
         provider: Some(b"alice-provider-secret".to_vec()),
+        agreed: Vec::new(),
+        threads: Vec::new(),
+        extras: Default::default(),
     };
     let blob = backup::export(
         &foreign,

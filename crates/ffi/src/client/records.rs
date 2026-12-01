@@ -249,7 +249,7 @@ pub struct PeerContact {
 /// **A resource's answer, its page and what it asked** are the model's
 /// nouns (`rhtn_model`), so every shell's page policy reads one shape of
 /// them (`rhtn_shell::frame`); the kernel composes them here.
-pub use rhtn_model::{PageShape, ResourceAnswer, ResourcePage, UtilityAsk};
+pub use rhtn_model::{OperatorInstance, PageShape, ResourceAnswer, ResourcePage, UtilityAsk};
 
 /// **What the person did with an ask.**  The kernel checks it against the
 /// ask, signs where the utility signs, composes the answer and sends it;
@@ -718,4 +718,16 @@ pub struct SealedLine {
     pub patron: Id,
     /// The self-signed locator that closes it.
     pub seal: Vec<u8>,
+}
+
+/// An in-person application frame opened off the local ceremony bearer
+/// ([`Participant::open_local_frame`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LocalFrame {
+    /// The ceremony counterparty that sent it.
+    pub from: Id,
+    /// The application payload kind (e.g. Adoption or Peering).
+    pub kind: u64,
+    /// The frame bytes.
+    pub bytes: Vec<u8>,
 }

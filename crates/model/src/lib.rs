@@ -64,6 +64,9 @@ pub enum How {
     Declined = 5,
     /// Provisioned out of band (e.g., bench or operator seed list).
     Provisioned = 6,
+    /// Learned from topology propagation inside a trust horizon
+    /// (`light-client-requirements.md` §4.3) [author, 2026-11-30].
+    Horizon = 7,
 }
 
 impl How {
@@ -78,6 +81,7 @@ impl How {
             4 => How::Infra,
             5 => How::Declined,
             6 => How::Provisioned,
+            7 => How::Horizon,
             _ => return None,
         })
     }
@@ -120,6 +124,10 @@ pub struct Contact {
     /// **Whether they are in this client's direct line there**: an
     /// ancestor or a descendant, not a branch beside it.
     pub in_line: bool,
+    /// **Whether this client holds a verified `EncryptionKey` for them**
+    /// (`wire-format.md` §2.5), so a split-seal direct message can be
+    /// addressed and sealed to them [author, 2026-11-30].
+    pub sealable: bool,
 }
 
 /// **What this key is in a subnet** — its rank there, in the order the
@@ -598,6 +606,48 @@ pub struct ResourcePage {
     pub body: Vec<u8>,
 }
 
+/// **One infrastructure instance this identity administers**
+/// (`light-client-requirements.md` §10).
+///
+/// Every piece of per-droplet state — its address, subnet, label, cloud
+/// provider and remote id, runner version, published endpoint, ASN/zone,
+/// pinned SSH host key, pending enrolment token, and last upkeep timestamp —
+/// lives in one row inside `ClientStore::operator_instances` so destroying
+/// or forgetting a droplet removes every trace atomically and travels in
+/// encrypted backups [bench, 2026-11-30].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct OperatorInstance {
+    /// Machine address (`host` or `host:port`) used to reach its SSH surface.
+    pub at: String,
+    /// Subnet hex (64 lower-case hex digits) it serves, or `None` for the
+    /// operator's own rooted line or an unassigned instance.
+    pub subnet: Option<String>,
+    /// Human-readable label shown in the operator list.
+    pub label: String,
+    /// Cloud provider key (e.g. `"digitalocean"`, `"hetzner"`), or empty if
+    /// manually enrolled.
+    pub provider: String,
+    /// Provider-assigned machine identifier, or empty if manually enrolled.
+    pub remote_id: String,
+    /// Package-runner version installed on the host, or `0` if unknown.
+    pub runner: u32,
+    /// Whether the instance serves no subnet yet.
+    pub unassigned: bool,
+    /// Published QUIC endpoint (`host:port`), or empty if unnamed.
+    pub endpoint: String,
+    /// Provider autonomous system number, where known.
+    pub asn: Option<u64>,
+    /// Provider region/zone slug, or empty if unknown.
+    pub zone: String,
+    /// Pinned OpenSSH host public key line (`ssh-ed25519 <base64>`).
+    pub host_key: Option<String>,
+    /// Pending enrolment token (64 hex chars), cleared once enrolment lands.
+    pub token: Option<String>,
+    /// Last upkeep visit timestamp in milliseconds since the Unix epoch.
+    pub visited_ms: u64,
+}
+
 /// **Which noun changed**, for a client keeping a copy in step with the
 /// kernel [author, 2026-10-29: update logic that keeps them in sync].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -629,9 +679,9 @@ mod tests {
 
     #[test]
     fn how_round_trips_the_wires_numbers_and_refuses_the_rest() {
-        for n in 0..7 {
+        for n in 0..8 {
             assert_eq!(How::of(n).map(|h| h as u64), Some(n));
         }
-        assert_eq!(How::of(7), None);
+        assert_eq!(How::of(8), None);
     }
 }

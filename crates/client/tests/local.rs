@@ -567,7 +567,7 @@ fn an_intent_carries_a_node_after_a_number_or_a_null_in_its_place() {
         assert_eq!(read.encode(), f, "{id} byte-for-byte");
     }
 
-    // **the eleventh is one part or three and nothing else**
+    // **the eleventh is one part, two (grandpatron without node), or three, and nothing else**
     let at_eleven = |field: Vec<u8>| {
         let mut b = neither.clone();
         b[0] = 0x8b;
@@ -578,6 +578,21 @@ fn an_intent_carries_a_node_after_a_number_or_a_null_in_its_place() {
     assert!(
         IntentExchange::decode(&at_eleven(carried(&POINT))).is_ok(),
         "the point alone reads"
+    );
+    let two = |a: &[u8], m: &[u8]| [&[0x82][..], a, m].concat();
+    let gp_bytes = at_eleven(two(&adoption, &material));
+    let gp_read = IntentExchange::decode(&gp_bytes).expect("the two-part grandpatron reads");
+    assert_eq!(
+        gp_read.node,
+        Some(CarriedNode::Grandpatron {
+            adoption: adoption.clone(),
+            material: material.clone(),
+        })
+    );
+    assert_eq!(
+        gp_read.encode(),
+        gp_bytes,
+        "arity-2 round-trips byte-for-byte"
     );
     let three = |p: &[u8], a: &[u8], m: &[u8]| [&[0x83][..], p, a, m].concat();
     assert!(

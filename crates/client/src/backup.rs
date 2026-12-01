@@ -95,6 +95,56 @@ impl Wrap {
     }
 }
 
+/// Decrypted DM-thread files (`(path, plaintext_bytes)`) carried inside a
+/// backup envelope and re-sealed under the restored device's storage key.
+pub type ThreadSnapshot = Vec<(String, Vec<u8>)>;
+
+/// Multi-subnet routing, unmet-grandpatron key material, pending relocations,
+/// Board pools, and horizon/delegation snapshots carried inside a backup
+/// envelope so a restored device reconnects to every subnet's serving node
+/// (whether operator or not) and retains past/offline subnet state
+/// [bench, 2026-11-30].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BackupExtras {
+    /// Operator `KeyMaterial` carried from above a patron (`PayloadState::carried`)
+    /// so non-operator members served by an unmet grandpatron can verify and
+    /// dial that node after restore.
+    pub carried: Vec<(crate::Keyhash, Vec<u8>)>,
+    /// Per-subnet `anchor -> serving_node` (`PayloadState::serving_at`) so
+    /// multi-subnet Board catch-up, posting, and DM reply routing stay bound
+    /// to each subnet's serving node.
+    pub serving_at: Vec<(crate::Keyhash, crate::Keyhash)>,
+    /// Per-peer last-received subnet anchor (`PayloadState::last_from`) for
+    /// multi-subnet outbound DM routing.
+    pub last_from: Vec<(crate::Keyhash, crate::Keyhash)>,
+    /// Pending or proved node invitations/relocations across all subnets
+    /// (`PayloadState::relocations`).
+    pub relocations: Vec<(crate::Keyhash, crate::relocation::Held)>,
+    /// Encoded per-subnet Board pools (`Client::board_part()`), preserving
+    /// past and offline subnet boards and read markers.
+    pub boards: Option<Vec<u8>>,
+    /// Encoded horizon snapshot (`[seen, materialised_table]`) so multi-subnet
+    /// horizon/operator state is intact before nodes replay and for offline or
+    /// past subnets.
+    pub horizon: Option<Vec<u8>>,
+    /// Encoded delegations held in `horizon` (`Horizon::delegations_held()`).
+    pub delegations: Option<Vec<u8>>,
+}
+
+impl BackupExtras {
+    /// Whether nothing extra is carried (lets legacy 5/6/7-field shape stand).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.carried.is_empty()
+            && self.serving_at.is_empty()
+            && self.last_from.is_empty()
+            && self.relocations.is_empty()
+            && self.boards.is_none()
+            && self.horizon.is_none()
+            && self.delegations.is_none()
+    }
+}
+
 /// What a backup holds: everything a device loss takes away, **the
 /// identity excepted** — it is what opens the blob, and a holder puts it
 /// on a device by hand (`light-client-requirements.md` §2).
@@ -115,6 +165,19 @@ pub struct Contents {
     /// passphrase, and never in the archive siblings replicate.  What it
     /// is is between the operator and their provider.
     pub provider: Option<Vec<u8>>,
+    /// Serving-node agreements (`(node, addresses)`) carried so a restored
+    /// device automatically re-attaches (`light-client-requirements.md` §4.2)
+    /// [bench, 2026-11-30].
+    pub agreed: Vec<(crate::Keyhash, Vec<String>)>,
+    /// Decrypted conversation-thread snapshots (`(path, plaintext_bytes)`)
+    /// carried inside the identity-encrypted envelope so DMs survive device
+    /// loss and re-seal under the restored device's storage key
+    /// [bench, 2026-11-30].
+    pub threads: ThreadSnapshot,
+    /// Multi-subnet routing, unmet-grandpatron key material, pending
+    /// relocations, Board pools, and horizon/delegation snapshots
+    /// [bench, 2026-11-30].
+    pub extras: BackupExtras,
 }
 
 /// Why a backup did not open.  **Each names which step failed**, because
@@ -298,7 +361,16 @@ fn decode_header(b: &[u8]) -> Result<(Wrap, [u8; 12], [u8; 12]), Failure> {
 /// another device of the identity carries as they are.
 pub(crate) fn encode_contents(c: &Contents) -> Vec<u8> {
     let mut out = Vec::new();
-    emit_array_head(&mut out, 5);
+    let len = if !c.extras.is_empty() {
+        8
+    } else if !c.threads.is_empty() {
+        7
+    } else if !c.agreed.is_empty() {
+        6
+    } else {
+        5
+    };
+    emit_array_head(&mut out, len);
     // the first slot held the seeds until 2026-10-24; it is written empty,
     // so the layout a reader of either day expects is the one it meets
     emit_array_head(&mut out, 0);
@@ -315,19 +387,190 @@ pub(crate) fn encode_contents(c: &Contents) -> Vec<u8> {
         Some(k) => emit_bstr(&mut out, k),
         None => emit_array_head(&mut out, 0),
     }
+    if len >= 6 {
+        emit_array_head(&mut out, c.agreed.len());
+        for (node, addrs) in &c.agreed {
+            emit_array_head(&mut out, 2);
+            emit_bstr(&mut out, node);
+            emit_array_head(&mut out, addrs.len());
+            for a in addrs {
+                emit_tstr(&mut out, a);
+            }
+        }
+    }
+    if len >= 7 {
+        emit_array_head(&mut out, c.threads.len());
+        for (name, bytes) in &c.threads {
+            emit_array_head(&mut out, 2);
+            emit_tstr(&mut out, name);
+            emit_bstr(&mut out, bytes);
+        }
+    }
+    if len >= 8 {
+        encode_extras(&mut out, &c.extras);
+    }
     out
+}
+
+fn encode_extras(out: &mut Vec<u8>, e: &BackupExtras) {
+    use rhtn_model::Standing;
+    emit_array_head(out, 7);
+    emit_array_head(out, e.carried.len());
+    for (node, material) in &e.carried {
+        emit_array_head(out, 2);
+        emit_bstr(out, node);
+        emit_bstr(out, material);
+    }
+    emit_array_head(out, e.serving_at.len());
+    for (anchor, node) in &e.serving_at {
+        emit_array_head(out, 2);
+        emit_bstr(out, anchor);
+        emit_bstr(out, node);
+    }
+    emit_array_head(out, e.last_from.len());
+    for (peer, anchor) in &e.last_from {
+        emit_array_head(out, 2);
+        emit_bstr(out, peer);
+        emit_bstr(out, anchor);
+    }
+    emit_array_head(out, e.relocations.len());
+    for (node, h) in &e.relocations {
+        emit_array_head(out, 6);
+        emit_bstr(out, node);
+        emit_tstr(out, &h.to);
+        emit_uint(
+            out,
+            match h.standing {
+                Standing::Unproved => 0,
+                Standing::Proved => 1,
+                Standing::Declined => 2,
+                Standing::Failed => 3,
+            },
+        );
+        match &h.why {
+            Some(s) => emit_tstr(out, s),
+            None => emit_null(out),
+        }
+        match &h.label {
+            Some(s) => emit_tstr(out, s),
+            None => emit_null(out),
+        }
+        match &h.subnet {
+            Some(s) => emit_bstr(out, s),
+            None => emit_null(out),
+        }
+    }
+    for opt in [&e.boards, &e.horizon, &e.delegations] {
+        match opt {
+            Some(b) => emit_bstr(out, b),
+            None => emit_null(out),
+        }
+    }
+}
+
+fn decode_extras(b: &[u8], it: &Item) -> Option<BackupExtras> {
+    use rhtn_model::Standing;
+    let Item::Array(f) = it else { return None };
+    if f.len() != 7 {
+        return None;
+    }
+    let text = |x: &Item| match x {
+        Item::Text(r) => std::str::from_utf8(&b[r.clone()]).ok().map(str::to_string),
+        _ => None,
+    };
+    let opt_text = |x: &Item| match x {
+        Item::Null => Some(None),
+        other => text(other).map(Some),
+    };
+    let opt_bytes = |x: &Item| match x {
+        Item::Null => Some(None),
+        other => raw(b, other).ok().map(Some),
+    };
+    let Item::Array(ca) = &f[0] else { return None };
+    let mut carried = Vec::with_capacity(ca.len());
+    for entry in ca {
+        let Item::Array(kv) = entry else { return None };
+        if kv.len() != 2 {
+            return None;
+        }
+        let node: crate::Keyhash = raw(b, &kv[0]).ok()?.try_into().ok()?;
+        let material = raw(b, &kv[1]).ok()?;
+        carried.push((node, material));
+    }
+    let decode_pairs = |arr: &Item| -> Option<Vec<(crate::Keyhash, crate::Keyhash)>> {
+        let Item::Array(entries) = arr else {
+            return None;
+        };
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let Item::Array(kv) = entry else { return None };
+            if kv.len() != 2 {
+                return None;
+            }
+            let k: crate::Keyhash = raw(b, &kv[0]).ok()?.try_into().ok()?;
+            let v: crate::Keyhash = raw(b, &kv[1]).ok()?.try_into().ok()?;
+            out.push((k, v));
+        }
+        Some(out)
+    };
+    let serving_at = decode_pairs(&f[1])?;
+    let last_from = decode_pairs(&f[2])?;
+    let Item::Array(ra) = &f[3] else { return None };
+    let mut relocations = Vec::with_capacity(ra.len());
+    for entry in ra {
+        let Item::Array(fields) = entry else {
+            return None;
+        };
+        let [node, to, standing, why, label, subnet] = fields.as_slice() else {
+            return None;
+        };
+        let node: crate::Keyhash = raw(b, node).ok()?.try_into().ok()?;
+        let standing = match uint(standing)? {
+            0 => Standing::Unproved,
+            1 => Standing::Proved,
+            2 => Standing::Declined,
+            3 => Standing::Failed,
+            _ => return None,
+        };
+        let subnet = match subnet {
+            Item::Null => None,
+            other => Some(raw(b, other).ok()?.try_into().ok()?),
+        };
+        relocations.push((
+            node,
+            crate::relocation::Held {
+                to: text(to)?,
+                standing,
+                why: opt_text(why)?,
+                label: opt_text(label)?,
+                subnet,
+            },
+        ));
+    }
+    Some(BackupExtras {
+        carried,
+        serving_at,
+        last_from,
+        relocations,
+        boards: opt_bytes(&f[4])?,
+        horizon: opt_bytes(&f[5])?,
+        delegations: opt_bytes(&f[6])?,
+    })
 }
 
 /// One back; none where the bytes are not a contents' shape.
 pub(crate) fn decode_contents(b: &[u8]) -> Option<Contents> {
     let item = parse_all(b).ok()?;
     let Item::Array(f) = &item else { return None };
-    // four fields is the shape written before the owner was named; it is
-    // read rather than refused, and installs nowhere, an owner being
-    // required there
-    let (s, r, st, p, o) = match f.as_slice() {
-        [s, r, st, p] => (s, r, st, p, None),
-        [s, r, st, p, o] => (s, r, st, p, Some(o)),
+    // four fields is the shape written before the owner was named; five
+    // before agreed serving nodes were carried; six before DM threads;
+    // seven before multi-subnet extras.
+    let (s, r, st, p, o, ag, th, ex) = match f.as_slice() {
+        [s, r, st, p] => (s, r, st, p, None, None, None, None),
+        [s, r, st, p, o] => (s, r, st, p, Some(o), None, None, None),
+        [s, r, st, p, o, ag] => (s, r, st, p, Some(o), Some(ag), None, None),
+        [s, r, st, p, o, ag, th] => (s, r, st, p, Some(o), Some(ag), Some(th), None),
+        [s, r, st, p, o, ag, th, ex] => (s, r, st, p, Some(o), Some(ag), Some(th), Some(ex)),
         _ => return None,
     };
     let owner = match o {
@@ -350,11 +593,52 @@ pub(crate) fn decode_contents(b: &[u8]) -> Option<Contents> {
         Item::Bytes(_) => Some(raw(b, p).ok()?),
         _ => return None,
     };
+    let mut agreed = Vec::new();
+    if let Some(ag) = ag {
+        let Item::Array(pairs) = ag else { return None };
+        for pair in pairs {
+            let Item::Array(kv) = pair else { return None };
+            if kv.len() != 2 {
+                return None;
+            }
+            let node: crate::Keyhash = raw(b, &kv[0]).ok()?.try_into().ok()?;
+            let Item::Array(aa) = &kv[1] else { return None };
+            let mut addrs = Vec::with_capacity(aa.len());
+            for a in aa {
+                let Item::Text(r) = a else { return None };
+                addrs.push(std::str::from_utf8(&b[r.clone()]).ok()?.to_string());
+            }
+            agreed.push((node, addrs));
+        }
+    }
+    let mut threads = Vec::new();
+    if let Some(th) = th {
+        let Item::Array(entries) = th else {
+            return None;
+        };
+        for entry in entries {
+            let Item::Array(kv) = entry else { return None };
+            if kv.len() != 2 {
+                return None;
+            }
+            let Item::Text(nr) = &kv[0] else { return None };
+            let name = std::str::from_utf8(&b[nr.clone()]).ok()?.to_string();
+            let bytes = raw(b, &kv[1]).ok()?;
+            threads.push((name, bytes));
+        }
+    }
+    let extras = match ex {
+        Some(it) => decode_extras(b, it)?,
+        None => BackupExtras::default(),
+    };
     Some(Contents {
         owner,
         records,
         store: ClientStore::decode(&raw(b, st).ok()?)?,
         provider,
+        agreed,
+        threads,
+        extras,
     })
 }
 

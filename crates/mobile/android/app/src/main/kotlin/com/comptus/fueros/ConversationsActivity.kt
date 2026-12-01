@@ -115,20 +115,21 @@ class ConversationsActivity : Activity() {
     }
 
     /**
-     * **Everyone an identity held here has met, without a thread yet** —
+     * **Everyone an identity held here can address, without a thread yet** —
      * each placed as the identity that knows them [author, 2026-11-12:
      * *"it should be placed as the identity which knows that recipient"*],
-     * striped in its colour and opened as it. Met in person only: a party
-     * handed over as somebody's prior counterparty, a nominee, a verifier,
-     * infrastructure or the bench's provisioned witnesses are known of, not
-     * known. The device's own identities are not offered to each other.
+     * striped in its colour and opened as it. Includes parties met in person,
+     * introduced via a card or bundle, and members of the trust horizon whose
+     * verified `EncryptionKey` arrived on their `Profile` (`it.row.sealable`)
+     * [author, 2026-11-30; bench, 2026-11-30]. The device's own identities
+     * are not offered to each other.
      */
     private fun contacts(threads: List<Front.Thread>, known: Map<Pair<String, String>, Identities.Owned<Contact>>) {
         val own = Identities.identities(this).map { it.id }.toSet()
         val open = threads.map { it.by to it.peerKey }.toSet()
         val seen = HashSet<Pair<String, String>>()
         val fresh = Gateway.contactsHeld()
-            .filter { it.row.how == How.COUNTERPARTY }
+            .filter { it.row.sealable }
             .map { it.by to it.row.keyhash.hex() }
             .filter { it.second !in own && it !in open && seen.add(it) }
         if (fresh.isEmpty()) return

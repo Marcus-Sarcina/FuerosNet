@@ -518,9 +518,55 @@ async fn a_session_is_kept_for_the_next_exchange_and_replaced_where_it_ended() {
         "one session more, and no second asking"
     );
 
-    // and forgetting closes what is kept
+    // and forgetting one host closes only sessions for that host
+    assert_eq!(sessions.kept(), 1);
+    sessions.forget_host("192.0.2.1").await;
+    assert_eq!(
+        sessions.kept(),
+        1,
+        "forgetting another host leaves this session open"
+    );
+    sessions.forget_host("127.0.0.1").await;
+    assert_eq!(
+        sessions.kept(),
+        0,
+        "forgetting the machine's host closes its kept session"
+    );
+
+    // and forgetting all closes what is kept
+    sessions
+        .exchange(&at(port, None), &key, sock, "GET", "/c", None, b"", budget)
+        .await
+        .expect("reopens after forget_host");
     assert_eq!(sessions.kept(), 1);
     sessions.forget().await;
     assert_eq!(sessions.kept(), 0);
+
+    // a fresh session that has never opened a streamlocal channel is NOT kept
+    // when its first streamlocal open fails (so a pre-cloud-init sshd-session
+    // refusing forwards with ConnectFailed is replaced on the next poll)
+    let before_missing = opened.load(SeqCst);
+    assert!(matches!(
+        sessions
+            .exchange(
+                &at(port, None),
+                &key,
+                nowhere.to_str().unwrap(),
+                "GET",
+                "/node/acts",
+                None,
+                b"",
+                budget
+            )
+            .await,
+        Err(Failure::NoSurface(_))
+    ));
+    assert_eq!(opened.load(SeqCst), before_missing + 1);
+    assert_eq!(
+        sessions.kept(),
+        0,
+        "an unverified session failing streamlocal must not be kept"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }

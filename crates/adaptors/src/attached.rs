@@ -323,11 +323,26 @@ pub fn follow(
             // so holding one is also what says which parties are
             // infrastructure. A client that took the first and dropped the
             // second would hold a map with nowhere on it.
-            handle
+            let (took, missing_profiles) = handle
                 .with(move |c| {
                     let known = c.known.clone();
                     match kind {
-                        rhtn_node::store::KIND_TRANSACTION => c.take_propagated(&object),
+                        rhtn_node::store::KIND_TRANSACTION => {
+                            let took = c.take_propagated(&object);
+                            // Fetch profiles (including field 8 EncryptionKey) for
+                            // any trust-horizon contact just learned or still
+                            // lacking alias/encryption key [author, 2026-11-30].
+                            let missing = if matches!(
+                                took,
+                                rhtn_client::horizon::Took::Applied
+                                    | rhtn_client::horizon::Took::Duplicate
+                            ) {
+                                c.missing_profile_requests()
+                            } else {
+                                Vec::new()
+                            };
+                            (took, missing)
+                        }
                         // **and one for the node serving this client, at an
                         // address it has not agreed, is an invitation**
                         // [author, 2026-11-17]: proved and asked as a link's
@@ -347,18 +362,27 @@ pub fn follow(
                                     .collect();
                                 c.record_moved(er.node, at);
                             }
-                            took
+                            (took, Vec::new())
                         }
                         // and the delegations of the parties in it, which
                         // bind a delegated peer on a direct path with no
                         // frame (`light-client-requirements.md` §4.2)
                         rhtn_node::store::KIND_DELEGATION => {
-                            c.horizon.ingest_delegation(&object, &known)
+                            (c.horizon.ingest_delegation(&object, &known), Vec::new())
                         }
-                        _ => rhtn_client::horizon::Took::Refused,
-                    };
+                        _ => (rhtn_client::horizon::Took::Refused, Vec::new()),
+                    }
                 })
                 .await;
+            if !missing_profiles.is_empty() {
+                let courier = courier.clone();
+                tokio::spawn(async move {
+                    courier.carry(missing_profiles).await;
+                    courier.wrote();
+                });
+            } else if took == rhtn_client::horizon::Took::Applied {
+                courier.wrote();
+            }
         }
         // the session ended: the next one catches the board up again
         handle.with(move |c| c.board_detached(&node)).await;

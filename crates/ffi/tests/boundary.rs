@@ -1950,3 +1950,115 @@ fn stored_state_missing_one_of_its_parts_refuses_the_start() {
     let again = Participant::start(seeds("alice"), vec![], platform_of(shell)).unwrap();
     assert_eq!(again.contacts().len(), 1);
 }
+
+/// **Operator instances persist in `ClientStore` across restarts and
+/// `forget_operator_instance` leaves no residue** [bench, 2026-11-30]:
+/// every field (subnet, provider, remote id, runner, unassigned, endpoint,
+/// ASN, zone, SSH host key, pending token, upkeep timestamp) and member
+/// invitation pointer survives a restart, and forgetting the instance
+/// atomically removes the record, its invitation pointers, and the
+/// serving-node agreement pointing at that host — persisted across the
+/// next restart.
+#[test]
+fn operator_instances_persist_across_restart_and_forget_leaves_no_residue() {
+    let shell = Arc::new(Shell::default());
+    let alice = id("alice");
+    let bob = id("bob");
+    let carol = id("carol");
+    let inst = rhtn_model::OperatorInstance {
+        at: "142.93.196.236:7449".into(),
+        subnet: Some("a".repeat(64)),
+        label: "Malkovich Reach".into(),
+        provider: "digitalocean".into(),
+        remote_id: "624800001".into(),
+        runner: 3,
+        unassigned: false,
+        endpoint: "142.93.196.236:7431".into(),
+        asn: Some(14061),
+        zone: "nyc1".into(),
+        host_key: None,
+        token: None,
+        visited_ms: 0,
+    };
+    let other = rhtn_model::OperatorInstance {
+        at: "67.205.185.130:7449".into(),
+        subnet: None,
+        label: "an instance serving no subnet".into(),
+        provider: "digitalocean".into(),
+        remote_id: "624811523".into(),
+        runner: 3,
+        unassigned: true,
+        endpoint: "67.205.185.130:7431".into(),
+        asn: Some(14061),
+        zone: "nyc1".into(),
+        host_key: None,
+        token: None,
+        visited_ms: 0,
+    };
+
+    {
+        let p = Participant::start(seeds("alice"), vec![], platform_of(shell.clone())).unwrap();
+        p.remember_operator_instance(inst.clone()).unwrap();
+        p.remember_operator_instance(other.clone()).unwrap();
+        p.pin_operator_host_key(
+            inst.at.clone(),
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIpinned".into(),
+        )
+        .unwrap();
+        p.set_operator_token(inst.at.clone(), Some("tok-1".into()))
+            .unwrap();
+        p.set_operator_visited(inst.at.clone(), 1_800_000_000_500)
+            .unwrap();
+        p.set_operator_runner(inst.at.clone(), 4).unwrap();
+        p.remember_invited(bob.clone(), "142.93.196.236:7431".into())
+            .unwrap();
+        p.remember_invited(carol.clone(), "67.205.185.130:7431".into())
+            .unwrap();
+        p.agree_to(alice.clone(), vec!["142.93.196.236:7431".into()])
+            .unwrap();
+    }
+
+    // restart #1: everything remembered is read back intact
+    let p2 = Participant::start(seeds("alice"), vec![], platform_of(shell.clone())).unwrap();
+    assert_eq!(p2.operator_instances().len(), 2);
+    assert_eq!(
+        p2.operator_host_key(inst.at.clone()).as_deref(),
+        Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIpinned")
+    );
+    assert_eq!(p2.operator_token(inst.at.clone()).as_deref(), Some("tok-1"));
+    assert_eq!(p2.operator_visited(inst.at.clone()), 1_800_000_000_500);
+    assert_eq!(
+        p2.operator_instances()
+            .into_iter()
+            .find(|x| x.at == inst.at)
+            .map(|x| x.runner),
+        Some(4)
+    );
+    assert_eq!(
+        p2.invited_to(bob.clone()).as_deref(),
+        Some("142.93.196.236:7431")
+    );
+    assert_eq!(p2.agreed().len(), 1);
+
+    // forget the destroyed droplet: returns true (serving agreement withdrawn)
+    assert!(p2.forget_operator_instance(inst.at.clone()).unwrap());
+    assert_eq!(p2.operator_host_key(inst.at.clone()), None);
+    assert_eq!(p2.operator_token(inst.at.clone()), None);
+    assert_eq!(p2.operator_visited(inst.at.clone()), 0);
+    assert_eq!(p2.invited_to(bob.clone()), None);
+    assert!(p2.agreed().is_empty());
+    drop(p2);
+
+    // restart #2: the deletion persisted and only the surviving instance remains
+    let p3 = Participant::start(seeds("alice"), vec![], platform_of(shell)).unwrap();
+    let left = p3.operator_instances();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].at, other.at);
+    assert!(left[0].unassigned);
+    assert_eq!(p3.operator_host_key(inst.at.clone()), None);
+    assert_eq!(p3.operator_token(inst.at.clone()), None);
+    assert_eq!(p3.operator_visited(inst.at), 0);
+    assert_eq!(p3.invited_to(bob), None);
+    assert_eq!(p3.invited_to(carol).as_deref(), Some("67.205.185.130:7431"));
+    assert!(p3.agreed().is_empty());
+}
