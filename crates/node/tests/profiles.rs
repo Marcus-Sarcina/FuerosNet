@@ -207,8 +207,10 @@ fn sub_13_a_node_holds_the_current_profile_and_no_history_of_its_publications() 
 
 /// `Profile` field 8 carries the subject's signed `EncryptionKey` (§7.11,
 /// §2.5) on `KIND_OWN` profiles so horizon members can seal direct messages
-/// without meeting or scanning a card [author, 2026-11-30]. A mismatched
-/// encryption key or one placed on `KIND_SUBNET` is refused.
+/// without meeting or scanning a card. A mismatched encryption key or one
+/// placed on `KIND_SUBNET` is refused, and `NodeView::answer_profile` serves
+/// a field-8 profile only to the subject or requesters within 2 hops of the
+/// subject.
 #[test]
 fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_kind() {
     let mut n = view("bob", Table::with_me(kh("bob")), "alice", &[]);
@@ -222,12 +224,13 @@ fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_ki
         None,
         1_800_000_001,
         Some(&carol_ek),
-    );
+    )
+    .expect("KIND_OWN accepts encryption key");
     let parsed = Profile::parse(&own).expect("profile with field 8 parses");
     assert_eq!(parsed.encryption_key.as_deref(), Some(carol_ek.as_slice()));
     assert_eq!(publish(&mut n, "carol", own, 11), SUBMISSION_ACCEPTED);
 
-    // Reply round-trips field 8 intact
+    // Reply round-trips field 8 intact via raw store
     let req = ProfileRequest {
         subject: kh("carol"),
         subnet: SUBNET,
@@ -254,7 +257,8 @@ fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_ki
         None,
         1_800_000_002,
         Some(&alice_ek),
-    );
+    )
+    .expect("builder encodes mismatched key for schema refusal test");
     assert!(
         Profile::parse(&bad).is_err(),
         "schema rejects a profile whose EncryptionKey names another identity"
@@ -274,7 +278,21 @@ fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_ki
         "ProfilePublication containing a mismatched EncryptionKey fails wire decode"
     );
 
-    // build_with_encryption_key omits field 8 on KIND_SUBNET
+    // build_with_encryption_key refuses field 8 on KIND_SUBNET instead of
+    // silently dropping it.
+    assert!(
+        Profile::build_with_encryption_key(
+            &carol,
+            &SUBNET,
+            KIND_SUBNET,
+            "Malkovich Reach",
+            None,
+            1_800_000_003,
+            Some(&carol_ek),
+        )
+        .is_err(),
+        "KIND_SUBNET must refuse an encryption key"
+    );
     let subnet_prof = Profile::build_with_encryption_key(
         &carol,
         &SUBNET,
@@ -282,8 +300,189 @@ fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_ki
         "Malkovich Reach",
         None,
         1_800_000_003,
-        Some(&carol_ek),
-    );
-    let sp = Profile::parse(&subnet_prof).expect("subnet profile omits field 8");
+        None,
+    )
+    .expect("KIND_SUBNET without encryption key succeeds");
+    let sp = Profile::parse(&subnet_prof).expect("subnet profile parses");
     assert!(sp.encryption_key.is_none());
+}
+
+/// `NodeView::answer_profile` gates `KIND_OWN` profiles carrying field 8
+/// (`EncryptionKey`) to the subject or requesters within 2 hops of the subject
+/// so strangers cannot harvest encryption keys for cold calls without a card.
+#[test]
+fn field_8_profile_is_served_only_to_horizon_members_and_subject() {
+    let mut w = World::new();
+    let (adopt_bob, _p1) = w.adopt("bob", "alice", 1);
+    let (adopt_carol, _p2) = w.adopt("carol", "bob", 1);
+    let (adopt_c1, _p3) = w.adopt("c1", "carol", 1);
+    let t = table_with(kh("alice"), &w, &[&adopt_bob, &adopt_carol, &adopt_c1], &[]);
+    let mut n = view("alice", t, "alice", &[]);
+
+    let carol = id("carol");
+    let carol_ek = rhtn_crypto::encryption_key::own(&carol);
+    let own = Profile::build_with_encryption_key(
+        &carol,
+        &SUBNET,
+        KIND_OWN,
+        "Carol",
+        None,
+        1_800_000_010,
+        Some(&carol_ek),
+    )
+    .unwrap();
+    assert_eq!(
+        publish(&mut n, "carol", own.clone(), 20),
+        SUBMISSION_ACCEPTED
+    );
+
+    let req = ProfileRequest {
+        subject: kh("carol"),
+        subnet: SUBNET,
+        kind: KIND_OWN,
+        nonce: [21; 16],
+    }
+    .encode();
+
+    // Subject itself receives the profile.
+    let self_reply = ProfileReply::decode(&n.answer_profile(&kh("carol"), &req).unwrap()).unwrap();
+    assert_eq!(self_reply.profile.as_deref(), Some(own.as_slice()));
+
+    // Alice (grandpatron, distance 2) receives the profile.
+    let gp_reply = ProfileReply::decode(&n.answer_profile(&kh("alice"), &req).unwrap()).unwrap();
+    assert_eq!(gp_reply.profile.as_deref(), Some(own.as_slice()));
+
+    // c1 (subordinate, distance 1) receives the profile.
+    let sub_reply = ProfileReply::decode(&n.answer_profile(&kh("c1"), &req).unwrap()).unwrap();
+    assert_eq!(sub_reply.profile.as_deref(), Some(own.as_slice()));
+
+    // w1 (unconnected stranger) is refused with FAIL_UNKNOWN.
+    let stranger_reply = ProfileReply::decode(&n.answer_profile(&kh("w1"), &req).unwrap()).unwrap();
+    assert_eq!(
+        (stranger_reply.profile, stranger_reply.code),
+        (None, Some(FAIL_UNKNOWN)),
+        "stranger must not receive a field-8 profile"
+    );
+
+    // A 3-hop party (alice -> bob -> carol -> c1 -> w2? Test alice asking for c1: distance 3!)
+    let c1 = id("c1");
+    let c1_ek = rhtn_crypto::encryption_key::own(&c1);
+    let c1_own = Profile::build_with_encryption_key(
+        &c1,
+        &SUBNET,
+        KIND_OWN,
+        "C1",
+        None,
+        1_800_000_011,
+        Some(&c1_ek),
+    )
+    .unwrap();
+    assert_eq!(publish(&mut n, "c1", c1_own, 22), SUBMISSION_ACCEPTED);
+    let ask_c1 = ProfileRequest {
+        subject: kh("c1"),
+        subnet: SUBNET,
+        kind: KIND_OWN,
+        nonce: [23; 16],
+    }
+    .encode();
+    let three_hop =
+        ProfileReply::decode(&n.answer_profile(&kh("alice"), &ask_c1).unwrap()).unwrap();
+    assert_eq!(
+        (three_hop.profile, three_hop.code),
+        (None, Some(FAIL_UNKNOWN)),
+        "a 3-hop party is outside the subject's horizon and must not receive a field-8 profile"
+    );
+}
+
+/// `NodeView::client_replay_frames(&peer)` replays only records within `peer`'s
+/// 2-hop trust horizon (ordered parent-before-child) and excludes records from
+/// 3+ hops away or unrelated parties.
+#[test]
+fn client_replay_frames_are_filtered_to_each_peers_two_hop_horizon() {
+    use rhtn_archive::record::Record;
+    use rhtn_archive::topology::decode_push;
+
+    let mut w = World::new();
+    let (adopt_bob, _p1) = w.adopt("bob", "alice", 1);
+    let (adopt_carol, _p2) = w.adopt("carol", "bob", 1);
+    let (adopt_c1, _p3) = w.adopt("c1", "carol", 1);
+    let t = table_with(kh("alice"), &w, &[&adopt_bob, &adopt_carol, &adopt_c1], &[]);
+    let mut n = view("alice", t, "alice", &[]);
+
+    struct All;
+    impl rhtn_node::store::Horizon for All {
+        fn within(&self, _: &rhtn_archive::Keyhash, _: usize) -> bool {
+            true
+        }
+    }
+
+    n.store.keep_own(adopt_bob.txid, adopt_bob.bytes.clone());
+    n.store.accept(
+        rhtn_node::store::KIND_TRANSACTION,
+        &adopt_carol.bytes,
+        &kh("bob"),
+        &ids(),
+        &All,
+    );
+    n.store
+        .keep_in_force(&kh("carol"), &kh("bob"), &[adopt_carol.txid]);
+    n.store.accept(
+        rhtn_node::store::KIND_TRANSACTION,
+        &adopt_c1.bytes,
+        &kh("carol"),
+        &ids(),
+        &All,
+    );
+    n.store
+        .keep_in_force(&kh("c1"), &kh("carol"), &[adopt_c1.txid]);
+
+    let replayed_txids = |peer: &str| -> Vec<[u8; 32]> {
+        n.client_replay_frames(&kh(peer))
+            .into_iter()
+            .filter_map(|frame| decode_push(&frame).ok())
+            .filter_map(|(_, payload)| Record::parse(&payload).ok().map(|r| r.txid))
+            .collect()
+    };
+
+    // Alice's 2-hop horizon is {alice, bob, carol}: gets bob & carol (bob before carol), NOT c1 (3 hops).
+    let alice_seen = replayed_txids("alice");
+    assert!(
+        alice_seen.contains(&adopt_bob.txid),
+        "alice sees bob (1 hop)"
+    );
+    assert!(
+        alice_seen.contains(&adopt_carol.txid),
+        "alice sees carol (2 hops)"
+    );
+    assert!(
+        !alice_seen.contains(&adopt_c1.txid),
+        "alice must not receive c1 (3 hops away)"
+    );
+    let bob_pos = alice_seen
+        .iter()
+        .position(|t| *t == adopt_bob.txid)
+        .unwrap();
+    let carol_pos = alice_seen
+        .iter()
+        .position(|t| *t == adopt_carol.txid)
+        .unwrap();
+    assert!(
+        bob_pos < carol_pos,
+        "parent adoption precedes child adoption"
+    );
+
+    // c1's 2-hop horizon is {c1, carol, bob}: gets carol and c1, NOT alice->bob (alice is 3 hops).
+    let c1_seen = replayed_txids("c1");
+    assert!(c1_seen.contains(&adopt_carol.txid), "c1 sees bob->carol");
+    assert!(c1_seen.contains(&adopt_c1.txid), "c1 sees carol->c1");
+    assert!(
+        !c1_seen.contains(&adopt_bob.txid),
+        "c1 must not receive alice->bob (alice is 3 hops from c1)"
+    );
+
+    // Unrelated stranger w1 receives no adoption records at all.
+    assert!(
+        replayed_txids("w1").is_empty(),
+        "stranger receives no topology records"
+    );
 }

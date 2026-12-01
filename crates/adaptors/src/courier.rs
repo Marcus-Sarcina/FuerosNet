@@ -255,21 +255,23 @@ impl Courier {
         took
     }
 
-    async fn profile_first(&self, b: &[u8]) -> Option<Vec<u8>> {
-        let mut fallback = None;
-        for s in self.servings() {
-            if let Some(reply) = s.profile(b).await {
-                if rhtn_archive::profile::ProfileReply::decode(&reply)
-                    .is_ok_and(|r| r.profile.is_some())
-                {
-                    return Some(reply);
-                }
-                if fallback.is_none() {
-                    fallback = Some(reply);
-                }
-            }
+    /// Ask the node serving the requested profile's subnet (or the first
+    /// attached node where none is recorded for that subnet), rather than
+    /// broadcasting subnet A's lookups to subnet B's node [review 6.3].
+    async fn profile_for(&self, b: &[u8]) -> Option<Vec<u8>> {
+        let target = if let Ok(req) = rhtn_archive::profile::ProfileRequest::decode(b) {
+            let subnet = req.subnet;
+            self.handle
+                .with(move |c| c.serving_in(&subnet))
+                .await
+                .and_then(|node| self.serving_for(&node))
+        } else {
+            None
+        };
+        match target.or_else(|| self.first()) {
+            Some(s) => s.profile_for(self.me(), b).await,
+            None => None,
         }
-        fallback
     }
 
     /// A resource is asked of the node that served its entry, else the first.
@@ -324,7 +326,7 @@ impl Courier {
         if let Upstream::Known { node, .. } = &reach.upstream
             && let Some(held) = self.serving_for(node)
         {
-            return held.profile(body).await;
+            return held.profile_for(self.me(), body).await;
         }
         beyond
             .ask_their_node(
@@ -950,7 +952,7 @@ impl Courier {
                     Msg::ProfileRequest(b) => {
                         let answered = match me.their_profile(&b).await {
                             Some(reply) => Some(reply),
-                            None => me.profile_first(&b).await,
+                            None => me.profile_for(&b).await,
                         };
                         match answered {
                             Some(reply) => {

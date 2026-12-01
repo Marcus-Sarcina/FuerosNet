@@ -115,6 +115,13 @@ pub trait Serving: Send + Sync {
     /// A `ProfileRequest` (`wire-format.md` §7.11): the node's reply, or
     /// nothing where it answers none.
     fn profile<'a>(&'a self, body: &'a [u8]) -> Answer<'a, Option<Vec<u8>>>;
+    /// A `ProfileRequest` from authenticated requester `from`, enforcing
+    /// horizon gating on field 8 (`EncryptionKey`) where the implementation
+    /// serves locally rather than over a session that already authenticates
+    /// `from` (`wire-format.md` §7.11).
+    fn profile_for<'a>(&'a self, _from: Keyhash, body: &'a [u8]) -> Answer<'a, Option<Vec<u8>>> {
+        self.profile(body)
+    }
     /// A `CatalogQuery` from `from` (`wire-format.md` §6.4): the node's
     /// reply, or nothing where it answers none.
     fn catalog<'a>(&'a self, from: Keyhash, body: &'a [u8]) -> Answer<'a, Option<Vec<u8>>>;
@@ -326,10 +333,15 @@ impl Serving for LocalNode {
     }
 
     fn profile<'a>(&'a self, body: &'a [u8]) -> Answer<'a, Option<Vec<u8>>> {
+        let me = self.node.me();
+        self.profile_for(me, body)
+    }
+
+    fn profile_for<'a>(&'a self, from: Keyhash, body: &'a [u8]) -> Answer<'a, Option<Vec<u8>>> {
         Box::pin(async move {
             // held here, or asked of the node beyond where a subject's
             // locator leads there and this node holds nothing
-            let held = self.node.view.lock().unwrap().profiles.answer(body);
+            let held = self.node.view.lock().unwrap().answer_profile(&from, body);
             match held {
                 Some(reply)
                     if rhtn_archive::profile::ProfileReply::decode(&reply)
@@ -338,7 +350,7 @@ impl Serving for LocalNode {
                     Some(reply)
                 }
                 other => match self.beyond() {
-                    Some(b) => b.profile(body).await.or(other),
+                    Some(b) => b.profile_for(from, body).await.or(other),
                     None => other,
                 },
             }

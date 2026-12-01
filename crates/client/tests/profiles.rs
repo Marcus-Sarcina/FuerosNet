@@ -361,3 +361,78 @@ fn propagated_horizon_members_become_sealable_contacts_and_can_be_messaged() {
         "reseal proceeds to fetch carol's node key: {msgs:?}"
     );
 }
+
+/// A propagated adoption outside this client's 2-hop trust horizon is refused:
+/// its carried key material is NOT pinned and no contact is created.
+/// Repeated `missing_profile_requests()` calls do not re-ask already-asked
+/// pairs until the next `attach()`.
+#[test]
+fn three_hop_adoption_is_refused_and_missing_profile_requests_deduplicate() {
+    let mut s = setup(&["alice", "bob", "carol", "c1", "w1", "w2"]);
+    // Chain: alice -> bob -> carol -> w2 (w2 is 3 hops from alice, 2 from bob)
+    // and alice -> c1 (so c1 is 1 hop from bob, 2 from carol, 3 from w2).
+    let _c1_adopt = s.adopted("c1", "alice", "w1", 1);
+    s.stranger("c1", "bob");
+    s.stranger("c1", "carol");
+    s.stranger("c1", "w2");
+    let bob_adopt = s.adopted("bob", "alice", "w1", 1);
+    let carol_adopt = s.adopted("carol", "bob", "w1", 1);
+    let w2_adopt = s.adopted("w2", "carol", "w1", 1);
+
+    let bob_bytes = s
+        .client("alice")
+        .store
+        .records
+        .get(&bob_adopt)
+        .unwrap()
+        .clone();
+    let carol_bytes = s
+        .client("bob")
+        .store
+        .records
+        .get(&carol_adopt)
+        .unwrap()
+        .clone();
+    let w2_bytes = s
+        .client("carol")
+        .store
+        .records
+        .get(&w2_adopt)
+        .unwrap()
+        .clone();
+
+    assert_eq!(
+        s.client("c1").take_propagated(&bob_bytes),
+        rhtn_client::horizon::Took::Applied
+    );
+    assert_eq!(
+        s.client("c1").take_propagated(&carol_bytes),
+        rhtn_client::horizon::Took::Applied
+    );
+    // w2 is 3 hops from c1 (c1 --sibling--> bob -> carol -> w2): refused!
+    assert_eq!(
+        s.client("c1").take_propagated(&w2_bytes),
+        rhtn_client::horizon::Took::Refused,
+        "3-hop adoption must be refused at the client boundary"
+    );
+    assert!(
+        !s.client("c1")
+            .contacts_held()
+            .iter()
+            .any(|c| c.keyhash == kh("w2")),
+        "3-hop member must not be added to contacts"
+    );
+
+    // First missing_profile_requests asks for bob and carol; second call before
+    // re-attach asks for nobody (no K x M storm).
+    let first = s.client("c1").missing_profile_requests();
+    assert!(
+        !first.is_empty(),
+        "first sweep asks for newly discovered horizon members"
+    );
+    let second = s.client("c1").missing_profile_requests();
+    assert!(
+        second.is_empty(),
+        "repeated missing_profile_requests before re-attach must not re-ask: {second:?}"
+    );
+}

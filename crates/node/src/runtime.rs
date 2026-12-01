@@ -581,7 +581,7 @@ impl LiveNode {
             let (v, a) = (attached.clone(), reconcile.clone());
             tokio::spawn(async move {
                 // snapshot under the lock, send outside it
-                let frames = v.lock().unwrap().client_replay_frames();
+                let frames = v.lock().unwrap().client_replay_frames(&peer);
                 for frame in frames {
                     a.send(&peer, crate::propagation::FRAME_TOPOLOGY_PUSH, &frame);
                 }
@@ -880,11 +880,11 @@ impl LiveNode {
                         let i = ids_for_requests.lock().unwrap();
                         crate::submissions::profile(&mut view, &i, &peer, &body)
                     }
-                    // read-only: anyone fetches, nobody is logged
-                    // (`wire-format.md` §7.11)
+                    // read-only: horizon-gated where field 8 (`EncryptionKey`)
+                    // is present (`wire-format.md` §7.11)
                     Family::ProfileRequest => {
                         let view = v.lock().unwrap();
-                        view.profiles.answer(&body)
+                        view.answer_profile(&peer, &body)
                     }
                     Family::ResolveRequest => {
                         let req = ResolveRequest::decode(&body).ok()?;

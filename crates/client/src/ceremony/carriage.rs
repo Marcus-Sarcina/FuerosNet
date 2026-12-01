@@ -13,6 +13,7 @@ impl Client {
     /// horizon asserted, and the node keys of the whole population
     /// prefetched as one sweep (`light-client-requirements.md` §3).
     pub fn attach(&mut self, serving: Keyhash, population: &[Keyhash]) -> Vec<Msg> {
+        self.asked_profiles.clear();
         self.note_attachment(serving);
         if let Some(id) = self.known.iter().find(|k| k.keyhash == serving).cloned() {
             self.contact(&id, crate::contacts::How::Infra, true);
@@ -293,7 +294,8 @@ impl Client {
             image.as_ref().map(|(f, b)| (*f, b.as_slice())),
             at,
             ek.as_deref(),
-        );
+        )
+        .map_err(|e| Abort::Malformed(e.into()))?;
         match kind {
             0 => self.store.profiles.insert(subnet, bytes.clone()),
             _ => self.store.subnet_profiles.insert(subnet, bytes.clone()),
@@ -384,8 +386,11 @@ impl Client {
     /// The fetches for every contact's own profile in the subnet its
     /// locator or horizon placement names: what a client asks after it takes
     /// a locator or attaches (`light-client-requirements.md` §4.3).
-    pub fn profile_requests(&self) -> Vec<Msg> {
+    pub fn profile_requests(&mut self) -> Vec<Msg> {
         let asked = self.profile_target_pairs();
+        for &(k, subnet) in &asked {
+            self.asked_profiles.insert((k, subnet));
+        }
         let contacts = asked
             .into_iter()
             .map(|(k, subnet)| self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN));
@@ -419,18 +424,27 @@ impl Client {
     }
 
     /// Targeted profile fetches for contacts that still lack either an alias
-    /// or an `EncryptionKey` — triggered when `TopologyPush` adds a new
-    /// trust-horizon member after the initial attach sweep
-    /// (`light-client-requirements.md` §4.3) [author, 2026-11-30].
-    pub fn missing_profile_requests(&self) -> Vec<Msg> {
-        self.profile_target_pairs()
+    /// or an `EncryptionKey` and have not already been asked since the last
+    /// attach — triggered when `TopologyPush` adds a new trust-horizon member
+    /// after the initial attach sweep (`light-client-requirements.md` §4.3).
+    pub fn missing_profile_requests(&mut self) -> Vec<Msg> {
+        let pairs: Vec<(Keyhash, Txid)> = self
+            .profile_target_pairs()
             .into_iter()
-            .filter(|(k, _)| {
-                self.store
-                    .contacts
-                    .get(k)
-                    .is_some_and(|c| c.alias.is_none() || c.encryption_key.is_none())
+            .filter(|(k, subnet)| {
+                !self.asked_profiles.contains(&(*k, *subnet))
+                    && self
+                        .store
+                        .contacts
+                        .get(k)
+                        .is_some_and(|c| c.alias.is_none() || c.encryption_key.is_none())
             })
+            .collect();
+        for &(k, subnet) in &pairs {
+            self.asked_profiles.insert((k, subnet));
+        }
+        pairs
+            .into_iter()
             .map(|(k, subnet)| self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN))
             .collect()
     }
@@ -1897,6 +1911,7 @@ impl Client {
     /// What it publishes there: the profiles, so a peer in that subnet
     /// fetching from its node finds this client.
     pub fn attach_tab(&mut self, node: Keyhash) -> Vec<Msg> {
+        self.asked_profiles.clear();
         self.note_attachment(node);
         if let Some(id) = self.known.iter().find(|k| k.keyhash == node).cloned() {
             self.contact(&id, crate::contacts::How::Infra, true);

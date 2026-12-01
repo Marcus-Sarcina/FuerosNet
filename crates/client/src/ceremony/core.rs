@@ -96,6 +96,7 @@ impl Client {
             pairing: None,
             attached_through: BTreeMap::new(),
             placement_waiting: BTreeMap::new(),
+            asked_profiles: std::collections::BTreeSet::new(),
         }
     }
 
@@ -860,14 +861,70 @@ impl Client {
         }
     }
 
+    /// This client's topology view combining propagated horizon records with
+    /// this client's own verified archive records and serving-node placements.
+    fn full_table(&self) -> rhtn_archive::topology::Table {
+        let mut t = self.horizon.table.clone_for(self.keyhash());
+        let empty = std::collections::BTreeMap::new();
+        let mut own: Vec<&Record> = self.archive.records().collect();
+        own.sort_by_key(|r| (r.effective, r.txid));
+        for rec in own {
+            let _ = t.apply_with(
+                rec,
+                &self.known,
+                &empty,
+                None,
+                rhtn_archive::topology::Evaluation::Deferred,
+            );
+        }
+        for bytes in self.store.placements.values() {
+            if let Ok(rec) = Record::parse(bytes) {
+                let _ = t.apply_with(
+                    &rec,
+                    &self.known,
+                    &empty,
+                    None,
+                    rhtn_archive::topology::Evaluation::Deferred,
+                );
+            }
+        }
+        t
+    }
+
+    /// Whether an already-verified `Adoption` record places both parties within
+    /// this client's 2-hop trust horizon (design §15.1), accounting for both
+    /// propagated horizon records and this client's own archive/placements.
+    fn adoption_in_horizon<L: rhtn_crypto::verify::Lookup + ?Sized>(
+        &self,
+        rec: &Record,
+        ids: &L,
+    ) -> bool {
+        let me = self.keyhash();
+        let mut preview = self.full_table();
+        let empty = std::collections::BTreeMap::new();
+        let _ = preview.apply_with(
+            rec,
+            ids,
+            &empty,
+            None,
+            rhtn_archive::topology::Evaluation::Deferred,
+        );
+        let within = preview.horizon(&me, 2);
+        rec.field_hash(1).is_some_and(|a| within.contains(&a))
+            && rec.field_hash(2).is_some_and(|b| within.contains(&b))
+    }
+
     /// Populate contacts for open members of a verified propagated topology
-    /// record whose key material is now pinned.
+    /// record whose key material is now pinned and who sit within this
+    /// client's 2-hop trust horizon (`light-client-requirements.md` §4.3).
     fn note_horizon_contacts_from_record(&mut self, rec: &Record) {
         if rec.tx_type != TYPE_ADOPTION {
             return;
         }
+        let me = self.keyhash();
+        let within = self.full_table().horizon(&me, 2);
         for party in [rec.field_hash(1), rec.field_hash(2)].into_iter().flatten() {
-            if party == self.keyhash() || self.store.contacts.contains_key(&party) {
+            if party == me || !within.contains(&party) || self.store.contacts.contains_key(&party) {
                 continue;
             }
             if let Some(id) = self.known.iter().find(|k| k.keyhash == party).cloned() {
@@ -877,10 +934,11 @@ impl Client {
     }
 
     /// Populate contacts for any open trust-horizon member already in
-    /// `horizon.table` whose key material is already pinned in `known`
-    /// (e.g. restored from disk before horizon contacts were tracked).
+    /// `horizon.table` (within 2 hops of this client) whose key material is
+    /// already pinned in `known`.
     pub(super) fn sync_horizon_contacts(&mut self) {
         let me = self.keyhash();
+        let within = self.full_table().horizon(&me, 2);
         let parties: Vec<Keyhash> = self
             .horizon
             .table
@@ -888,7 +946,7 @@ impl Client {
             .iter()
             .filter(|b| b.open())
             .flat_map(|b| [b.node, b.patron])
-            .filter(|k| *k != me && !self.store.contacts.contains_key(k))
+            .filter(|k| *k != me && within.contains(k) && !self.store.contacts.contains_key(k))
             .collect();
         for party in parties {
             if let Some(id) = self.known.iter().find(|k| k.keyhash == party).cloned() {
@@ -900,14 +958,14 @@ impl Client {
     /// **A record the serving node propagated** (design §15.1.1), into the
     /// horizon.
     ///
-    /// **Horizon contact propagation** (`light-client-requirements.md` §4.3)
-    /// [author, 2026-11-30]: an `Adoption` carrying the adopted member's
-    /// `KeyMaterial` (§4.1 field 5) is verified against `known` plus that
-    /// candidate material. Only when the patron's signature verifies against
-    /// an already-pinned identity (`Took::Applied` or `Took::Duplicate`) is
-    /// the adopted member pinned into `known`, recorded as a `How::Horizon`
-    /// contact, and passed to [`Self::learned`] to release any downline
-    /// records parked on it.
+    /// **Horizon contact propagation** (`light-client-requirements.md` §4.3):
+    /// an `Adoption` carrying the adopted member's `KeyMaterial` (§4.1 field 5)
+    /// is verified against `known` plus that candidate material. Only when the
+    /// signatures verify AND the adopted party sits within 2 hops of this
+    /// client (`horizon.table.horizon(&me, 2)`) is the record applied, the
+    /// adopted member pinned into `known` and recorded as a `How::Horizon`
+    /// contact, and passed to [`Self::learned`] to release parked downline
+    /// records. Records from outside this client's 2-hop horizon are refused.
     pub fn take_propagated(&mut self, object: &[u8]) -> crate::horizon::Took {
         let parsed = Record::parse(object).ok();
         let carried = parsed.as_ref().and_then(Record::carried_identity);
@@ -929,15 +987,45 @@ impl Client {
         {
             let mut trial = self.known.clone();
             trial.push(id.clone());
-            let took = self.horizon.ingest(object, &trial);
-            if matches!(
-                took,
-                crate::horizon::Took::Applied | crate::horizon::Took::Duplicate
-            ) {
-                self.known.push(id.clone());
-                newly_pinned = Some(id.clone());
+            match rhtn_crypto::verify::envelope(&trial, object) {
+                Ok(_) => {
+                    // Verified under a pinned patron + carried candidate key:
+                    // accept and pin ONLY if the resulting table places the
+                    // candidate within this client's 2-hop trust horizon.
+                    let in_horizon = parsed
+                        .as_ref()
+                        .is_some_and(|rec| self.adoption_in_horizon(rec, &trial));
+                    if !in_horizon {
+                        crate::horizon::Took::Refused
+                    } else {
+                        let took = self.horizon.ingest(object, &trial);
+                        if matches!(
+                            took,
+                            crate::horizon::Took::Applied | crate::horizon::Took::Duplicate
+                        ) {
+                            self.known.push(id.clone());
+                            newly_pinned = Some(id.clone());
+                        }
+                        took
+                    }
+                }
+                Err(rhtn_crypto::verify::Failure::MissingKey(_)) => {
+                    // Patron not yet pinned: park under the missing patron
+                    // using `&trial` (which holds the carried candidate only
+                    // for this check) without pinning `id` into `self.known`.
+                    self.horizon.ingest(object, &trial)
+                }
+                Err(_) => crate::horizon::Took::Refused,
             }
-            took
+        } else if let Some(ref rec) = parsed
+            && rec.tx_type == TYPE_ADOPTION
+            && rhtn_crypto::verify::envelope(&self.known, object).is_ok()
+        {
+            if !self.adoption_in_horizon(rec, &self.known) {
+                crate::horizon::Took::Refused
+            } else {
+                self.horizon.ingest(object, &self.known)
+            }
         } else {
             self.horizon.ingest(object, &self.known)
         };

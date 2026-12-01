@@ -64,11 +64,14 @@ impl Profile {
         published_at: u64,
     ) -> Vec<u8> {
         Self::build_with_encryption_key(subject, subnet, kind, alias, image, published_at, None)
+            .expect("profile without encryption key always builds")
     }
 
     /// Build one, optionally carrying field 8 (`EncryptionKey`, §2.5,
     /// permitted on `KIND_OWN` only), signed classically under the profile
     /// tag over canonical CBOR of fields 1–6 and (where present) 8 (§7.11).
+    /// Refuses an encryption key on any kind other than `KIND_OWN` rather than
+    /// silently dropping it.
     pub fn build_with_encryption_key(
         subject: &rhtn_crypto::SigningIdentity,
         subnet: &Txid,
@@ -77,8 +80,11 @@ impl Profile {
         image: Option<(u64, &[u8])>,
         published_at: u64,
         encryption_key: Option<&[u8]>,
-    ) -> Vec<u8> {
-        let ek = (kind == KIND_OWN).then_some(encryption_key).flatten();
+    ) -> Result<Vec<u8>, &'static str> {
+        if kind != KIND_OWN && encryption_key.is_some() {
+            return Err("a subnet profile cannot carry an encryption key");
+        }
+        let ek = encryption_key;
         let mut head_fields = Vec::new();
         emit_uint(&mut head_fields, 1);
         emit_bstr(&mut head_fields, &subject.public.keyhash);
@@ -121,7 +127,7 @@ impl Profile {
             emit_uint(&mut out, 8);
             out.extend_from_slice(ek_bytes);
         }
-        out
+        Ok(out)
     }
 
     /// Parse one, held to the `Profile` kind.

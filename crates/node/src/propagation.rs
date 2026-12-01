@@ -1125,22 +1125,66 @@ impl NodeView {
             .collect()
     }
 
-    /// **What this node replays to an attaching light client**
-    /// (`wire-format.md` §10.1.3; [author, 2026-11-30]): this node's own
-    /// acts, the current relationship records in force across its horizon
-    /// (`TopologyStore::kept`), and its current-state objects (endpoints,
-    /// delegations, acks). Adoptions are ordered parent-before-child by
-    /// path depth so a client learning its trust horizon pins each patron's
-    /// key material before verifying its subordinates' adoptions.
-    pub fn client_replay_frames(&self) -> Vec<Vec<u8>> {
+    /// **Answer a `ProfileRequest` from authenticated `requester`**
+    /// (`wire-format.md` §7.11; `network-design.md` §14.2.3): a `KIND_OWN`
+    /// profile carrying field 8 (`EncryptionKey`) is served only when
+    /// `requester` is the subject or within the subject's 2-hop trust
+    /// horizon, preserving "cold calls require holding a card" for strangers.
+    pub fn answer_profile(&self, requester: &Keyhash, body: &[u8]) -> Option<Vec<u8>> {
+        use rhtn_archive::profile::{FAIL_UNKNOWN, Profile, ProfileReply, ProfileRequest};
+        let r = ProfileRequest::decode(body).ok()?;
+        let held = self.profiles.get(&r.subject, &r.subnet, r.kind).cloned();
+        let allowed = match held {
+            Some(bytes) => {
+                let carries_ek = Profile::parse(&bytes).is_ok_and(|p| p.encryption_key.is_some());
+                if carries_ek
+                    && *requester != r.subject
+                    && self.table.distance(&r.subject, requester, 2).is_none()
+                {
+                    None
+                } else {
+                    Some(bytes)
+                }
+            }
+            None => None,
+        };
+        Some(
+            ProfileReply {
+                nonce: r.nonce,
+                code: allowed.is_none().then_some(FAIL_UNKNOWN),
+                profile: allowed,
+            }
+            .encode(),
+        )
+    }
+
+    /// **What this node replays to an attaching light client `peer`**
+    /// (`wire-format.md` §10.1.3): only transactions and current-state
+    /// objects inside `peer`'s own 2-hop trust horizon (`table.horizon(peer, 2)`),
+    /// combining this node's own acts and current relationship records in
+    /// force (`TopologyStore::kept`). Adoptions are ordered parent-before-child
+    /// by path depth so a client pins each patron before verifying subordinates.
+    pub fn client_replay_frames(&self, peer: &Keyhash) -> Vec<Vec<u8>> {
         use rhtn_archive::record::Record;
         use rhtn_archive::tx::TYPE_ADOPTION;
+        let me = self.me();
+        let peer_horizon = self.table.horizon(peer, 2);
+        let in_peer_horizon = |rec: &Record| -> bool {
+            let p1 = rec.field_hash(1);
+            let p2 = rec.field_hash(2);
+            match (p1, p2) {
+                (Some(a), Some(b)) => peer_horizon.contains(&a) && peer_horizon.contains(&b),
+                (Some(a), None) => peer_horizon.contains(&a),
+                _ => false,
+            }
+        };
         let mut seen = std::collections::BTreeSet::new();
         let mut txs: Vec<(u8, u64, u64, Vec<u8>)> = Vec::new();
         let mut other: Vec<Vec<u8>> = Vec::new();
         for (kind, object) in self.store.objects() {
             if kind == KIND_TRANSACTION {
                 if let Ok(rec) = Record::parse(&object)
+                    && in_peer_horizon(&rec)
                     && seen.insert(rec.txid)
                 {
                     let phase = u8::from(rec.tx_type != TYPE_ADOPTION);
@@ -1148,11 +1192,24 @@ impl NodeView {
                     txs.push((phase, depth, rec.effective, object));
                 }
             } else {
-                other.push(encode_push(kind, &object));
+                let keep_other = match kind {
+                    crate::store::KIND_ENDPOINT_RECORD => {
+                        rhtn_archive::endpoint::EndpointRecord::parse(&object)
+                            .is_ok_and(|er| er.node == me || peer_horizon.contains(&er.node))
+                    }
+                    crate::store::KIND_DELEGATION => {
+                        rhtn_crypto::verify::delegation_fields(&object)
+                            .is_ok_and(|d| d.keyhash == me || peer_horizon.contains(&d.keyhash))
+                    }
+                    _ => true,
+                };
+                if keep_other {
+                    other.push(encode_push(kind, &object));
+                }
             }
         }
         for rec in self.store.kept() {
-            if seen.insert(rec.txid) {
+            if in_peer_horizon(rec) && seen.insert(rec.txid) {
                 let phase = u8::from(rec.tx_type != TYPE_ADOPTION);
                 let depth = rec.locator().map_or(u64::MAX, |l| l.nibbles);
                 txs.push((phase, depth, rec.effective, rec.bytes.clone()));
