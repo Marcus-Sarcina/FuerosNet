@@ -1086,8 +1086,8 @@ fn a_nodeless_adoption_into_a_held_subnet_carries_the_grandpatrons_material_so_a
 
 /// **In-person local application frames (hello, Adoption, Peering) seal and
 /// open under the ceremony's local session key both during the ceremony and
-/// immediately after `finalize()`, until cleared by `abandon()` or the next
-/// `begin()`** [bench, 2026-11-30].
+/// for a bounded window after `finalize()`, rejecting reflected frames,
+/// replayed frames, and expired sessions** (`wire-format.md` §14.3.2).
 #[test]
 fn post_ceremony_local_frames_seal_and_open_under_the_finalised_session_until_next_ceremony() {
     let mut s = setup(&["alice", "bob", "witness"]);
@@ -1101,9 +1101,19 @@ fn post_ceremony_local_frames_seal_and_open_under_the_finalised_session_until_ne
         .client("alice")
         .seal_local_frame(1001, b"alice-hello")
         .expect("seals during active ceremony");
+    // Reflection refused: Alice cannot open her own sealed frame as Bob's.
+    assert!(
+        s.client("alice").open_local_frame(&hello).is_err(),
+        "reflected local frame must not open under the peer's direction"
+    );
     assert_eq!(
         s.client("bob").open_local_frame(&hello).expect("bob opens"),
         (kh("alice"), 1001, b"alice-hello".to_vec())
+    );
+    // Replay refused: Bob cannot open the same frame a second time.
+    assert!(
+        s.client("bob").open_local_frame(&hello).is_err(),
+        "replayed local frame must be refused"
     );
 
     // Finalise the presence ceremony: `active` is gone, `last_local` holds the
@@ -1113,11 +1123,21 @@ fn post_ceremony_local_frames_seal_and_open_under_the_finalised_session_until_ne
         .client("bob")
         .seal_local_frame(1001, b"adopt-direction")
         .expect("seals after finalize");
+    // Reflection refused after finalize too.
+    assert!(
+        s.client("bob").open_local_frame(&dir).is_err(),
+        "post-ceremony reflection must be refused"
+    );
     assert_eq!(
         s.client("alice")
             .open_local_frame(&dir)
             .expect("alice opens after finalize"),
         (kh("bob"), 1001, b"adopt-direction".to_vec())
+    );
+    // Replay refused after finalize too.
+    assert!(
+        s.client("alice").open_local_frame(&dir).is_err(),
+        "post-ceremony replay must be refused"
     );
 
     // Tampered ciphertext is refused
@@ -1126,8 +1146,31 @@ fn post_ceremony_local_frames_seal_and_open_under_the_finalised_session_until_ne
     tampered[last] ^= 1;
     assert!(s.client("alice").open_local_frame(&tampered).is_err());
 
-    // Abandoning clears the preserved local session key
+    // Advancing the clock past the 5-minute TTL expires and wipes `last_local`.
+    let late_frame = s
+        .client("bob")
+        .seal_local_frame(1001, b"before-expiry")
+        .expect("seals before expiry");
+    s.clock.set(s.clock.get() + 301_000);
+    assert!(
+        s.client("alice").open_local_frame(&late_frame).is_err(),
+        "expired last_local must refuse opening"
+    );
+    assert!(
+        s.client("bob")
+            .seal_local_frame(1001, b"after-expiry")
+            .is_err(),
+        "expired last_local must refuse sealing"
+    );
+
+    // Abandoning also clears a live post-ceremony session immediately.
+    opened(&mut s, "alice", "bob");
+    let _pop2 = s.met("alice", "bob", "witness");
+    let dir2 = s
+        .client("bob")
+        .seal_local_frame(1001, b"adopt-2")
+        .expect("seals on fresh meeting");
     s.client("alice").abandon();
     assert!(s.client("alice").seal_local_frame(1001, b"late").is_err());
-    assert!(s.client("alice").open_local_frame(&dir).is_err());
+    assert!(s.client("alice").open_local_frame(&dir2).is_err());
 }

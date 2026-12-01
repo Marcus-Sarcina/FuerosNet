@@ -135,10 +135,6 @@ pub const KIND_TRANSFER_BODY: u64 = 35;
 /// A `TransferRecord` (§7.10.4): the finalised adoption, from the node to
 /// its new patron.
 pub const KIND_TRANSFER_RECORD: u64 = 36;
-/// A `GrandpatronNotice` (§7.10.4): a nodeless patron to each active
-/// subordinate, pushing its new patron's finalised adoption, `KeyMaterial`,
-/// and optional node `NetworkPoint` after a transfer or re-adoption.
-pub const KIND_GRANDPATRON_NOTICE: u64 = 37;
 // kind 25 (`ProximityUpdate`) was RETIRED 2026-10-24: ranging is not used
 // (design §7.6.3). The number is not reused and a decoder meeting it rejects.
 

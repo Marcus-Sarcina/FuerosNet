@@ -124,7 +124,6 @@ pub fn kind_name(kind: u64) -> &'static str {
         KIND_TRANSFER_ACCEPT => "transfer_accept",
         KIND_TRANSFER_BODY => "transfer_body",
         KIND_TRANSFER_RECORD => "transfer_record",
-        KIND_GRANDPATRON_NOTICE => "grandpatron_notice",
         _ => "unknown",
     }
 }

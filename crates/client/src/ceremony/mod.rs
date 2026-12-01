@@ -687,12 +687,13 @@ pub struct PendingAsk {
 /// runs nothing of one.
 pub const ICON_PATH: &str = "/favicon.ico";
 
-/// Counterparty, ceremony-id, and zeroized session key for local bearer
-/// carriage sealing ([`Client::seal_local_frame`]).
+/// Counterparty, ceremony-id, expiry timestamp, and zeroized session key for
+/// local bearer carriage sealing ([`Client::seal_local_frame`]).
 pub(super) struct LocalSession {
     pub(super) peer: Keyhash,
     pub(super) cid: [u8; 32],
     pub(super) key: Zeroizing<[u8; 32]>,
+    pub(super) expires_at: Option<u64>,
 }
 
 /// A participant client: its identity, archive and store, its two query
@@ -746,12 +747,15 @@ pub struct Client {
     /// that sent it.
     met_node: Option<(Keyhash, crate::local::CarriedNode)>,
     /// **The last finalised ceremony's local session** (counterparty,
-    /// ceremony-id, session key), kept in memory after [`Client::finalize`]
-    /// until the next [`Client::begin`] or [`Client::abandon`] so in-person
-    /// post-ceremony Adoption and Peering frames can cross the open local
-    /// Bluetooth link sealed under the optical ceremony's session key without
-    /// depending on direct UDP or a serving node [bench, 2026-11-30].
+    /// ceremony-id, session key, bounded 5-minute TTL), kept in memory after
+    /// [`Client::finalize`] until expiry or the next [`Client::begin`] /
+    /// [`Client::abandon`] so in-person post-ceremony Adoption and Peering
+    /// frames can cross the local Bluetooth link sealed under the optical
+    /// ceremony's session key without depending on direct UDP or a serving node.
     last_local: Option<LocalSession>,
+    /// Nonces already opened on the current or just-finalised local session,
+    /// preventing exact-frame replay over the open local bearer.
+    local_seen_nonces: BTreeSet<[u8; 12]>,
     /// The node the last adoption's meeting invited this identity to
     /// serve from, held as an invitation, until the shell asks
     /// ([`Client::take_adoption_invited`]).

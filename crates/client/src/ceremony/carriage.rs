@@ -2245,9 +2245,6 @@ impl Client {
             payload::KIND_TRANSFER_RECORD => {
                 Dispatched::Transfer(self.take_transfer_record(from, &inner))
             }
-            payload::KIND_GRANDPATRON_NOTICE => {
-                Dispatched::Transfer(self.take_grandpatron_notice(from, &inner))
-            }
             // the record that makes a peer, from anybody it names
             payload::KIND_PEERING_RECORD => match self.take_peering_record(&from, &inner) {
                 Ok(what) => Dispatched::Peer(what),

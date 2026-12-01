@@ -59,6 +59,7 @@ impl Client {
             node: None,
             met_node: None,
             last_local: None,
+            local_seen_nonces: BTreeSet::new(),
             adoption_invited: None,
             known,
             archive: Archive::new(kh),
@@ -203,6 +204,7 @@ impl Client {
             "cer.begin"
         );
         self.last_local = None;
+        self.local_seen_nonces.clear();
         self.active = Some(Active {
             counterparty,
             initiator,
@@ -1428,45 +1430,73 @@ impl Client {
             .ok_or_else(|| abort("open_carriage", Abort::Unsealable))
     }
 
+    /// Maximum post-ceremony lifetime for `self.last_local` (5 minutes):
+    /// enough for in-person post-ceremony Adoption/Peering frames over
+    /// Bluetooth, after which the session key is automatically wiped.
+    const LOCAL_SESSION_TTL_S: u64 = 300;
+    /// Maximum distinct nonces tracked per local session for replay rejection.
+    const LOCAL_SEEN_MAX: usize = 512;
+
     /// The active ceremony's local session, or the just-finalised ceremony's
-    /// local session (`self.last_local`), for sealing/opening in-person local
-    /// frames (hello, Adoption, Peering) over the open Bluetooth bearer
-    /// [bench, 2026-11-30].
-    fn local_session(&self) -> Result<LocalSession, Abort> {
+    /// local session (`self.last_local`) while within its 5-minute TTL, for
+    /// sealing/opening in-person local frames (hello, Adoption, Peering) over
+    /// the Bluetooth bearer (`wire-format.md` §14.3.2).
+    fn local_session(&mut self) -> Result<LocalSession, Abort> {
         if let Some(a) = &self.active {
             let peer = a.peer()?;
             let cid = a.ceremony_id.ok_or(Abort::NoCeremonyId)?;
             let key = self.session_key()?;
-            return Ok(LocalSession { peer, cid, key });
+            return Ok(LocalSession {
+                peer,
+                cid,
+                key,
+                expires_at: None,
+            });
         }
+        let now = self.now_s();
         if let Some(s) = &self.last_local {
+            if s.expires_at.is_some_and(|exp| now > exp) {
+                self.last_local = None;
+                self.local_seen_nonces.clear();
+                return Err(Abort::NoCeremonyId);
+            }
             return Ok(LocalSession {
                 peer: s.peer,
                 cid: s.cid,
                 key: Zeroizing::new(*s.key),
+                expires_at: s.expires_at,
             });
         }
         Err(Abort::NoCeremonyId)
     }
 
     /// **Seal an in-person application frame (`[kind, bytes]`) under the
-    /// active or just-finalised ceremony's local session key** [bench,
-    /// 2026-11-30]: lets the shell move hello, Adoption, and Peering frames
-    /// across the open Bluetooth link encrypted and authenticated to the
-    /// optical ceremony, without requiring direct UDP or a serving node.
-    pub fn seal_local_frame(&self, kind: u64, bytes: &[u8]) -> Result<Vec<u8>, Abort> {
+    /// active or just-finalised ceremony's local session key** (`wire-format.md`
+    /// §14.3.2): binds both the ceremony-id and this device's keyhash in the
+    /// AEAD associated data so reflected frames cannot authenticate under the
+    /// peer's direction.
+    pub fn seal_local_frame(&mut self, kind: u64, bytes: &[u8]) -> Result<Vec<u8>, Abort> {
         let s = self.local_session()?;
         let wrapped = payload::wrap(kind, bytes);
-        Ok(crate::local::seal_carriage(&s.key, &s.cid, &wrapped))
+        let me = self.keyhash();
+        Ok(crate::local::seal_local_frame(
+            &s.key, &s.cid, &me, &wrapped,
+        ))
     }
 
     /// **Open an in-person application frame sealed by
-    /// [`Client::seal_local_frame`]**, returning `(counterparty, kind, bytes)`
-    /// or `Abort::Unsealable` / `Abort::Malformed`.
-    pub fn open_local_frame(&self, sealed: &[u8]) -> Result<(Keyhash, u64, Vec<u8>), Abort> {
+    /// [`Client::seal_local_frame`]**, verifying the peer's sender direction in
+    /// the AEAD AAD and rejecting replayed nonces, returning `(counterparty,
+    /// kind, bytes)` or `Abort::Unsealable` / `Abort::Malformed`.
+    pub fn open_local_frame(&mut self, sealed: &[u8]) -> Result<(Keyhash, u64, Vec<u8>), Abort> {
         let s = self.local_session()?;
-        let plain = crate::local::open_carriage(&s.key, &s.cid, sealed)
+        let (nonce, plain) = crate::local::open_local_frame(&s.key, &s.cid, &s.peer, sealed)
             .ok_or_else(|| abort("open_local_frame", Abort::Unsealable))?;
+        if self.local_seen_nonces.len() >= Self::LOCAL_SEEN_MAX
+            || !self.local_seen_nonces.insert(nonce)
+        {
+            return Err(abort("open_local_frame", Abort::Unsealable));
+        }
         let (kind, bytes) = payload::unwrap(&plain)
             .map_err(|_| Abort::Malformed("local frame does not unwrap".into()))?;
         Ok((s.peer, kind, bytes))
@@ -2690,6 +2720,7 @@ impl Client {
         );
         self.active = None;
         self.last_local = None;
+        self.local_seen_nonces.clear();
         self.subject.responses.clear();
         self.drop_legs();
     }
@@ -2764,9 +2795,10 @@ impl Client {
         }
         if let Some(mut a) = self.active.take_if(|_| mine) {
             let peer = a.peer()?;
-            // preserve the optical ceremony's local session key in memory so
-            // post-ceremony Adoption and Peering frames can cross the open
-            // Bluetooth bearer authenticated to this meeting [bench, 2026-11-30]
+            // preserve the optical ceremony's local session key in memory for
+            // a bounded 5-minute window so post-ceremony Adoption and Peering
+            // frames can cross the Bluetooth bearer authenticated to this meeting
+            let expires_at = Some(self.now_s().saturating_add(Self::LOCAL_SESSION_TTL_S));
             self.last_local = match (a.their_contribution, a.ceremony_id) {
                 (Some(theirs), Some(cid)) => Some(LocalSession {
                     peer,
@@ -2775,6 +2807,7 @@ impl Client {
                         (&self.public.keyhash, &a.contribution),
                         (&peer, &theirs),
                     ),
+                    expires_at,
                 }),
                 _ => None,
             };

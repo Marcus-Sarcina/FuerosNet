@@ -1113,3 +1113,71 @@ pub fn open_carriage(
 fn carriage_aead(key: &[u8; 32]) -> LessSafeKey {
     LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).expect("a 32-byte key"))
 }
+
+/// Domain-separated, direction-bound associated data for sealed local
+/// application frames (`wire-format.md` §14.3.2): binds both the ceremony-id
+/// and the sender's keyhash so a reflected frame cannot authenticate under
+/// the peer's direction.
+fn local_frame_aad(ceremony_id: &[u8; 32], sender: &Keyhash) -> [u8; 18 + 64] {
+    const TAG: &[u8; 18] = b"rhtn/1:local-frame";
+    let mut aad = [0u8; 18 + 64];
+    aad[..18].copy_from_slice(TAG);
+    aad[18..50].copy_from_slice(ceremony_id);
+    aad[50..82].copy_from_slice(sender);
+    aad
+}
+
+/// Seal a local application frame under `key`, binding `ceremony_id` and
+/// `sender` in the AEAD associated data so reflection is cryptographically
+/// impossible.
+pub fn seal_local_frame(
+    key: &[u8; 32],
+    ceremony_id: &[u8; 32],
+    sender: &Keyhash,
+    plaintext: &[u8],
+) -> Vec<u8> {
+    let mut nonce = [0u8; 12];
+    SystemRandom::new()
+        .fill(&mut nonce)
+        .expect("the system's random source");
+    let aad = local_frame_aad(ceremony_id, sender);
+    let mut body = plaintext.to_vec();
+    carriage_aead(key)
+        .seal_in_place_append_tag(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(&aad),
+            &mut body,
+        )
+        .expect("sealing appends a tag");
+    let mut out = Vec::with_capacity(nonce.len() + body.len());
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&body);
+    out
+}
+
+/// Open a direction-bound local application frame sealed by
+/// [`seal_local_frame`], returning `(nonce, plaintext)` on success.
+pub fn open_local_frame(
+    key: &[u8; 32],
+    ceremony_id: &[u8; 32],
+    expected_sender: &Keyhash,
+    sealed: &[u8],
+) -> Option<([u8; 12], Zeroizing<Vec<u8>>)> {
+    if sealed.len() < 12 {
+        return None;
+    }
+    let (n, body) = sealed.split_at(12);
+    let nonce: [u8; 12] = n.try_into().ok()?;
+    let aad = local_frame_aad(ceremony_id, expected_sender);
+    let mut buf = Zeroizing::new(body.to_vec());
+    let opened = carriage_aead(key)
+        .open_in_place(
+            Nonce::assume_unique_for_key(nonce),
+            Aad::from(&aad),
+            &mut buf,
+        )
+        .ok()?
+        .len();
+    buf.truncate(opened);
+    Some((nonce, buf))
+}

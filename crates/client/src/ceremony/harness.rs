@@ -339,24 +339,6 @@ pub(super) fn point_address(point: &[u8]) -> Option<String> {
     Some(format!("{}:{port}", std::net::Ipv4Addr::from(ip)))
 }
 
-/// Strip any signed-record zone (key 4) or ASN (key 2) from a `NetworkPoint`
-/// read out of an `EndpointRecord`, returning the canonical zone-free unsigned
-/// `NetworkPoint` (§4.4) suitable for unsigned carriages and
-/// `GrandpatronNotice`.
-pub(super) fn bare_point_from_endpoint(point: &[u8]) -> Option<Vec<u8>> {
-    use rhtn_codec::cbor::{Item, as_uint, map_get, parse_all};
-    let item = parse_all(point).ok()?;
-    let Item::Map(m) = &item else {
-        return None;
-    };
-    let Some(Item::Bytes(r)) = map_get(m, 1) else {
-        return None;
-    };
-    let ip: [u8; 4] = point[r.clone()].try_into().ok()?;
-    let port = map_get(m, 3).and_then(as_uint).unwrap_or(DEFAULT_QUIC_PORT);
-    point_bytes(&format!("{}:{port}", std::net::Ipv4Addr::from(ip)))
-}
-
 /// The names of the relations [`Client::durable_parts`] writes.
 pub const RELATION_ARCHIVE: &str = "archive";
 /// The store relation.
