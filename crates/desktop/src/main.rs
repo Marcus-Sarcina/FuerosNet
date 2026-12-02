@@ -280,7 +280,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let _ = sweep(&i.p);
                     draw(&up, &back, false);
                     if SIGNS.load(Ordering::Relaxed) {
-                        operate::upkeep_if_due(i.p.clone(), &state(&dir).join("operate"));
+                        operate::upkeep_if_due(i.p.clone());
                     }
                 }
             }
@@ -536,12 +536,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     });
                 }
                 Ok(Act::Administer { by }) => {
-                    let (back, up, root) = (worker.clone(), up.clone(), root.clone());
+                    let (back, up) = (worker.clone(), up.clone());
                     std::thread::spawn(move || {
                         let said_back = |ok: bool, t: String| {
                             let _ = back.send_event(Said::ToPage(ok, t));
                         };
-                        match reach(&up, &root, &by) {
+                        match reach(&up, &by) {
                             Ok(o) => {
                                 said_back(true, format!("{} reached", o.label));
                                 let _ = back.send_event(Said::Operate(o));
@@ -1829,10 +1829,14 @@ fn opened(up: &Up, back: &EventLoopProxy<Said>, id: &str) {
     draw(up, back, false);
 }
 
-/// Every agreed node across all subnets attached [bench, 2026-11-30].
+/// Every agreed node across all subnets attached, logging any node that did
+/// not answer.
 fn reattach(p: &Participant) {
     for a in p.agreed() {
-        let _ = attach_to(p, a.serving, a.addresses);
+        let node_id = hex(&a.serving);
+        if let Err(why) = attach_to(p, a.serving, a.addresses) {
+            tracing::warn!(target: "attach", node = &node_id[..node_id.len().min(8)], %why, "reattach.failed");
+        }
     }
 }
 
@@ -2043,8 +2047,7 @@ fn carry(
             "notify" => allowing(back, root, name, &ask),
             "sign" => signing(back, name, &ask),
             "scan" => scanning(back, name, &ask),
-            "capture" => capturing(back, name, &ask),
-            "live" => going_live(back, name, &ask),
+            "capture" => capturing(back, root, name, &ask),
             _ => declining(back, name, &ask),
         };
         a = p
@@ -2057,18 +2060,23 @@ fn carry(
 }
 
 /// **A fresh photograph captured on this desktop** (§8.1's `capture`, `D-01`,
-/// `B-03`/`B-51`): asks the person with the resource's declared purpose and
-/// retention, then captures a still frame from `/dev/video0` via `fswebcam` or
-/// `ffmpeg`. Per D-01, `capture` is the webcam or declined — never a file
-/// upload.
+/// `B-03`/`B-51`): verifies the resource accepts `image/jpeg` before prompting
+/// or opening `/dev/video0`, asks the person with the resource's declared
+/// purpose and retention, then captures one JPEG into a private `0700`
+/// scratch directory. Per D-01, `capture` is the webcam or declined — never a
+/// file upload.
 fn capturing(
     back: &EventLoopProxy<Said>,
+    root: &Path,
     name: &str,
     ask: &rhtn_ffi::client::UtilityAsk,
 ) -> UtilityOutcome {
     let declined = |why: String| UtilityOutcome::Declined { reason: why };
     if !Path::new("/dev/video0").exists() {
         return declined(frame::NO_UTILITY.into());
+    }
+    if !frame::takes(&ask.media, "image/jpeg") {
+        return declined("the resource does not take image/jpeg".into());
     }
     let question = format!(
         "{name} wants a fresh capture (purpose: {}; retention: {}). Allow?",
@@ -2078,13 +2086,10 @@ fn capturing(
     if back.send_event(Said::Ask(question, tx)).is_err() || !rx.recv().unwrap_or(false) {
         return declined("declined".into());
     }
-    let (media, bytes) = match capture_webcam() {
+    let (media, bytes) = match capture_webcam(&state(root).join("capture-tmp")) {
         Ok(got) => got,
         Err(why) => return declined(format!("camera capture failed: {why}")),
     };
-    if !frame::takes(&ask.media, &media) {
-        return declined(format!("the resource does not take {media}"));
-    }
     if bytes.len() > rhtn_ffi::native::RESULT_BYTES {
         return declined("the capture is larger than this desktop can send".into());
     }
@@ -2092,13 +2097,15 @@ fn capturing(
 }
 
 /// Capture one JPEG still frame from `/dev/video0` via `fswebcam` or `ffmpeg`
-/// when a V4L2 camera device and tool are present on Linux.
-fn capture_webcam() -> Result<(String, Vec<u8>), String> {
+/// into a private (`0700`) scratch directory when a V4L2 camera device and
+/// tool are present on Linux.
+fn capture_webcam(scratch_dir: &Path) -> Result<(String, Vec<u8>), String> {
     if !Path::new("/dev/video0").exists() {
         return Err("no /dev/video0".into());
     }
-    let tmp = std::env::temp_dir().join(format!(
-        "rhtn-capture-{}-{}.jpg",
+    crate::platform::create_private(scratch_dir)?;
+    let tmp = scratch_dir.join(format!(
+        "capture-{}-{}.jpg",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -2135,46 +2142,6 @@ fn capture_webcam() -> Result<(String, Vec<u8>), String> {
     let bytes = std::fs::read(&tmp).map_err(|e| e.to_string());
     let _ = std::fs::remove_file(&tmp);
     Ok(("image/jpeg".into(), bytes?))
-}
-
-/// **A live audio/video session on the desktop** (§8.1's `live`, `B-58`):
-/// puts the resource's ask and duration to the person, approves the ask on
-/// yes, announces the bounded live window, and notifies when the window ends.
-fn going_live(
-    back: &EventLoopProxy<Said>,
-    name: &str,
-    ask: &rhtn_ffi::client::UtilityAsk,
-) -> UtilityOutcome {
-    let seconds = ask.seconds.unwrap_or(0);
-    if seconds == 0 {
-        return UtilityOutcome::Declined {
-            reason: "a live session must declare a positive duration".into(),
-        };
-    }
-    let question = format!(
-        "{name} wants a live audio/video session for {seconds} s (purpose: {}; retention: {}). Allow?",
-        ask.purpose, ask.retention
-    );
-    let (tx, rx) = channel();
-    if back.send_event(Said::Ask(question, tx)).is_err() || !rx.recv().unwrap_or(false) {
-        return UtilityOutcome::Declined {
-            reason: "declined".into(),
-        };
-    }
-    let _ = back.send_event(Said::ToPage(
-        true,
-        format!("{name}: live audio/video session approved for {seconds} s"),
-    ));
-    let back_end = back.clone();
-    let ended_name = name.to_string();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(seconds));
-        let _ = back_end.send_event(Said::ToPage(
-            true,
-            format!("{ended_name}: live session ended after {seconds} s"),
-        ));
-    });
-    UtilityOutcome::Approved
 }
 
 /// **What this desktop has not got**, declined with that as the reason and
@@ -2593,7 +2560,7 @@ const ASKS_RUNNING: usize = 32;
 /// desktop alone, at the machine its own endpoint record names, through a
 /// tunnel opened with the host control key it derives, and with what the
 /// instance declares read first.
-fn reach(up: &Up, root: &Path, by: &[u8]) -> Result<Operating, String> {
+fn reach(up: &Up, by: &[u8]) -> Result<Operating, String> {
     if !SIGNS.load(Ordering::Relaxed) {
         return Err(
             "this desktop was paired and derives no key for the machine; the phone \
@@ -2611,7 +2578,7 @@ fn reach(up: &Up, root: &Path, by: &[u8]) -> Result<Operating, String> {
         .unwrap_or_default();
     let machine = operate::machine(&addresses)
         .ok_or("this identity's endpoint record names no address this desktop holds")?;
-    let surface = operate::Surface::open(machine.clone(), p.clone(), &state(root).join("operate"))?;
+    let surface = operate::Surface::open(machine.clone(), p.clone())?;
     let (code, body) = surface.exchange(
         "GET",
         "/node/acts",

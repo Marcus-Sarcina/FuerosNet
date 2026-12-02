@@ -1190,6 +1190,12 @@ impl Net {
                 .find(|(k, _)| *k == serving_node)
             {
                 entry.tasks = tasks;
+            } else {
+                // The attachment was detached while `attach_at` was in flight:
+                // abort the spawned follow/collect/watch tasks so none leak.
+                for t in tasks {
+                    t.abort();
+                }
             }
             Ok::<_, Refused>((
                 serving_node,

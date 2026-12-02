@@ -48,7 +48,7 @@ fn main() -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?,
     );
-    let surface = operate::Surface::open(machine.clone(), p.clone(), &private)?;
+    let surface = operate::Surface::open(machine.clone(), p.clone())?;
     println!(
         "surface {machine}:{} (via rhtn-reach)",
         operate::SURFACE_SOCKET

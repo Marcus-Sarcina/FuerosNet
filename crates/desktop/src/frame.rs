@@ -529,9 +529,13 @@ pub fn named(page: &ResourcePage) -> String {
 
 /// **The question, once per resource**, where a page declares that it
 /// runs code and the person has not answered yet: delegated to
-/// `rhtn_shell::frame::script_asks`.
+/// `rhtn_shell::frame::script_asks`, omitting the mobile-only forget-resource
+/// sentence until the desktop exposes that control.
 pub fn script_asks() -> String {
-    shared::script_asks()
+    let base = shared::script_asks();
+    base.strip_suffix(" You can forget the resource later.")
+        .unwrap_or(&base)
+        .to_string()
 }
 
 /// **Where one resource's frames keep what they keep**: the person's

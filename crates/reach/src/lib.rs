@@ -252,11 +252,12 @@ impl Session {
     /// of a request has crossed yet**, which is what lets [`Sessions`] ask
     /// again on a fresh session.
     ///
-    /// Returns `(Failure, keep)`: an `AdministrativelyProhibited` refusal
-    /// (for example a session opened before cloud-init enabled
-    /// `AllowStreamLocalForwarding` and reloaded `sshd`) stays permanent for
-    /// the lifetime of that forked `sshd-session`, so `keep` is `false` and
-    /// [`Sessions`] drops the session instead of reusing it across polls.
+    /// Returns `(Failure, keep)`: `keep` is `true` only when this session has
+    /// already proved streamlocal forwarding works (`forward_ok == true`) AND
+    /// the error is not `AdministrativelyProhibited`. An unverified session
+    /// failing on its first forward (such as an early cloud-init `sshd-session`
+    /// refusing forwards with `ConnectFailed`) returns `keep = false` so
+    /// [`Sessions`] drops it and opens a fresh session on the next poll.
     async fn channel_to(
         &self,
         socket: &str,
@@ -538,13 +539,14 @@ impl Sessions {
         match tokio::time::timeout(OPENING, want.on(&session)).await {
             Ok(Ok(channel)) => Ok((session, channel)),
             Ok(Err((e, true))) => {
-                // the machine answered and its surface did not: the
-                // session is good, and the next asking need not open one
+                // the session is already proved healthy (e.g. a non-streamlocal
+                // exec channel, or a verified forwarder whose socket is absent)
                 self.keep(machine, session).await;
                 Err(e)
             }
             Ok(Err((e, false))) => {
-                // do not keep a session whose sshd policy forbids the channel
+                // do not keep an unverified streamlocal session or one whose
+                // sshd policy forbids the channel
                 session.close().await;
                 Err(e)
             }

@@ -19,7 +19,6 @@
 
 use rhtn_ffi::client::Participant;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zeroize::Zeroizing;
@@ -487,43 +486,39 @@ pub const REVISIT_SECONDS: u64 = 12 * 3600;
 /// **An instance's administration surface, reached in-process via
 /// `rhtn-reach`** (`Participant::surface_exchange` / `machine_run`): no
 /// system `ssh` child process, no temporary private key file on disk, no
-/// unauthenticated loopback TCP port, and TOFU host-key pinning per machine
-/// under `private/host-keys/`.
+/// unauthenticated loopback TCP port, and TOFU host-key pinning stored in
+/// the kernel's `ClientStore::operator_instances` (shared with Android and
+/// carried in encrypted backups).
 pub struct Surface {
     /// The machine's address (host/IP).
     pub machine: String,
     p: Arc<Participant>,
     pinned: Mutex<Option<String>>,
-    pin_file: PathBuf,
 }
 
 impl Surface {
     /// Open a handle to `machine`'s administration surface through `p`,
-    /// loading any previously pinned SSH host key from `private/host-keys/`.
-    pub fn open(machine: String, p: Arc<Participant>, private: &Path) -> Result<Surface, String> {
-        let dir = private.join("host-keys");
-        crate::platform::create_private(&dir)?;
-        let pin_file = dir.join(format!("{}.pin", pin_filename(&machine)));
-        let pinned = std::fs::read_to_string(&pin_file)
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+    /// loading any previously pinned SSH host key from `ClientStore`.
+    pub fn open(machine: String, p: Arc<Participant>) -> Result<Surface, String> {
+        let pinned = p.operator_host_key(machine.clone());
         Ok(Surface {
             machine,
             p,
             pinned: Mutex::new(pinned),
-            pin_file,
         })
     }
 
-    /// Persist a newly seen host-key fingerprint on first contact (TOFU).
+    /// Persist a newly seen host-key fingerprint on first contact (TOFU) into
+    /// `ClientStore`.
     fn note_host_key(&self, shown: String) {
         if shown.is_empty() {
             return;
         }
         let mut guard = self.pinned.lock().unwrap();
         if guard.is_none() {
-            let _ = write_private_file(&self.pin_file, shown.as_bytes());
+            let _ = self
+                .p
+                .pin_operator_host_key(self.machine.clone(), shown.clone());
             *guard = Some(shown);
         }
     }
@@ -632,9 +627,9 @@ impl Surface {
 
 /// **Attach-driven upkeep for a restored/signing desktop**: if this identity
 /// runs an instance whose address is known and at least [`REVISIT_SECONDS`]
-/// have passed since the last visit, check and renew its run in the
-/// background.
-pub fn upkeep_if_due(p: Arc<Participant>, private: &Path) {
+/// have passed since the last visit (recorded in `ClientStore`), check and
+/// renew its run in the background.
+pub fn upkeep_if_due(p: Arc<Participant>) {
     let me = p
         .me()
         .iter()
@@ -655,55 +650,22 @@ pub fn upkeep_if_due(p: Arc<Participant>, private: &Path) {
     let Some(machine) = machine(&addresses) else {
         return;
     };
-    let now = std::time::SystemTime::now()
+    let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let stamp = private
-        .join("upkeep")
-        .join(format!("{}.ts", pin_filename(&machine)));
-    if let Ok(prev) = std::fs::read_to_string(&stamp)
-        && let Ok(last) = prev.trim().parse::<u64>()
-        && now >= last
-        && now - last < REVISIT_SECONDS
-    {
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let now = now_ms / 1000;
+    let last_ms = p.operator_visited(machine.clone());
+    if last_ms > 0 && now_ms >= last_ms && (now_ms - last_ms) / 1000 < REVISIT_SECONDS {
         return;
     }
-    let private = private.to_path_buf();
     std::thread::spawn(move || {
-        let Ok(surface) = Surface::open(machine, p, &private) else {
+        let Ok(surface) = Surface::open(machine.clone(), p.clone()) else {
             return;
         };
         if surface.upkeep(now).is_ok() {
-            let _ = crate::platform::create_private(&private.join("upkeep"));
-            let _ = write_private_file(&stamp, now.to_string().as_bytes());
+            let _ = p.set_operator_visited(machine, now_ms);
         }
     });
-}
-
-fn pin_filename(machine: &str) -> String {
-    machine
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
-}
-
-fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    let mut f = o.open(path)?;
-    f.write_all(bytes)
 }
 
 fn field_of(text: &str, key: &str) -> Option<String> {

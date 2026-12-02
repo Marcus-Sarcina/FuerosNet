@@ -576,16 +576,7 @@ impl Participant {
                     &body,
                     std::time::Duration::from_secs(u64::from(seconds.clamp(5, 600))),
                 ))
-                .map_err(|e| {
-                    let kind = match e {
-                        rhtn_reach::Failure::HostChanged { .. } => {
-                            crate::types::RefusedKind::HostKeyChanged
-                        }
-                        rhtn_reach::Failure::KeyRefused => crate::types::RefusedKind::Unauthorised,
-                        _ => crate::types::RefusedKind::Transport,
-                    };
-                    Refused::of(kind, e.to_string())
-                })?;
+                .map_err(|e| Refused::new(e.to_string()))?;
             Ok(SurfaceAnswer {
                 status,
                 body,
@@ -616,16 +607,7 @@ impl Participant {
                     said: String::from_utf8_lossy(&out).into_owned(),
                     host_key,
                 })
-                .map_err(|e| {
-                    let kind = match e {
-                        rhtn_reach::Failure::HostChanged { .. } => {
-                            crate::types::RefusedKind::HostKeyChanged
-                        }
-                        rhtn_reach::Failure::KeyRefused => crate::types::RefusedKind::Unauthorised,
-                        _ => crate::types::RefusedKind::Transport,
-                    };
-                    Refused::of(kind, e.to_string())
-                })
+                .map_err(|e| Refused::new(e.to_string()))
         })
     }
 

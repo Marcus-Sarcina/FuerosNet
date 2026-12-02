@@ -568,5 +568,40 @@ async fn a_session_is_kept_for_the_next_exchange_and_replaced_where_it_ended() {
         "an unverified session failing streamlocal must not be kept"
     );
 
+    // Conversely, once a session has proved streamlocal forwarding works
+    // (`forward_ok == true`), a subsequent ConnectFailed (missing socket)
+    // retains the verified session so the next call reuses it without a new dial.
+    sessions
+        .exchange(&at(port, None), &key, sock, "GET", "/ok", None, b"", budget)
+        .await
+        .expect("proves streamlocal forwarding works");
+    assert_eq!(sessions.kept(), 1);
+    let before_verified_miss = opened.load(SeqCst);
+    assert!(matches!(
+        sessions
+            .exchange(
+                &at(port, None),
+                &key,
+                nowhere.to_str().unwrap(),
+                "GET",
+                "/node/acts",
+                None,
+                b"",
+                budget
+            )
+            .await,
+        Err(Failure::NoSurface(_))
+    ));
+    assert_eq!(
+        opened.load(SeqCst),
+        before_verified_miss,
+        "verified session handled the missing-socket check without reopening"
+    );
+    assert_eq!(
+        sessions.kept(),
+        1,
+        "a verified session failing with ConnectFailed is kept for reuse"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }

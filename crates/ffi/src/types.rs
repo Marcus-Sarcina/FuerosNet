@@ -177,124 +177,33 @@ impl Told {
     }
 }
 
-/// Machine-readable classification of a [`Refused`] error so shells
-/// (Android, Desktop, and future iOS) can branch cleanly on failure classes
-/// without parsing human-facing sentences.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum RefusedKind {
-    /// Caller supplied malformed or out-of-range input.
-    InvalidInput,
-    /// Named identity, contact, record, or resource was not found.
-    NotFound,
-    /// Operation requires a signing seed, delegation, or operator authority
-    /// this device or identity does not hold.
-    Unauthorised,
-    /// A ceremony, pairing, or exclusive operation is already in flight.
-    Busy,
-    /// Network, QUIC, or SSH transport did not complete.
-    Transport,
-    /// Remote SSH host presented a key differing from the pinned fingerprint.
-    HostKeyChanged,
-    /// Refused by protocol policy, bounds, or relocation/trust rules.
-    Policy,
-    /// Local persistence or custody storage failed.
-    Storage,
-    /// Wire/cryptographic verification or protocol invariant failed.
-    Protocol,
-    /// Capability or operation is unsupported on this device or mode.
-    Unsupported,
-    /// Unclassified refusal; display `reason` to the user.
-    Other,
-}
-
 /// Why something could not be done, as a value.
 ///
 /// **Every one of these is something the person is owed an explanation
-/// for**, so none of them crosses as a bare failure: both a typed
-/// [`RefusedKind`] and the human-facing `reason` are carried so the shell
-/// can branch on the kind and decide how to display the reason.
+/// for**, so none of them crosses as a bare failure: the human-facing
+/// `reason` is carried so the shell can show why the act was refused.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum Refused {
-    /// The refusal variant carrying its structured [`RefusedKind`] and
-    /// human-facing `reason`.
+    /// The refusal variant carrying its human-facing `reason`.
     Reason {
-        /// Machine-readable refusal class.
-        kind: RefusedKind,
         /// The reason, in words a screen can show.
         reason: String,
     },
 }
 
 impl Refused {
-    /// A refusal with an explicit [`RefusedKind`] and `reason`.
-    pub fn of(kind: RefusedKind, reason: impl Into<String>) -> Refused {
-        Refused::Reason {
-            kind,
-            reason: reason.into(),
-        }
-    }
-
-    /// A refusal carrying `reason`, classified heuristically when callers do
-    /// not specify an explicit [`RefusedKind`].
+    /// A refusal carrying `reason`.
     pub fn new(reason: impl Into<String>) -> Refused {
-        let reason = reason.into();
-        let kind = classify(&reason);
-        Refused::Reason { kind, reason }
-    }
-
-    /// The structured refusal class.
-    pub fn kind(&self) -> RefusedKind {
-        match self {
-            Refused::Reason { kind, .. } => *kind,
+        Refused::Reason {
+            reason: reason.into(),
         }
     }
 
     /// The reason, in words a screen can show.
     pub fn reason(&self) -> &str {
         match self {
-            Refused::Reason { reason, .. } => reason,
+            Refused::Reason { reason } => reason,
         }
-    }
-}
-
-fn classify(reason: &str) -> RefusedKind {
-    let low = reason.to_ascii_lowercase();
-    if low.contains("host key") || low.contains("host changed") || low.contains("pinned") {
-        RefusedKind::HostKeyChanged
-    } else if low.contains("no seed")
-        || low.contains("delegated")
-        || low.contains("unauthorised")
-        || low.contains("unauthorized")
-        || low.contains("not allowed")
-    {
-        RefusedKind::Unauthorised
-    } else if low.contains("not found") || low.contains("no such") || low.contains("unknown ") {
-        RefusedKind::NotFound
-    } else if low.contains("already in") || low.contains("busy") || low.contains("in progress") {
-        RefusedKind::Busy
-    } else if low.contains("32 bytes")
-        || low.contains("64 hex")
-        || low.contains("invalid")
-        || low.contains("empty")
-        || low.contains("must be")
-    {
-        RefusedKind::InvalidInput
-    } else if low.contains("timed out")
-        || low.contains("unreachable")
-        || low.contains("connect")
-        || low.contains("ssh")
-        || low.contains("socket")
-        || low.contains("attached")
-    {
-        RefusedKind::Transport
-    } else if low.contains("storage") || low.contains("custody") || low.contains("disk") {
-        RefusedKind::Storage
-    } else if low.contains("relocation") || low.contains("policy") || low.contains("refused") {
-        RefusedKind::Policy
-    } else if low.contains("unsupported") || low.contains("no such utility") {
-        RefusedKind::Unsupported
-    } else {
-        RefusedKind::Other
     }
 }
 

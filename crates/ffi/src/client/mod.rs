@@ -746,7 +746,7 @@ impl Participant {
         let mut archive = rhtn_archive::chain::Archive::new(prior_public.keyhash);
         if let Some(blob) = backup {
             let contents = rhtn_client::backup::import(&blob, prior.identity_root())
-                .map_err(|e| Refused::of(crate::types::RefusedKind::InvalidInput, e.to_string()))?;
+                .map_err(|e| Refused::new(e.to_string()))?;
             match contents.owner {
                 Some(o) if o == prior_public.keyhash => {}
                 Some(_) => {

@@ -334,4 +334,120 @@ async fn a_node_already_serving_this_client_is_asked_on_its_session_save_node_ke
         (body.sender, body.bytes.as_slice()),
         (kh("alice"), b"hi w1".as_slice())
     );
+
+    // 3. End-to-end through `Courier::send`: with `bob` held as an attached
+    //    `Serving` session (whose `minted()` declines, matching `AttachedNode`)
+    //    and `Beyond` wired to reuse that held session for non-minted traffic,
+    //    `Courier::send` still opens two fresh minted connections (one for
+    //    `REQUEST_NODE_KEY`, one for `REQUEST_RELAY`) rather than riding the
+    //    held session.
+    use rhtn_adaptors::courier::Courier;
+    use rhtn_adaptors::direct::{NoDirect, Reachable};
+    use rhtn_adaptors::serving::{Answer, Serving};
+    use rhtn_archive::submission::WakeEndpoint;
+
+    struct HeldRemote(Keyhash);
+    impl Serving for HeldRemote {
+        fn me(&self) -> Keyhash {
+            self.0
+        }
+        fn serves(&self, _: &Keyhash) -> bool {
+            false
+        }
+        fn teach<'a>(&'a self, _: Vec<Vec<u8>>) -> Answer<'a, usize> {
+            Box::pin(async { 0 })
+        }
+        fn publish_profile<'a>(&'a self, _: &'a [u8]) -> Answer<'a, bool> {
+            Box::pin(async { false })
+        }
+        fn assert_horizon<'a>(&'a self, _: &'a [u8], _: [u8; 16]) -> Answer<'a, bool> {
+            Box::pin(async { false })
+        }
+        fn profile<'a>(&'a self, _: &'a [u8]) -> Answer<'a, Option<Vec<u8>>> {
+            Box::pin(async { None })
+        }
+        fn catalog<'a>(&'a self, _: Keyhash, _: &'a [u8]) -> Answer<'a, Option<Vec<u8>>> {
+            Box::pin(async { None })
+        }
+        fn resource<'a>(&'a self, _: Keyhash, _: &'a [u8]) -> Answer<'a, Option<Vec<u8>>> {
+            Box::pin(async { None })
+        }
+        fn wake<'a>(&'a self, _: Keyhash, _: Option<WakeEndpoint>) -> Answer<'a, bool> {
+            Box::pin(async { false })
+        }
+        fn propagate<'a>(&'a self, _: Vec<u8>) -> Answer<'a, bool> {
+            Box::pin(async { false })
+        }
+    }
+
+    let reachable = Reachable::default();
+    let handle = spawn_client(
+        "alice",
+        rhtn_client::ceremony::Config::default(),
+        reachable.clone(),
+    );
+    let (w1_id, w1_ek) = (
+        id("w1").public.clone(),
+        rhtn_crypto::encryption_key::own(&id("w1")),
+    );
+    let bob_addr = bob.addr;
+    let w1_loc = rhtn_archive::locator::signed_locator(
+        &id("w1"),
+        &Locator {
+            anchor: kh("bob"),
+            path: vec![0x10],
+            nibbles: 1,
+            seqno: Seqno {
+                series: 1,
+                counter: 0,
+            },
+            subnet: Some(SUBNET),
+        },
+    );
+    let w1_intro = rhtn_archive::locator::introduction(&w1_id.key_material(), &w1_ek, &w1_loc);
+    let bob_ep = rhtn_node::resolution::endpoint_record(
+        &id("bob"),
+        &[NetworkPoint::new(
+            [127, 0, 0, 1],
+            Some(bob_addr.port() as u64),
+        )],
+        Seqno {
+            series: 1,
+            counter: 0,
+        },
+    );
+    handle
+        .with(move |c| {
+            c.take_introduction(&w1_intro).unwrap();
+            let _ = c.take_endpoint(&bob_ep);
+        })
+        .await;
+    let (courier, _app) = Courier::new(handle, Arc::new(NoDirect(reachable)));
+    courier.serve_also(Arc::new(HeldRemote(kh("bob"))));
+    courier.reach_beyond(alice.clone());
+
+    let minted_before = minted_on(&bob);
+    let carried = courier
+        .send(
+            kh("w1"),
+            rhtn_client::payload::KIND_APPLICATION,
+            b"via courier".to_vec(),
+        )
+        .await
+        .expect("courier sends sealed DM");
+    assert!(carried.complete(), "courier completed send: {carried:?}");
+    assert_eq!(
+        minted_on(&bob),
+        minted_before + 2,
+        "Courier opened minted connections for both node-key fetch and sealed submission"
+    );
+    let delivered2 = tokio::time::timeout(Duration::from_secs(3), w1.recv())
+        .await
+        .expect("courier DM delivered")
+        .expect("bytes");
+    let body2 = open_as("w1", &kh("bob"), &delivered2).expect("opens and verifies");
+    assert_eq!(
+        (body2.sender, body2.bytes.as_slice()),
+        (kh("alice"), b"via courier".as_slice())
+    );
 }
