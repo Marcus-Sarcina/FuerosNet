@@ -83,9 +83,9 @@ class ColoursTest {
             "a thread is not coloured by the identity it is held as",
             list.contains("card(t.by, t.peerKey,") && list.contains("setStroke(px(2), Identities.colourOf(colours, by))"),
         )
-        // **and the focused identity can start one** [author, 2026-11-11,
-        // widened to all sealable horizon/introduced/met contacts 2026-11-30]:
+        // **and the focused identity can start one** [author, 2026-11-11]:
         // its addressable contacts without a thread of its own, opened held as it
+        // (widened 2026-11-30 to all sealable horizon, introduced and met contacts)
         assertTrue(
             "the direct list offers no way to start a thread as the focused identity",
             list.contains("Gateway.contactsHeld()") && list.contains(".putExtra(\"by\", by)") &&

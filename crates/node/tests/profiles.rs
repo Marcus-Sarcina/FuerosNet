@@ -310,6 +310,7 @@ fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_ki
 /// `NodeView::answer_profile` gates `KIND_OWN` profiles carrying field 8
 /// (`EncryptionKey`) to the subject or requesters within 2 hops of the subject
 /// so strangers cannot harvest encryption keys for cold calls without a card.
+// functional: PAY-027
 #[test]
 fn field_8_profile_is_served_only_to_horizon_members_and_subject() {
     let mut w = World::new();
@@ -397,6 +398,7 @@ fn field_8_profile_is_served_only_to_horizon_members_and_subject() {
 /// `NodeView::client_replay_frames(&peer)` replays only records within `peer`'s
 /// 2-hop trust horizon (ordered parent-before-child) and excludes records from
 /// 3+ hops away or unrelated parties.
+// functional: TOP-050
 #[test]
 fn client_replay_frames_are_filtered_to_each_peers_two_hop_horizon() {
     use rhtn_archive::record::Record;

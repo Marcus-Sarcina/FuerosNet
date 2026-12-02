@@ -429,13 +429,12 @@ impl crate::ceremony::Client {
         }
         match i.patron {
             // **or a node this identity already serves from, or a grandpatron
-            // proved in-person at adoption (or pushed by an active patron on
-            // transfer)** [2026-11-16; bench, 2026-11-30]: a light client two
-            // levels down is served by its patron's patron (SES-002). Its
-            // grandpatron's KeyMaterial was cryptographically verified over
-            // Bluetooth at adoption (or via a signed `GrandpatronNotice`) and
-            // pinned in `payload.carried`, so a link naming that grandpatron
-            // introduces no stranger and can be proved immediately.
+            // proved in-person at adoption** [2026-11-16; bench, 2026-11-30]:
+            // a light client two levels down is served by its patron's patron
+            // (SES-002). Its grandpatron's KeyMaterial was cryptographically
+            // verified over Bluetooth at adoption and pinned in
+            // `payload.carried`, so a link naming that grandpatron introduces
+            // no stranger and can be proved immediately.
             Some(named)
                 if patrons.contains(&named)
                     || self.payload.agreed.contains_key(&named)

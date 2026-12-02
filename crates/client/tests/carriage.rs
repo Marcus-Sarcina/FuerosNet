@@ -1023,6 +1023,7 @@ fn a_node_declared_is_a_bare_point_or_nothing() {
 /// `KeyMaterial` (with no relocation yet), so when the grandpatron launches a
 /// node later and sends a `fueros://attach` link, `place_invitation` accepts
 /// the verified grandpatron while still refusing any stranger.
+// functional: NET-037
 #[test]
 fn a_nodeless_adoption_into_a_held_subnet_carries_the_grandpatrons_material_so_a_later_invitation_places()
  {
@@ -1088,6 +1089,7 @@ fn a_nodeless_adoption_into_a_held_subnet_carries_the_grandpatrons_material_so_a
 /// open under the ceremony's local session key both during the ceremony and
 /// for a bounded window after `finalize()`, rejecting reflected frames,
 /// replayed frames, and expired sessions** (`wire-format.md` §14.3.2).
+// functional: NET-038
 #[test]
 fn post_ceremony_local_frames_seal_and_open_under_the_finalised_session_until_next_ceremony() {
     let mut s = setup(&["alice", "bob", "witness"]);

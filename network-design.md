@@ -1029,11 +1029,12 @@ evidence stays per-observer, as everything else here does.
 §13.1 requires a ceremony before the formation adoption, and §9.1's rotation
 depends on prior ones.
 
-**Serving node carried at adoption.** An ordinary adoption may carry the node
+**Serving node carried at adoption.** An in-person adoption may carry the node
 serving the subnet (`wire-format.md` §14.3.2, `light-client-requirements.md` §1)
-so the newly adopted member learns where its subnet is served without a separate
-invitation. An adoption whose own provenance is a recovery or a transfer carries
-no serving node.
+— or, where a nodeless patron holds no node address for its own patron yet, its
+adoption by that patron and that patron's key material alone — so the newly
+adopted member learns its serving node or grandpatron key material without a
+separate invitation.
 
 ### 6.2 Ending a patron relationship
 
@@ -5921,6 +5922,15 @@ records (§7.2) are append-only, and cached locators and anchor tables are
 re-derivable rather than needing preservation. So ordinary file backup is
 sufficient in mechanism, and no continuous sync is required.
 
+**What a user's own backup carries.** A full user backup under the envelope
+below carries the transaction archive, contacts and profiles, operator instance
+records and provider credentials (`light-client-requirements.md` §2),
+serving-node agreements, bounded re-sealed direct-message thread snapshots, and
+multi-subnet routing and board state (with board cursors reset on restore). A
+peer backup (§6.3) carries contacts and transaction records alone, excluding
+sealed captures, peer deposits, operator instances, provider credentials,
+invitations, message threads and serving-node state.
+
 **This section is the archive's backup and not the key's.** The identity's key
 material is its holder's to carry to a new device and is never sent from one
 device to another (§23.3). **How they carry it is outside this design
@@ -6621,6 +6631,15 @@ existing identity a different one; as an element of its own, signed by the
 identity, it is checked against the keyhash the card names and changes nothing
 the keyhash already identifies.
 
+**Within a trust horizon, it may also travel on the subject's own profile**
+(`wire-format.md` §7.11 field 8). A serving node serves a `KIND_OWN` profile
+carrying an encryption key only to the subject itself or to a requester within
+two hops of the subject in its topology table (`infra-client-requirements.md`
+§6.2), and answers `unknown` to strangers outside that horizon. Members of a
+trust horizon can therefore seal direct messages to one another without first
+meeting or scanning a card, while cold calls from outside the horizon still
+require holding the recipient's card.
+
 #### 14.2.4 Construction — the split seal
 
 **Two keys open a message, and no one party holds both** [author, 2026-11-19]:
@@ -6926,14 +6945,14 @@ a node never learns that a post was read.
 
 **Delivery is best-effort**, as topology's is (`wire-format.md` §10.1.3): no
 acknowledgement and no retry, and a post a member missed is in its node's
-queue at the next asking or has fallen out of it. **Failover has two edges for
-a board** [author, 2026-11-24]: (1) a member attached to a **sibling's node**
-while their own is away is carried as far as that node can — posts arriving
-from above that fall in their band and their own posts sent upstream — with no
+queue at the next asking or has fallen out of it. **A member attached to a
+sibling's node while their own is away is carried by it as far as it can**
+[author, 2026-11-24]: the posts that reach that node anyway and are theirs,
+and their own posts as far as that node is able to send them on, with no
 catch-up queue kept on their node's behalf, so posts missed before failing over
-wait until their own node returns; (2) a member failing over to a **grandpatron
-node** attaches to a node already on their patron chain, whose own queue and
-band calculation cover its downline as usual. Neither failover mode makes any
+wait until their own node returns. Where a member instead fails over to a
+grandpatron node, that node already sits on their patron chain and its own queue
+and band calculation cover its downline as usual. Neither failover mode makes any
 promise of service or of reliability for a board's content.
 
 **A post is not a transaction and enters no archive** [author, 2026-10-28]. A
@@ -9706,12 +9725,7 @@ one node.
 
 **Infra operation is automatic.** Routing, queuing, acknowledging subtree
 membership (§11.2.1), replication and issuing resource credentials all proceed
-without user intervention. **So does issuing a former-patron vouching statement
-for a subordinate's move, on the patron's light client** (§6.1.1) [author,
-2026-11-27]: the node caches a vouching request awaiting its patron's
-countersignature with the other traffic it holds for that client, and the
-client signs it automatically when it is next available, whereas a new adoption
-or a transfer remains the person's own act (§6.2). **Witnessing and
+without user intervention. **Witnessing and
 answering a verifier query are automatic too, despite resembling human acts**: the
 witness's client observes a ceremony, tests the evidence and signs without pausing
 for its operator's approval, and a verifier's client compares a profile

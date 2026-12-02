@@ -45,8 +45,9 @@ pub struct Profile {
     /// Field 6: when it was published; a later one replaces an earlier.
     pub published_at: u64,
     /// Field 8: the subject's signed `EncryptionKey` (§2.5), carried on
-    /// `KIND_OWN` profiles so members inside a trust horizon can seal direct
-    /// messages without an in-person meeting or card [author, 2026-11-30].
+    /// `KIND_OWN` profiles (served only within two hops of the subject,
+    /// design §14.2.3) so members inside a trust horizon can seal direct
+    /// messages without an in-person meeting or card.
     pub encryption_key: Option<Vec<u8>>,
     /// The profile's own bytes, which the signature covers.
     pub bytes: Vec<u8>,

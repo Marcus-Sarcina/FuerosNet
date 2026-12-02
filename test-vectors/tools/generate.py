@@ -2947,16 +2947,22 @@ CONTROL_NAMES = ('Attach', 'Heartbeat', 'SiblingUpdate', 'TopologyPush', 'Topolo
 # Profiles (§7.11) [2026-10-15]: alice's own in the vectors' subnet, with a
 # small PNG-tagged image, signed classically under "rhtn/1:profile".
 AAD_PROFILE = b'rhtn/1:profile'
-def _profile(subject, kind, alias, image, at):
+def _profile(subject, kind, alias, image, at, ek=None):
     fields = [(e_uint(1), e_bstr(subject.keyhash)), (e_uint(2), e_bstr(SUBNET)),
               (e_uint(3), e_uint(kind)), (e_uint(4), e_tstr(alias))]
     if image is not None:
         fields.append((e_uint(5), e_arr([e_uint(image[0]), e_bstr(image[1])])))
     fields.append((e_uint(6), e_uint(at)))
-    payload = e_map(fields)
+    sig_fields = list(fields)
+    if ek is not None:
+        sig_fields.append((e_uint(8), ek))
+    payload = e_map(sig_fields)
     prot = sig_protected(-8)
     sig = subject.sign(sig_structure_sign1(prot, AAD_PROFILE, payload))
-    return e_map(fields + [(e_uint(7), e_arr([e_bstr(prot), b'\xa0', NULL, e_bstr(sig)]))])
+    out_fields = list(fields) + [(e_uint(7), e_arr([e_bstr(prot), b'\xa0', NULL, e_bstr(sig)]))]
+    if ek is not None:
+        out_fields.append((e_uint(8), ek))
+    return e_map(out_fields)
 profile_alice = _profile(alice, 0, 'Alice', (1, bytes.fromhex('89504e470d0a1a0a')), TS_2026)
 profile_league = _profile(bob, 1, 'Bowling League', None, TS_2026)
 f_profile_pub = frame(13, e_map([(e_uint(1), profile_alice), (e_uint(2), e_bstr(NONCE(b'profile')))]))
@@ -3596,6 +3602,17 @@ reg('B-profile-format', 'bytes', REJ('Profile', 'schema', 'image format 4 is not
     _profile(alice, 0, 'Alice', (4, b'x'), TS_2026))
 reg('B-profile-kind', 'bytes', REJ('Profile', 'schema', 'kind 2 is neither the subject\'s own nor the subnet\'s'),
     _profile(alice, 2, 'Alice', None, TS_2026))
+# Profile field 8 (EncryptionKey, §7.11; design §14.2.3): permitted on kind 0
+# (subject's own profile) when naming the subject, forbidden on kind 1.
+reg('B-profile-encryption-key', 'bytes',
+    ACC('Profile', "alice's own, carrying field 8 EncryptionKey (design §14.2.3)"),
+    _profile(alice, 0, 'Alice', None, TS_2026, ek=encryption_key(alice)))
+reg('B-profile-ek-mismatch', 'bytes',
+    REJ('Profile', 'schema', "field 8 EncryptionKey names another identity than the profile's subject"),
+    _profile(alice, 0, 'Alice', None, TS_2026, ek=encryption_key(bob)))
+reg('B-profile-subnet-ek', 'bytes',
+    REJ('Profile', 'schema', "a subnet profile (kind 1) cannot carry field 8 EncryptionKey"),
+    _profile(bob, 1, 'Bowling League', None, TS_2026, ek=encryption_key(bob)))
 # A disclosure set belongs to a presence record's proposal alone (§7.10.2), and
 # a direction outside 0 to 2 is no direction [author, 2026-10-16].
 reg('B-proposed-set-over-adoption', 'bytes',
@@ -4140,6 +4157,15 @@ intent_x_node_above = e_arr([e_uint(1), e_bstr(pc_a),
                              e_uint(TS_REC), e_uint(2), b'\xf5', e_uint(0),
                              signed_locator, encryption_key(alice), NULL,
                              intent_node_above])
+# A nodeless patron holding no node address for its own patron yet carries the
+# two-element form [Envelope, KeyMaterial] so the member already holds its
+# grandpatron's verified key material when a node is launched later (§14.3.2).
+intent_node_nodeless = e_arr([adopt_env, bob.key_material])
+intent_x_nodeless = e_arr([e_uint(1), e_bstr(pc_a),
+                           e_arr([intro_c1]),
+                           e_uint(TS_REC), e_uint(2), b'\xf5', e_uint(0),
+                           signed_locator, encryption_key(alice), NULL,
+                           intent_node_nodeless])
 intent_r_node = e_arr([e_uint(1), e_bstr(pc_b),
                        e_arr([]),
                        e_uint(TS_REC), e_uint(3), b'\xf4', e_uint(0),
@@ -4412,6 +4438,7 @@ for fid, by, kind, note in [
     ('P-intent-exchange-node', intent_r_node, 'IntentExchange', "the patron's own node at field 11, a bare point alone in its array; no number, so null at field 10 (2026-11-21, 2026-11-22)"),
     ('P-intent-exchange-number-node', intent_r_number_node, 'IntentExchange', 'the number at field 10 and the own node, the point alone, at field 11 (2026-11-21, 2026-11-22)'),
     ('P-intent-exchange-node-above', intent_x_node_above, 'IntentExchange', "the node of the sender's patron at field 11: the point, the sender's adoption by that patron (P-adopt-min) and the patron's KeyMaterial (2026-11-22)"),
+    ('P-intent-exchange-nodeless', intent_x_nodeless, 'IntentExchange', "a nodeless patron's two-element field 11: the sender's adoption by its patron (P-adopt-min) and the patron's KeyMaterial alone (§14.3.2)"),
     ('P-bundle-continuation', cont_x, 'BundleContinuation', 'the bundle past its first carriage, anchored and numbered from one'),
     ('P-candidates-bare', cands_bare, 'Candidates', 'the payload path form; both address families'),
     ('P-candidate-handover', cand_handover, 'CandidateHandover', 'the same candidates, anchored'),

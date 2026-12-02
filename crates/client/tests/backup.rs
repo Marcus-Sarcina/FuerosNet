@@ -529,6 +529,7 @@ fn a_store_written_before_locators_were_kept_still_opens() {
 /// credentials, DM threads, sealed captures, and serving-node agreements
 /// never leave to a peer. `OperatorInstance::fmt(Debug)` redacts `token`,
 /// and oversized DM thread snapshots are refused on export.
+// functional: REC-013
 #[test]
 fn peer_backup_excludes_operator_secrets_and_threads_are_bounded() {
     let mut c = fresh("alice", 1_790_000_000_000);

@@ -858,6 +858,18 @@ _ixr = canonical(bytes.fromhex(byid['P-intent-exchange-responder']['hex']))
 check(_ixr[1] == _oc_b[2] and _ixr[2] == [] and _ixr[3] == _ix[3] and len(_ixr) == 9
       and verify_encryption_key(_ixr[8], 'bob'),
       "s14.3: the responder's intent echoes bob's contribution, carries an empty bundle, the same start, his locator and his encryption key")
+_ixn = canonical(bytes.fromhex(byid['P-intent-exchange-nodeless']['hex']))
+check(len(_ixn) == 11 and _ixn[9] is None and isinstance(_ixn[10], list) and len(_ixn[10]) == 2
+      and enc(_ixn[10][0]).hex() == byid['P-adopt-min']['hex']
+      and H(enc(_ixn[10][1])).hex() == KH['bob'],
+      "s14.3: nodeless carried node carries [P-adopt-min, bob KeyMaterial] at field 11")
+_pek = canonical(bytes.fromhex(byid['B-profile-encryption-key']['hex']))
+_pek_payload = enc({k: _pek[k] for k in (1, 2, 3, 4, 5, 6, 8) if k in _pek})
+check(_pek[3] == 0 and 8 in _pek and verify_encryption_key(_pek[8], 'alice')
+      and _pek[8][1] == _pek[1]
+      and verify_sig(BY[_pek[1]], -8, bytes.fromhex(_pek[7][3]),
+                     sig_sign1(bytes.fromhex(_pek[7][0]), b'rhtn/1:profile', _pek_payload)),
+      "s7.11: B-profile-encryption-key carries alice's EncryptionKey covered by the profile signature")
 
 # ---------------------------------------------------------------- curated bundle entries (bar 3, corpus)
 # the six entries are corpus objects: each well-formed one verifies as an

@@ -276,6 +276,7 @@ fn verified_record_kind(kind: &str) -> bool {
             | "AnchorEntry"
             | "SubtreeAck"
             | "NodeKey"
+            | "Profile"
             | "EndpointRecord"
             | "SignedLocator"
     )
@@ -296,6 +297,7 @@ fn implemented_kind(kind: &str) -> bool {
             | "ResourceResponse"
             | "ArchiveRequest"
             | "NodeKey"
+            | "Profile"
             | "NodeKeyRequest"
             | "NodeKeyBatchRequest"
             | "NodeKeyBatchReply"
