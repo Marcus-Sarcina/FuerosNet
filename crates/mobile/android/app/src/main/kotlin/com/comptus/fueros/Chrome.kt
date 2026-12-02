@@ -317,6 +317,33 @@ object Chrome {
         else -> "$offset"
     }
 
+    /**
+     * **Subnet header title** [author, 2026-12-02]: `<patron's alias>'s <subnet alias>`
+     * (or `subnet <8-hex>…` if unnamed); when the user is the subnet's root with
+     * no patron, `<subnet alias>` (or `subnet <8-hex>…`).
+     */
+    fun subnetHeader(patronAlias: String?, subnetAlias: String?, subnetId: String): String {
+        val sub = subnetAlias?.takeIf { it.isNotBlank() } ?: "subnet ${subnetId.take(8)}…"
+        val pat = patronAlias?.takeIf { it.isNotBlank() } ?: return sub
+        return "$pat's $sub"
+    }
+
+    /** Human-readable role of a known member inside a subnet for 2D Subnet Options. */
+    fun memberRole(inLine: Boolean, offset: Int?): String = when {
+        inLine && offset == -1 -> "direct subordinate"
+        inLine && (offset ?: 0) < -1 -> "downline"
+        inLine && offset == 1 -> "patron"
+        inLine && (offset ?: 0) > 1 -> "upline"
+        else -> "member"
+    }
+
+    /** Sort priority for the 2D subnet member/downline list: downline, upline, then other members. */
+    fun memberSortKey(inLine: Boolean, offset: Int?): Int = when {
+        inLine && (offset ?: 0) < 0 -> 0
+        inLine && (offset ?: 0) > 0 -> 1
+        else -> 2
+    }
+
     fun foot(alias: String?, me: String): Pair<String, String> =
         (alias?.takeIf { it.isNotBlank() } ?: me.take(12) + "…") to "home"
 }

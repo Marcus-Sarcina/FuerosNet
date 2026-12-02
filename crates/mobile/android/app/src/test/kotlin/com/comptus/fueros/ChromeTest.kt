@@ -347,4 +347,23 @@ class ChromeTest {
         assertEquals("Carried", Chrome.writer(null, "Carried", key))
         assertEquals("abababab…", Chrome.writer(null, null, key))
     }
+
+    @Test
+    fun a_subnet_header_names_the_patron_and_subnet_or_the_subnet_alone_for_its_root() {
+        assertEquals("Alice's Allotments", Chrome.subnetHeader("Alice", "Allotments", sub))
+        assertEquals("Alice's subnet a3f21c08…", Chrome.subnetHeader("Alice", null, sub))
+        assertEquals("Allotments", Chrome.subnetHeader(null, "Allotments", sub))
+        assertEquals("subnet a3f21c08…", Chrome.subnetHeader(null, " ", sub))
+    }
+
+    @Test
+    fun subnet_members_are_labelled_and_ordered_downline_then_upline_then_others() {
+        assertEquals("direct subordinate", Chrome.memberRole(inLine = true, offset = -1))
+        assertEquals("downline", Chrome.memberRole(inLine = true, offset = -2))
+        assertEquals("patron", Chrome.memberRole(inLine = true, offset = 1))
+        assertEquals("upline", Chrome.memberRole(inLine = true, offset = 2))
+        assertEquals("member", Chrome.memberRole(inLine = false, offset = 0))
+        assertTrue(Chrome.memberSortKey(true, -1) < Chrome.memberSortKey(true, 1))
+        assertTrue(Chrome.memberSortKey(true, 1) < Chrome.memberSortKey(false, 0))
+    }
 }

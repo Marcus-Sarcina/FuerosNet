@@ -560,7 +560,7 @@ class IdentitiesTest {
         val shell = source("ShellActivity.kt")
         assertTrue(
             "a subnet's launchers are not the holder's",
-            shell.contains("launchersOf(o).forEach { column.addView(launcher(o.by, it)) }"),
+            shell.contains("launchersOf(it)") && shell.contains("launcher(owned.by, launchers[i]"),
         )
         assertTrue("the holder does not travel to the resource screen", shell.contains(".putExtra(\"by\", by)"))
         assertTrue(

@@ -66,6 +66,8 @@ object Tokens {
         const val COUNT = 0xFF3E1A17.toInt()
         /** a golden circlet: a node run here, the full crown a root */
         const val GOLD = 0xFFD9A441.toInt()
+        /** the FN crown logo gold, for the subnet section divider */
+        const val CROWN_GOLD = 0xFFC37C00.toInt()
         /** a silver circlet: a subordinate held here */
         const val SILVER = 0xFFC2C8CF.toInt()
         /** a yellow exclamation mark: the second-patron indicator orb */

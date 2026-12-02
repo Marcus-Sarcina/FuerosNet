@@ -1349,4 +1349,23 @@ object Gateway {
         val p = loaded[by] ?: return "the kernel is not up"
         return call("publishProfile", { it.reason }) { p.publishProfile(unhex(subnetHex), 1u, alias, null, null); null }
     }
+
+    /**
+     * **Publish this identity's own per-subnet alias and optional picture**
+     * (`wire-format.md` §7.11 kind 0; `light-client-requirements.md` §4.4):
+     * signed now and handed to the serving node. The refusal's words, or null.
+     */
+    fun publishOwnProfile(
+        by: String,
+        subnetHex: String,
+        alias: String,
+        imageFormat: ULong? = null,
+        image: ByteArray? = null,
+    ): String? {
+        val p = loaded[by] ?: return "the kernel is not up"
+        return call("publishProfile", { it.reason }) {
+            p.publishProfile(unhex(subnetHex), 0u, alias, imageFormat, image)
+            null
+        }
+    }
 }

@@ -4,13 +4,23 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -67,6 +77,8 @@ class ShellActivity : Activity() {
     private lateinit var qrOrb: View
     private val loadingFeed = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
     private var drawnFeedDigest: Int = 0
+    /** Target `(by, subnetId)` when picking a per-subnet profile picture from 2D Subnet Options. */
+    private var pickingProfileFor: Pair<String, String>? = null
 
     /** Where the person is, and where back goes from there ([History]). */
     private val history = History<Chrome.Place>(Chrome.Place.Home)
@@ -104,7 +116,8 @@ class ShellActivity : Activity() {
                 drawFromModel()
                 // **and a subnet's page with its cards and its board**,
                 // whose counts move under it [author, 2026-11-23]
-                val moved = uniffi.rhtn_model.Noun.RESOURCES in nouns || uniffi.rhtn_model.Noun.BOARD in nouns
+                val moved = uniffi.rhtn_model.Noun.RESOURCES in nouns || uniffi.rhtn_model.Noun.BOARD in nouns ||
+                    uniffi.rhtn_model.Noun.SUBNETS in nouns || uniffi.rhtn_model.Noun.PROFILES in nouns
                 if (place is Chrome.Place.Subnet && moved) show(place)
                 if (place is Chrome.Place.Home) show(place)
             }
@@ -574,10 +587,12 @@ class ShellActivity : Activity() {
         Chrome.boardUnread(Model.boards[Chrome.boardKey(o.by, o.row.id.hex())].orEmpty())
 
     /**
-     * **A subnet's board on its page**: a heading, the way to begin a
-     * thread, and the threads the holder's pool keeps.
+     * **A subnet's board on its page** [author, 2026-12-02]: no heading; a
+     * `New thread` action card styled like the launchers above (with no
+     * subtitle), followed by the threads the holder's pool keeps.
      */
     private fun board(o: Identities.Owned<uniffi.rhtn_model.Subnet>): List<View> {
+        val c = Palette.now
         val subnet = o.row.id.hex()
         val open = { thread: String? ->
             startActivity(
@@ -589,16 +604,44 @@ class ShellActivity : Activity() {
         }
         val threads = Model.boards[Chrome.boardKey(o.by, subnet)].orEmpty()
         val now = System.currentTimeMillis() / 1000
-        val out = mutableListOf<View>(
-            TextView(this).apply {
-                text = "Board"
-                textSize = 18f
-                typeface = Type.bold
-                setTextColor(Palette.now.ink)
-                setPadding(dp(16), dp(20), dp(16), dp(4))
-            },
-            row("New thread", "say how far it travels, then post it") { open(null) },
-        )
+        val newThreadCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                setColor(c.sunken)
+                setStroke(dp(1), c.rule)
+                cornerRadius = dp(10).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(dp(12), dp(4), dp(12), dp(8)) }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { open(null) }
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = "+"
+                    textSize = 18f
+                    typeface = Type.bold
+                    setTextColor(Palette.RAIL_INK)
+                    gravity = Gravity.CENTER
+                    background = Crowns.rounded(Identities.colourOf(colours, o.by), dp(10))
+                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                },
+            )
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = "New thread"
+                    textSize = 16f
+                    typeface = Type.bold
+                    setTextColor(c.ink)
+                    setPadding(dp(12), 0, 0, 0)
+                },
+            )
+        }
+        val out = mutableListOf<View>(newThreadCard)
         if (threads.isEmpty()) out += owed("Nothing posted yet that reaches you here.")
         threads.forEach { t ->
             val (title, under) = Chrome.threadRow(t, t.beganBy?.let { Model.aliases[it.hex()] }, now)
@@ -607,16 +650,17 @@ class ShellActivity : Activity() {
         return out
     }
 
-    /** **One launcher card**: the resource's icon, else its mark, its
-     *  name, its count above its corner where something waits, and
-     *  opening it on a tap. */
-    private fun launcher(by: String, l: Chrome.Launcher): View {
+    /** **One launcher card** (sized to sit cleanly in a 2-column grid):
+     *  the resource's icon (or its mark), its name, its unseen waiting badge
+     *  above its top-right corner, and opening it on a tap. */
+    private fun launcher(by: String, l: Chrome.Launcher, minRowHeight: Int = 0): View {
         val c = Palette.now
         val card = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
+                0,
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { setMargins(dp(16), dp(8), dp(16), dp(8)) }
+                1f,
+            ).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
             contentDescription = l.name + (Chrome.badge(l.unseen)?.let { ", $it waiting" } ?: "")
             isClickable = true
             setOnClickListener {
@@ -633,44 +677,52 @@ class ShellActivity : Activity() {
         val face = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(16), dp(12))
-            background = android.graphics.drawable.GradientDrawable().apply {
+            minimumHeight = minRowHeight
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
                 setColor(c.sunken)
                 setStroke(dp(1), c.rule)
                 cornerRadius = dp(10).toFloat()
             }
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
         }
         // **badged with the resource's icon** [author, 2026-11-23], which
         // its node hands from what the package's installation delivered
         // [author, 2026-11-25], decoded by the platform from the format the
         // kernel took; its mark where there is none, as an orb's
-        val bitmap = l.icon?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val bitmap = l.icon?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
         face.addView(
             if (bitmap != null) {
                 android.widget.ImageView(this).apply {
                     setImageBitmap(bitmap)
                     scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
                 }
             } else {
                 TextView(this).apply {
                     text = Chrome.mark(l.name, l.resource)
-                    textSize = 15f
+                    textSize = 14f
                     typeface = Type.bold
                     setTextColor(Palette.RAIL_INK)
                     gravity = Gravity.CENTER
                     background = Crowns.rounded(Palette.RAIL_ORB, dp(10))
-                    layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
                 }
             },
         )
         face.addView(
             TextView(this).apply {
                 text = l.name
-                textSize = 17f
+                textSize = 15f
                 typeface = Type.bold
                 setTextColor(c.ink)
-                setPadding(dp(14), 0, 0, 0)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(10), 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             },
         )
         card.addView(face)
@@ -1322,35 +1374,316 @@ class ShellActivity : Activity() {
         }
     }
 
+    /** Compose the 2C header title `<patron's alias>'s <subnet alias>` (or `<subnet alias>` if root). */
+    private fun subnetHeaderTitle(owned: Identities.Owned<uniffi.rhtn_model.Subnet>?, subnetId: String): String {
+        val scope = owned?.row
+        val patronHex = scope?.patron?.hex()
+        val patronAlias = if (owned != null && patronHex != null) {
+            Gateway.aliasOfHeld(owned.by, patronHex)
+                ?: Model.aliases[patronHex]
+                ?: patronHex.take(8)
+        } else {
+            null
+        }
+        return Chrome.subnetHeader(patronAlias, scope?.alias, subnetId)
+    }
+
+    /**
+     * **2C — Subnet View** [author, 2026-12-02]:
+     * - Clickable header bar `<patron's alias>'s <subnet alias>` with options affordance.
+     * - 2-column launcher grid (up to 3 rows ~40% content height; vertically scrollable with
+     *   fade hint when > 6 resources).
+     * - Centred 80%-wide thin crown-gold divider (`Palette.CROWN_GOLD`).
+     * - Board section below (no heading, launcher-styled `New thread` card with no subtitle,
+     *   and scrollable thread list).
+     */
+    private fun subnetView(where: Chrome.Place.Subnet): View {
+        val c = Palette.now
+        val owned = scopes.firstOrNull { it.row.id.hex() == where.id }
+        val scope = owned?.row
+        // **the page waits behind the question** [author,
+        // 2026-11-16]: a subnet whose node moved, or was answered
+        // for by something else, is not reached until it is settled
+        scope?.relocation?.takeIf { relocationBlocks(it) }?.let { r ->
+            content.post { relocation(owned.by, scope, r) }
+        }
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+        }
+
+        // Clickable header bar with clear affordance opening 2D Subnet Options
+        page.addView(
+            bar(
+                title = subnetHeaderTitle(owned, where.id),
+                back = null,
+                trailing = "⚙  ›",
+            ) {
+                go(Chrome.Place.SubnetOptions(where.id))
+            }.apply { contentDescription = "This subnet's options" },
+        )
+        page.addView(
+            View(this).apply {
+                setBackgroundColor(c.rule)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(1),
+                )
+            },
+        )
+
+        val launchers = owned?.let { launchersOf(it) }.orEmpty()
+        if (owned != null && launchers.isNotEmpty()) {
+            val contentH = content.height.takeIf { it > 0 }
+                ?: (resources.displayMetrics.heightPixels - dp(160))
+            // At 3 rows of launchers, the launcher section occupies ~40% of the content area
+            val threeRowH = (contentH * 0.40f).toInt().coerceAtLeast(dp(186))
+            val minRowH = ((threeRowH - dp(24)) / 3).coerceAtLeast(dp(54))
+
+            val grid = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+            }
+            for (i in launchers.indices step 2) {
+                val rowView = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                }
+                rowView.addView(launcher(owned.by, launchers[i], minRowH))
+                if (i + 1 < launchers.size) {
+                    rowView.addView(launcher(owned.by, launchers[i + 1], minRowH))
+                } else {
+                    rowView.addView(
+                        View(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
+                                .apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+                        },
+                    )
+                }
+                grid.addView(rowView)
+            }
+
+            // Scrollable with edge fade hint when > 6 resources (more than 3 rows)
+            val launcherScroll = ScrollView(this).apply {
+                isVerticalFadingEdgeEnabled = true
+                setFadingEdgeLength(dp(32))
+                isVerticalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    if (launchers.size > 6) threeRowH else LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+                addView(grid)
+            }
+            page.addView(launcherScroll)
+        }
+
+        // Centred 80%-wide thin horizontal divider matching the FN crown logo gold
+        page.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                weightSum = 10f
+                setPadding(0, dp(10), 0, dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                )
+                addView(
+                    View(this@ShellActivity).apply {
+                        setBackgroundColor(Palette.CROWN_GOLD)
+                        layoutParams = LinearLayout.LayoutParams(0, maxOf(2, dp(1)), 8f)
+                    },
+                )
+            },
+        )
+
+        // Board section below the divider (scrollable, no heading, launcher-styled New thread card)
+        val boardColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(16))
+        }
+        owned?.let { o -> board(o).forEach { boardColumn.addView(it) } }
+        page.addView(
+            ScrollView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f,
+                )
+                addView(boardColumn)
+            },
+        )
+        return page
+    }
+
+    /** Edit this identity's per-subnet alias (`publish_profile` kind 0) while preserving any chosen picture. */
+    private fun editSubnetOwnAlias(by: String, subnetId: String, currentOwnAlias: String?) {
+        val current = currentOwnAlias ?: Gateway.defaultAlias(by) ?: ""
+        val field = EditText(this).apply {
+            hint = "your alias in this subnet"
+            setSingleLine()
+            setText(current)
+            setSelection(current.length)
+        }
+        val wrap = FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(field)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Your alias in this subnet")
+            .setView(wrap)
+            .setPositiveButton("Publish") { _, _ ->
+                val typed = field.text.toString().trim()
+                val refusal = Identity.aliasRefusal(typed)
+                if (refusal != null) {
+                    Gateway.front.note("· $refusal")
+                    return@setPositiveButton
+                }
+                val img = Identities.profileImage(this, by, subnetId)
+                Thread({
+                    val why = Gateway.publishOwnProfile(
+                        by = by,
+                        subnetHex = subnetId,
+                        alias = typed,
+                        imageFormat = if (img != null) 2uL else null,
+                        image = img,
+                    )
+                    runOnUiThread {
+                        if (isFinishing) return@runOnUiThread
+                        if (why != null) {
+                            Gateway.front.note("· alias not published: $why")
+                        } else {
+                            Model.refresh(setOf(uniffi.rhtn_model.Noun.SUBNETS, uniffi.rhtn_model.Noun.PROFILES))
+                            go(place)
+                        }
+                    }
+                }, "fueros-subnet-own-alias").start()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** Launch system document picker to choose a per-subnet profile picture. */
+    private fun pickSubnetProfileImage(by: String, subnetId: String) {
+        pickingProfileFor = by to subnetId
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("image/*")
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, PICK_PROFILE_IMAGE)
+        }.onFailure {
+            pickingProfileFor = null
+            Gateway.front.note("· this device offers no image picker")
+        }
+    }
+
+    /** Clear this identity's per-subnet profile picture and republish alias-only profile. */
+    private fun clearSubnetProfileImage(by: String, subnetId: String, currentOwnAlias: String?) {
+        val alias = currentOwnAlias?.takeIf { it.isNotBlank() }
+            ?: Gateway.defaultAlias(by)?.takeIf { it.isNotBlank() }
+            ?: by.take(8)
+        Identities.setProfileImage(this, by, subnetId, null)
+        Thread({
+            val why = Gateway.publishOwnProfile(by, subnetId, alias, null, null)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (why != null) Gateway.front.note("· picture not cleared: $why")
+                Model.refresh(setOf(uniffi.rhtn_model.Noun.SUBNETS, uniffi.rhtn_model.Noun.PROFILES))
+                go(place)
+            }
+        }, "fueros-subnet-clear-pic").start()
+    }
+
+    /** Square centre-crop and compress a picked image into JPEG <= 64 KiB (`wire-format.md` §7.11). */
+    private fun encodeProfileJpeg(uri: android.net.Uri): ByteArray? {
+        val raw = runCatching {
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        }.getOrNull() ?: return null
+        val side = minOf(raw.width, raw.height)
+        val x0 = (raw.width - side) / 2
+        val y0 = (raw.height - side) / 2
+        val square = Bitmap.createBitmap(raw, x0, y0, side, side)
+        if (square !== raw) raw.recycle()
+        val maxBytes = 64 * 1024
+        for (dim in listOf(256, 192, 128)) {
+            val scaled = if (square.width > dim) {
+                Bitmap.createScaledBitmap(square, dim, dim, true)
+            } else {
+                square
+            }
+            for (q in listOf(85, 72, 58, 45)) {
+                val out = java.io.ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, q, out)
+                val bytes = out.toByteArray()
+                if (bytes.size <= maxBytes) {
+                    if (scaled !== square) scaled.recycle()
+                    square.recycle()
+                    return bytes
+                }
+            }
+            if (scaled !== square) scaled.recycle()
+        }
+        square.recycle()
+        return null
+    }
+
+    @Deprecated("the shell is on startActivityForResult throughout")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_PROFILE_IMAGE) return
+        val target = pickingProfileFor
+        pickingProfileFor = null
+        val uri = data?.data ?: return
+        if (target == null) return
+        val (by, subnetId) = target
+        val owned = scopes.firstOrNull { it.by == by && it.row.id.hex() == subnetId }
+        val alias = owned?.row?.ownAlias?.takeIf { it.isNotBlank() }
+            ?: Gateway.defaultAlias(by)?.takeIf { it.isNotBlank() }
+            ?: by.take(8)
+        Thread({
+            val jpeg = encodeProfileJpeg(uri)
+            if (jpeg == null) {
+                runOnUiThread { Gateway.front.note("· that image could not be encoded within 64 KiB") }
+                return@Thread
+            }
+            Identities.setProfileImage(this, by, subnetId, jpeg)
+            val why = Gateway.publishOwnProfile(by, subnetId, alias, 2uL, jpeg)
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (why != null) {
+                    Gateway.front.note("· picture not published: $why")
+                } else {
+                    Model.refresh(setOf(uniffi.rhtn_model.Noun.SUBNETS, uniffi.rhtn_model.Noun.PROFILES))
+                    go(place)
+                }
+            }
+        }, "fueros-subnet-pic").start()
+    }
+
+    /** Section heading used on 2D Subnet Options. */
+    private fun sectionHeading(text: String): View = TextView(this).apply {
+        this.text = text
+        textSize = 13f
+        typeface = Type.bold
+        setTextColor(Palette.now.muted)
+        setPadding(dp(16), dp(18), dp(16), dp(4))
+    }
+
     private fun view(where: Chrome.Place): View {
         if (where is Chrome.Place.Home) return homeView()
+        if (where is Chrome.Place.Subnet) return subnetView(where)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         when (where) {
-            is Chrome.Place.Home -> { /* handled above */ }
-            is Chrome.Place.Subnet -> {
-                val owned = scopes.firstOrNull { it.row.id.hex() == where.id }
-                val scope = owned?.row
-                // **the page waits behind the question** [author,
-                // 2026-11-16]: a subnet whose node moved, or was answered
-                // for by something else, is not reached until it is settled
-                scope?.relocation?.takeIf { relocationBlocks(it) }?.let { r ->
-                    content.post { relocation(owned.by, scope, r) }
-                }
-                column.addView(
-                    bar(scope?.alias ?: "subnet ${where.id.take(8)}…", back = null) {
-                        go(Chrome.Place.SubnetOptions(where.id))
-                    }.apply { contentDescription = "This subnet's options" },
-                )
-                // **what this subnet's node offers, one card each**
-                // [author, 2026-11-23]: swept when the node was connected
-                // to and when the subnet was opened, and opened as the
-                // identity that holds the subnet
-                owned?.let { o -> launchersOf(o).forEach { column.addView(launcher(o.by, it)) } }
-                // **and its board beside them** [author, 2026-10-27]: one
-                // board a subnet, each thread a row leading to it, the one
-                // with the newest post first, and the way to begin one
-                owned?.let { o -> board(o).forEach { column.addView(it) } }
-            }
+            is Chrome.Place.Home, is Chrome.Place.Subnet -> { /* handled above */ }
             is Chrome.Place.Direct -> {
                 // not reached: the rail's orb opens the conversations
                 // screen until the Direct view is built
@@ -1415,24 +1748,169 @@ class ShellActivity : Activity() {
                 )
             }
             is Chrome.Place.SubnetOptions -> {
+                val c = Palette.now
                 val holder = scopes.firstOrNull { it.row.id.hex() == where.id }
+                val by = holder?.by ?: Identities.focused()
                 val scope = holder?.row
                 val s = scope?.rank
                 column.addView(
-                    bar(scope?.alias ?: "subnet ${where.id.take(8)}…", back = Chrome.Place.Subnet(where.id)),
+                    bar(subnetHeaderTitle(holder, where.id), back = Chrome.Place.Subnet(where.id)),
                 )
+
+                // 1. Per-subnet profile (alias & picture) [author, 2026-12-02]
+                column.addView(sectionHeading("Your profile here"))
+                val defAlias = Gateway.defaultAlias(by)
+                val ownAlias = scope?.ownAlias?.takeIf { it.isNotBlank() }
+                val effectiveName = ownAlias ?: defAlias ?: by.take(8)
+                val aliasSummary = ownAlias ?: (defAlias?.let { "$it (default)" } ?: "Not set")
+                val picBytes = Identities.profileImage(this, by, where.id)
+                val picBitmap = picBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+
+                val picRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(16), dp(8), dp(16), dp(8))
+                }
+                picRow.addView(
+                    TextView(this).apply {
+                        if (picBitmap != null) {
+                            background = Crowns.picture(picBitmap)
+                        } else {
+                            text = effectiveName.trim().take(1).uppercase()
+                            textSize = 20f
+                            typeface = Type.bold
+                            setTextColor(Palette.RAIL_INK)
+                            gravity = Gravity.CENTER
+                            background = Crowns.disc(Identities.colourOf(colours, by))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+                            .apply { setMargins(0, 0, dp(14), 0) }
+                        contentDescription = "Your profile picture in this subnet"
+                    },
+                )
+                picRow.addView(
+                    Button(this).apply {
+                        text = if (picBitmap == null) "Choose picture" else "Change picture"
+                        setOnClickListener { pickSubnetProfileImage(by, where.id) }
+                    },
+                )
+                if (picBitmap != null) {
+                    picRow.addView(
+                        Button(this).apply {
+                            text = "Clear"
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                            ).apply { setMargins(dp(8), 0, 0, 0) }
+                            setOnClickListener { clearSubnetProfileImage(by, where.id, ownAlias) }
+                        },
+                    )
+                }
+                column.addView(picRow)
+                column.addView(
+                    row("Your alias here", aliasSummary) {
+                        editSubnetOwnAlias(by, where.id, ownAlias)
+                    },
+                )
+
+                // 2. Authority & Key Rotation [author, 2026-12-02]
+                column.addView(sectionHeading("Authority & key"))
                 column.addView(
                     row(
                         "Authority — who you are under, and what leaving costs",
                         "every line this key holds, not this subnet's alone; tap one for the cost of ending it",
-                    ) { startActivity(Intent(this, LeavingActivity::class.java).putExtra("by", Identities.focused())) },
+                    ) { startActivity(Intent(this, LeavingActivity::class.java).putExtra("by", by)) },
                 )
+                column.addView(
+                    row(
+                        "Rotate your key",
+                        "change the key this subnet knows you by, at a meeting with your patron",
+                    ) { startActivity(Intent(this, RotationActivity::class.java).putExtra("by", by)) },
+                )
+
+                // 3. Members & downline list [author, 2026-12-02]
+                column.addView(sectionHeading("Members & downline"))
                 column.addView(owed(Shell.downline(s)))
-                if (s?.root == true) column.addView(nameSubnet(where.id, scope.alias))
+                val members = Gateway.contactsHeld()
+                    .filter { it.by == by && it.row.subnet?.hex() == where.id }
+                    .sortedWith(
+                        compareBy<Identities.Owned<uniffi.rhtn_model.Contact>>(
+                            { Chrome.memberSortKey(it.row.inLine, it.row.offset) },
+                            { -(it.row.offset ?: 0) },
+                            { (it.row.alias ?: it.row.keyhash.hex()).lowercase() },
+                        ),
+                    )
+                if (members.isEmpty()) {
+                    column.addView(owed("No other members in your horizon here yet."))
+                } else {
+                    for (m in members) {
+                        val key = m.row.keyhash.hex()
+                        val display = m.row.alias?.takeIf { it.isNotBlank() } ?: "${key.take(8)}…"
+                        val role = Chrome.memberRole(m.row.inLine, m.row.offset)
+                        val meta = SpannableStringBuilder(role)
+                        Chrome.standing(m.row.offset)?.let { st ->
+                            meta.append(" · ")
+                            val from = meta.length
+                            meta.append(st)
+                            if (m.row.inLine) {
+                                meta.setSpan(StyleSpan(Typeface.BOLD), from, meta.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                        }
+                        val orbView = People.orb(this, by, key, display, m.row, dp(38))
+                        (orbView.layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(12), 0)
+                        val memberRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(16), dp(8), dp(16), dp(8))
+                            isClickable = m.row.sealable
+                            if (m.row.sealable) {
+                                setOnClickListener {
+                                    startActivity(
+                                        Intent(this@ShellActivity, ConversationActivity::class.java)
+                                            .putExtra("peer", key)
+                                            .putExtra("by", by),
+                                    )
+                                }
+                            }
+                            addView(orbView)
+                            addView(
+                                LinearLayout(this@ShellActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                                    addView(
+                                        TextView(this@ShellActivity).apply {
+                                            text = display
+                                            textSize = 15f
+                                            typeface = Type.bold
+                                            setTextColor(c.ink)
+                                            maxLines = 1
+                                        },
+                                    )
+                                    addView(
+                                        TextView(this@ShellActivity).apply {
+                                            text = meta
+                                            textSize = 12f
+                                            setTextColor(c.muted)
+                                            maxLines = 1
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                        column.addView(memberRow)
+                    }
+                }
+
+                // 4. Root-only subnet naming & Operator-only instance link
+                if (s?.root == true) {
+                    column.addView(sectionHeading("Subnet name"))
+                    column.addView(nameSubnet(by, where.id, scope.alias))
+                }
                 if (s?.operator == true) {
+                    column.addView(sectionHeading("Operator"))
                     column.addView(
                         row("Your instance here", "its administration pages, through the operator's own section") {
-                            startActivity(Intent(this, OperatorActivity::class.java).putExtra("by", Identities.focused()))
+                            startActivity(Intent(this, OperatorActivity::class.java).putExtra("by", by))
                         },
                     )
                 }
@@ -1447,13 +1925,19 @@ class ShellActivity : Activity() {
     /**
      * A place's title, with a back control where the chrome is hidden
      * ([Chrome.back]) and nothing where it is not; `go` is what tapping
-     * the title does, where it does anything.
+     * the title does, where it does anything, and `trailing` provides a
+     * visual affordance on clickable headers (e.g. `⚙  ›`).
      *
      * **The `‹` is back** [author, 2026-11-20]: it steps the history as the
      * platform's back does, and `back` is where it goes only if the
      * history has nowhere to go, which a place with no chrome never is.
      */
-    private fun bar(title: String, back: Chrome.Place?, go: (() -> Unit)? = null): View {
+    private fun bar(
+        title: String,
+        back: Chrome.Place?,
+        trailing: String? = null,
+        go: (() -> Unit)? = null,
+    ): View {
         val c = Palette.now
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1476,18 +1960,32 @@ class ShellActivity : Activity() {
             } else {
                 setPadding(dp(16), dp(14), dp(16), dp(10))
             }
+            if (go != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { go() }
+            }
             addView(
                 TextView(this@ShellActivity).apply {
                     text = title
                     textSize = 19f
                     typeface = Type.bold
                     setTextColor(c.ink)
-                    if (go != null) {
-                        isClickable = true
-                        setOnClickListener { go() }
-                    }
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 },
             )
+            if (trailing != null) {
+                addView(
+                    TextView(this@ShellActivity).apply {
+                        text = trailing
+                        textSize = 16f
+                        setTextColor(c.muted)
+                        setPadding(dp(8), 0, 0, 0)
+                    },
+                )
+            }
         }
     }
 
@@ -1525,7 +2023,7 @@ class ShellActivity : Activity() {
      * publication the Done screen asks for at formation; here for a
      * subnet formed before that prompt existed, or renamed.
      */
-    private fun nameSubnet(id: String, current: String?): View {
+    private fun nameSubnet(by: String, id: String, current: String?): View {
         val c = Palette.now
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1551,7 +2049,7 @@ class ShellActivity : Activity() {
                     Identity.aliasRefusal(typed)?.let { said.text = it; return@setOnClickListener }
                     said.text = "publishing…"
                     Thread({
-                        val why = Gateway.publishSubnetAlias(Identities.focused(), id, typed)
+                        val why = Gateway.publishSubnetAlias(by, id, typed)
                         runOnUiThread {
                             if (isFinishing) return@runOnUiThread
                             said.text = why?.let { "not published: $it" } ?: "Named $typed; published to your node."
@@ -1580,6 +2078,9 @@ class ShellActivity : Activity() {
 
         /** The bottom-right multi-purpose QR scanner orb diameter (slightly larger than foot controls). */
         const val QR_ORB_DP = 58
+
+        /** Request code for picking a per-subnet profile picture on 2D Subnet Options. */
+        const val PICK_PROFILE_IMAGE = 7452
     }
 }
 
@@ -1593,6 +2094,32 @@ class ShellActivity : Activity() {
  * only its three frontmost show.
  */
 object Crowns {
+
+    /** A picture cropped cleanly to a circular avatar. */
+    fun picture(bitmap: Bitmap): Drawable = object : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val side = minOf(bitmap.width, bitmap.height).toFloat()
+            val scale = minOf(b.width(), b.height()) / side
+            paint.shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(
+                    Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate(
+                            b.left - (bitmap.width - side) / 2f * scale,
+                            b.top - (bitmap.height - side) / 2f * scale,
+                        )
+                    },
+                )
+            }
+            canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), minOf(b.width(), b.height()) / 2f, paint)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("the platform's own abstract member")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
 
     /** A filled circle, for an orb or a count. */
     fun disc(colour: Int): Drawable = object : Drawable() {

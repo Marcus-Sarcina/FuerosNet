@@ -105,3 +105,36 @@ where both Android and Desktop use it).
   - After a backup is taken: **hidden for 7 days** (persist last backup timestamp).
   - After 7 days have elapsed: re-displays with label `"Refresh your Backup"`.
   - *(Note: `PRD-07` backup explanation stays on `BackupActivity`.)*
+
+### 2C. Subnet View (`Chrome.Place.Subnet`) `[author, 2026-12-02]`
+
+- **Header bar (tappable → opens 2D Subnet Options):**
+  - Title: `<patron's alias>'s <subnet alias>` (or `subnet <8-hex>…` if unnamed; when the user is the subnet's root with no patron, `<subnet alias>` / `subnet <8-hex>…`).
+  - Add a clear visual affordance indicating it is clickable and opens Subnet Options (e.g. trailing chevron `›` / gear glyph).
+- **Resource launchers:**
+  - Keep existing card styling (`sunken` fill, `1 dp` `rule` border, `10 dp` corners, icon or 2-letter mark, bold name, unseen waiting badge).
+  - Arrange in a **2-column grid**, **up to 3 rows deep** (up to 6 visible without scrolling).
+  - At 3 rows of launchers, the launcher section occupies **~40% of the vertical extent of the content area** (when fewer than 3 rows, size naturally to fit the rows present).
+  - If there are **more than 6 resources** on a node, the launcher block itself becomes **vertically scrollable**, with **vertical edge fading** (`isVerticalFadingEdgeEnabled = true` / saturation fade hint) indicating the direction(s) of scrollability.
+- **Section divider:**
+  - Below the launchers, a **centred thin horizontal line** spanning **80% of the width of the content area**, coloured to match the **gold of the FN crown logo** (`fn_crown.png`).
+- **Board section:**
+  - **No `"Board"` heading.**
+  - **Action row:** styled like a launcher card above (`sunken` fill, `1 dp` `rule` border, `10 dp` corners), label **`New thread`**, **no subtitle**; tap → opens `BoardActivity` (compose new thread).
+  - **Thread list:** keep existing row format (`<thread title>` or `"A thread begun out of your reach"` + ` (<N> unread)` when unread > 0; subtitle `began by <alias>, <N> post(s), <time> ago`; muted `"Nothing posted yet that reaches you here."` when empty); tap → opens `BoardActivity` on that thread.
+- **Blocking overlay (node moved):**
+  - Unchanged: non-cancelable `AlertDialog` with relocation question and `Accept` / `Do not connect` buttons.
+
+### 2D. Subnet Options (`Chrome.Place.SubnetOptions`) `[author, 2026-12-02]`
+
+- **Header bar:** `‹` back arrow + subnet name.
+- **Per-subnet profile (`Your profile here`):**
+  - Per-subnet alias editor (publishes `KIND_OWN` profile to the subnet's serving node via `publish_profile`, preserving any chosen picture).
+  - Per-subnet profile picture selector (opens system image picker, centre-crops square and compresses JPEG ≤ 64 KiB, publishes `KIND_OWN` profile with `image_format = 2`, with preview and clear button).
+- **Authority & Key Rotation:**
+  - `Authority — who you are under, and what leaving costs` → `LeavingActivity`.
+  - `Rotate your key` → `RotationActivity` (re-anchoring key rotation at a meeting with the patron).
+- **Members & downline:**
+  - Downline summary (`Shell.downline`) plus structured member list for this subnet (direct downline, upline/patrons, and known horizon members with avatars, standing offsets, and tap-to-DM / long-press options).
+- **Root-only block:** rename subnet (`publish_profile` kind 1).
+- **Operator-only row:** `Your instance here` → `OperatorActivity`.

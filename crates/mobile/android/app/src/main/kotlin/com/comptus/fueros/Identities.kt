@@ -988,4 +988,21 @@ object Identities {
     /** Every identity this device holds, in the order the index names. */
     fun identities(context: Context): List<Identities.Held> =
         Identities.decode(AndroidShell(context.applicationContext).unseal(Identities.INDEX))
+
+    private fun profileImageKey(by: String, subnetHex: String): String =
+        "profile.img.${by.take(16)}.${subnetHex.take(16)}"
+
+    /** Locally cached per-subnet profile picture bytes (JPEG) for [by] in [subnetHex], or null. */
+    fun profileImage(context: Context, by: String, subnetHex: String): ByteArray? =
+        runCatching { AndroidShell(context.applicationContext).read(profileImageKey(by, subnetHex)) }
+            .getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /** Persist or clear the local cache of [by]'s per-subnet profile picture (under `Wipe.KERNEL_DIR`). */
+    fun setProfileImage(context: Context, by: String, subnetHex: String, bytes: ByteArray?) {
+        val shell = AndroidShell(context.applicationContext)
+        val key = profileImageKey(by, subnetHex)
+        runCatching {
+            if (bytes == null || bytes.isEmpty()) shell.forget(key) else shell.write(key, bytes)
+        }
+    }
 }

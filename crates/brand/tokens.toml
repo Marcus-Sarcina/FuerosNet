@@ -82,6 +82,7 @@ ink = "#F0E2D6"       # ink on the rail, warm against the russet
 divider = "#8A4238"   # between what is pinned and what scrolls
 count = "#3E1A17"     # an unseen count's own ground, on an orb
 gold = "#D9A441"      # a golden circlet: a node run here, the full crown a root
+crownGold = "#C37C00" # the FN crown logo gold, for the subnet section divider
 silver = "#C2C8CF"    # a silver circlet: a subordinate held here
 alert = "#F5D042"     # a yellow exclamation mark: the second-patron indicator orb
 # The one grey that cannot carry text: 3.55:1 on the dark ground, kept so

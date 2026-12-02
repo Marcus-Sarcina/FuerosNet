@@ -129,6 +129,9 @@ object Palette {
      *  full crown where they are its root. */
     const val GOLD = Tokens.Rail.GOLD
 
+    /** The FN crown logo gold (`#C37C00`), for the subnet view section divider. */
+    const val CROWN_GOLD = Tokens.Rail.CROWN_GOLD
+
     /** A silver circlet: a subnet where they have a subordinate. */
     const val SILVER = Tokens.Rail.SILVER
 
