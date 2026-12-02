@@ -87,7 +87,7 @@ where both Android and Desktop use it).
 
 - **Left Rail:**
   - **Direct Messages orb:** text `"Msg."` (exact capitalisation and period), with a **narrow outline in the active identity's colour** (showing which identity new DMs will open as), plus unseen DM count badge.
-  - **Meet orb:** remove `"◎"`. Render as a **Rubin's vase silhouette** (custom vector shape whose border is Rubin-vase-shaped, with the two facing profiles formed by negative space along the sides, filled in the focused identity's colour).
+  - **Meet orb:** remove `"◎"`. Retains the same size and circular outline as the other rail orbs, with the **Rubin's vase** defined by subtracting two facing human profiles (negative space) from that same circular outline, filled in the focused identity's colour.
   - **Divider:** horizontal rule separating global actions from subnet orbs.
   - **Subnet orbs:** all identities' subnets together, coloured in owning identity's full-chroma colour, with crowns and unseen badges.
   - **Second-patron indicator orb (`PRD-04`):** when the focused identity has exactly one patron, show a **second Subnet Orb directly beneath its active subnet orb** displaying a **yellow `!`**. Tapping it opens a pop-up dialog with `AUTHOR COPY` (`PRD-04`):

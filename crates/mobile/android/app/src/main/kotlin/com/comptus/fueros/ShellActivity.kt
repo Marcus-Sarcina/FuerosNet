@@ -1632,9 +1632,9 @@ object Crowns {
 
     /**
      * **Rubin's vase silhouette for the Meet orb** [author, 2026-12-02]:
-     * the border itself is Rubin-vase shaped rather than circular, with two
-     * facing human profiles carved by negative space along the left and right
-     * flanks, filled in the focused identity's colour.
+     * retains the exact circular size and outline of the other rail orbs, with
+     * the Rubin vase defined by subtracting two facing human profiles (negative
+     * space) from the left and right flanks of that circular disc.
      */
     fun rubinVase(colour: Int): Drawable = object : Drawable() {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1643,47 +1643,44 @@ object Crowns {
         }
         override fun draw(canvas: Canvas) {
             val b = bounds
-            val l = b.left.toFloat()
-            val t = b.top.toFloat()
-            val w = b.width().toFloat()
-            val h = b.height().toFloat()
-            fun x(u: Float) = l + w * u
-            fun y(v: Float) = t + h * v
-            // Right flank from rim to base (profile facing left into negative space);
-            // left flank mirrors symmetrically across u = 0.50.
-            val p = Path().apply {
-                // Top rim of vase
-                moveTo(x(0.14f), y(0.06f))
-                lineTo(x(0.86f), y(0.06f))
-                // Right face: forehead curving inward to brow
-                cubicTo(x(0.84f), y(0.13f), x(0.70f), y(0.17f), x(0.65f), y(0.24f))
-                // Eye socket indent (curving slightly outward)
-                quadTo(x(0.71f), y(0.28f), x(0.69f), y(0.32f))
-                // Nose bridge & tip pointing inward toward centre
-                lineTo(x(0.57f), y(0.43f))
-                // Underside of nose back outward
-                lineTo(x(0.69f), y(0.47f))
-                // Upper lip
-                quadTo(x(0.63f), y(0.51f), x(0.69f), y(0.54f))
-                // Lower lip
-                quadTo(x(0.64f), y(0.58f), x(0.70f), y(0.62f))
-                // Chin & jaw sweeping cleanly out to vase pedestal
-                cubicTo(x(0.62f), y(0.67f), x(0.63f), y(0.74f), x(0.75f), y(0.79f))
-                cubicTo(x(0.83f), y(0.83f), x(0.86f), y(0.88f), x(0.86f), y(0.94f))
-                // Bottom base of vase
-                lineTo(x(0.14f), y(0.94f))
-                // Left face (mirror of right flank, base back up to rim)
-                cubicTo(x(0.14f), y(0.88f), x(0.17f), y(0.83f), x(0.25f), y(0.79f))
-                cubicTo(x(0.37f), y(0.74f), x(0.38f), y(0.67f), x(0.30f), y(0.62f))
-                quadTo(x(0.36f), y(0.58f), x(0.31f), y(0.54f))
-                quadTo(x(0.37f), y(0.51f), x(0.31f), y(0.47f))
-                lineTo(x(0.43f), y(0.43f))
-                lineTo(x(0.31f), y(0.32f))
-                quadTo(x(0.29f), y(0.28f), x(0.35f), y(0.24f))
-                cubicTo(x(0.30f), y(0.17f), x(0.16f), y(0.13f), x(0.14f), y(0.06f))
-                close()
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val d = minOf(b.width(), b.height()).toFloat()
+            val l = cx - d / 2f
+            val t = cy - d / 2f
+            fun x(u: Float) = l + d * u
+            fun y(v: Float) = t + d * v
+
+            val circle = Path().apply {
+                addCircle(cx, cy, d / 2f, Path.Direction.CW)
             }
-            canvas.drawPath(p, fill)
+            fun facePath(mirror: Boolean): Path {
+                fun fx(u: Float) = x(if (mirror) 1f - u else u)
+                return Path().apply {
+                    moveTo(fx(1.10f), y(0.12f))
+                    lineTo(fx(0.87f), y(0.15f))
+                    // Forehead curving inward to brow
+                    cubicTo(fx(0.76f), y(0.17f), fx(0.68f), y(0.21f), fx(0.66f), y(0.28f))
+                    // Brow to eye-socket indent
+                    quadTo(fx(0.73f), y(0.32f), fx(0.71f), y(0.35f))
+                    // Nose bridge to crisp tip and underside
+                    lineTo(fx(0.56f), y(0.44f))
+                    lineTo(fx(0.70f), y(0.48f))
+                    // Upper lip
+                    quadTo(fx(0.62f), y(0.51f), fx(0.71f), y(0.55f))
+                    // Lower lip
+                    quadTo(fx(0.64f), y(0.59f), fx(0.72f), y(0.63f))
+                    // Rounded chin & jaw sweeping cleanly out past the circle edge
+                    cubicTo(fx(0.62f), y(0.67f), fx(0.64f), y(0.74f), fx(0.77f), y(0.78f))
+                    quadTo(fx(0.84f), y(0.80f), fx(0.87f), y(0.85f))
+                    lineTo(fx(1.10f), y(0.88f))
+                    close()
+                }
+            }
+            val vase = Path(circle)
+            vase.op(facePath(mirror = false), Path.Op.DIFFERENCE)
+            vase.op(facePath(mirror = true), Path.Op.DIFFERENCE)
+            canvas.drawPath(vase, fill)
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(f: android.graphics.ColorFilter?) {}
