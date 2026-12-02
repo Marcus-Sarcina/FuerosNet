@@ -1,8 +1,7 @@
 package com.comptus.fueros
 
 import java.security.MessageDigest
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
+import uniffi.rhtn_ffi.deriveIdentitySeeds
 
 /**
  * **An identity as words, and the words back as an identity** — the pure
@@ -44,9 +43,6 @@ object Identity {
 
     /** What an alias may be: 1 to 64 bytes (`wire-format.md` §7.11). */
     const val ALIAS_BYTES = 64
-
-    /** The label the two seeds derive under; changing it is a new identity. */
-    private const val SEEDS_INFO = "fueros identity seeds v1"
 
     /**
      * The 24 words for 32 bytes of entropy. The list is given rather than
@@ -102,23 +98,13 @@ object Identity {
     }
 
     /**
-     * The kernel's two seeds from the master: HKDF-SHA256, no salt, the
-     * fixed label, 64 bytes out. Deterministic, so the same phrase on
-     * another device is the same identity.
+     * The kernel's two seeds from the master: delegated to the single vetted
+     * HKDF-SHA256 implementation in `rhtn-crypto::kdf` across `rhtn-ffi`,
+     * so desktop and mobile derive identical seeds to the bit.
      */
     fun seeds(master: ByteArray): ByteArray {
         require(master.size == ENTROPY_BYTES) { "a master is $ENTROPY_BYTES bytes" }
-        val mac = Mac.getInstance("HmacSHA256")
-        // extract with a zero salt of the hash length
-        mac.init(SecretKeySpec(ByteArray(32), "HmacSHA256"))
-        val prk = mac.doFinal(master)
-        // expand: T(1) || T(2), 64 bytes exactly
-        mac.init(SecretKeySpec(prk, "HmacSHA256"))
-        val info = SEEDS_INFO.toByteArray()
-        val t1 = mac.doFinal(info + byteArrayOf(1))
-        mac.init(SecretKeySpec(prk, "HmacSHA256"))
-        val t2 = mac.doFinal(t1 + info + byteArrayOf(2))
-        return t1 + t2
+        return deriveIdentitySeeds(master)
     }
 
     /**

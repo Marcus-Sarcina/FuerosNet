@@ -17,11 +17,14 @@ use zeroize::Zeroizing;
 /// Words in a phrase.
 pub const WORDS: usize = rhtn_ffi::shell::phrase::WORDS;
 
-/// **The kernel's seeds from what was typed**, or why not: delegated to
-/// `rhtn_shell::phrase` so desktop and mobile share one BIP-39 and
-/// HKDF-SHA256 implementation to the bit.
+/// **The kernel's seeds from what was typed**, or why not: BIP-39 entropy
+/// parsing from `rhtn_shell::phrase` and vetted HKDF-SHA256 seed derivation
+/// from `rhtn_crypto::kdf` via `rhtn_ffi::identity_seeds`, so desktop and
+/// mobile share one implementation to the bit.
 pub fn seeds(typed: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-    rhtn_ffi::shell::phrase::from_words(typed)
+    let master = rhtn_ffi::shell::phrase::entropy_of(typed)?;
+    let derived = rhtn_ffi::identity_seeds(&master).map_err(str::to_string)?;
+    Ok(Zeroizing::new(derived.to_vec()))
 }
 
 /// **A phrase read from a file**, for a field-test build's bench, where
@@ -80,7 +83,7 @@ mod tests {
         // the known answer the phone's IdentityTest holds too, computed
         // apart from both (RFC 5869 over HMAC-SHA256)
         let master: Vec<u8> = (0..32).collect();
-        let hex: String = rhtn_ffi::shell::phrase::derive_seeds(&master)
+        let hex: String = rhtn_ffi::identity_seeds(&master)
             .unwrap()
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -92,11 +95,11 @@ mod tests {
         );
         assert_eq!(
             *seeds(&zero_phrase()).unwrap(),
-            *rhtn_ffi::shell::phrase::derive_seeds(&[0u8; 32]).unwrap()
+            rhtn_ffi::identity_seeds(&[0u8; 32]).unwrap().to_vec()
         );
         assert_eq!(
             *seeds(&format!("  {}  ", zero_phrase().to_uppercase())).unwrap(),
-            *rhtn_ffi::shell::phrase::derive_seeds(&[0u8; 32]).unwrap(),
+            rhtn_ffi::identity_seeds(&[0u8; 32]).unwrap().to_vec(),
             "spacing and case are not the phrase"
         );
     }
@@ -126,7 +129,7 @@ mod tests {
         assert!(from_file(&conf, None).unwrap_err().contains("--phrase-for"));
         assert_eq!(
             *seeds(&from_file(&conf, Some("GXV")).unwrap()).unwrap(),
-            *rhtn_ffi::shell::phrase::derive_seeds(&[0u8; 32]).unwrap()
+            rhtn_ffi::identity_seeds(&[0u8; 32]).unwrap().to_vec()
         );
     }
 

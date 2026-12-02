@@ -15,18 +15,22 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import uniffi.rhtn_shell.ScanCopy
 import uniffi.rhtn_shell.ScanKind
 import uniffi.rhtn_shell.scanClassify
 import uniffi.rhtn_shell.scanClassifyText
+import uniffi.rhtn_shell.scanCopy
+import uniffi.rhtn_shell.scanDecodeHex
 
 /**
- * **Universal QR code scanner and link intake** (`rhtn_shell::scan`,
- * `Robot/future-features.md` §1): reads one QR code (or pasted link) and
- * dispatches it to the matching screen without asking the person to pick the
- * kind of code ahead of time.
+ * **Universal QR code scanner and link intake** (`rhtn_shell::scan`): reads
+ * one QR code (or pasted link / hex payload) and dispatches it to the
+ * matching screen without asking the person to pick the kind of code ahead
+ * of time.
  */
 class ScanActivity : Activity() {
     private lateinit var by: String
+    private lateinit var copy: ScanCopy
     private var camera: QrCamera? = null
     private var previewSurface: Surface? = null
     private var dispatched = false
@@ -42,16 +46,17 @@ class ScanActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         by = intent.getStringExtra("by") ?: Identities.focused()
+        copy = scanCopy()
         val g = Screen.gutter(this)
 
         val title = TextView(this).apply {
-            text = "Scan a code"
+            text = copy.title
             textSize = 24f
             typeface = Type.bold
             setTextColor(Palette.now.ink)
         }
         val subtitle = TextView(this).apply {
-            text = "Point at a package offering, node invitation, desktop pairing code, or meeting code."
+            text = copy.subtitle
             textSize = 13f
             setTextColor(Palette.now.sub)
             setPadding(0, 8, 0, 16)
@@ -86,18 +91,20 @@ class ScanActivity : Activity() {
         }
 
         val paste = EditText(this).apply {
-            hint = "Or paste a fueros:// link here"
+            hint = copy.pasteHint
             textSize = 13f
             typeface = Type.mono
         }
         val readPaste = Button(this).apply {
-            text = "Open pasted link"
+            text = copy.openButton
             setOnClickListener {
                 val text = paste.text.toString().trim()
                 if (text.isEmpty()) {
-                    status.text = "Paste a link first."
+                    status.text = copy.emptyNotice
                 } else {
-                    handleKind(scanClassifyText(text), text.toByteArray(Charsets.UTF_8))
+                    val kind = scanClassifyText(text)
+                    val raw = scanDecodeHex(text) ?: text.toByteArray(Charsets.UTF_8)
+                    handleKind(kind, raw)
                 }
             }
         }
@@ -144,7 +151,7 @@ class ScanActivity : Activity() {
                 previewHost.visibility = View.GONE
                 controls.addView(
                     Button(this).apply {
-                        text = "Allow the camera"
+                        text = copy.allowCamera
                         setOnClickListener {
                             requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_ASK)
                         }
@@ -218,7 +225,8 @@ class ScanActivity : Activity() {
             ScanKind.INTAKE -> {
                 dispatched = true
                 camera?.close()
-                status.text = "Reading contact / node record…"
+                camera = null
+                status.text = copy.readingNotice
                 Thread {
                     val said = Gateway.takeIntake(by, raw)
                     Model.refreshHere(
@@ -230,16 +238,31 @@ class ScanActivity : Activity() {
                     )
                     runOnUiThread {
                         status.text = said
-                        dispatched = false
+                        offerScanAgain()
                     }
                 }.start()
             }
             ScanKind.UNKNOWN -> {
-                status.text = "Unrecognised code — expected a package offering, node invitation, desktop pairing code, or meeting code."
+                dispatched = true
                 camera?.close()
                 camera = null
-                startScan()
+                status.text = copy.unknownNotice
+                offerScanAgain()
             }
         }
+    }
+
+    private fun offerScanAgain() {
+        controls.removeAllViews()
+        controls.addView(
+            Button(this).apply {
+                text = copy.scanAgain
+                setOnClickListener {
+                    dispatched = false
+                    status.text = ""
+                    draw()
+                }
+            },
+        )
     }
 }
