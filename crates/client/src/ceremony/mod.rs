@@ -818,10 +818,12 @@ pub struct Client {
     /// head asked for.  One at a time per subject, which is what lets a
     /// reply be tied to a request (design §15).
     ///
-    /// `(contact, subnet)` pairs already asked for profiles since the last
-    /// attach, preventing a `K × M` profile-request storm during replay
-    /// when a contact has published no profile yet.
-    asked_profiles: std::collections::BTreeSet<(Keyhash, Txid)>,
+    /// `(contact, subnet)` pairs and the wall second they were last asked for
+    /// profiles since the last attach, preventing a `K × M` profile-request
+    /// storm during replay while allowing retries after
+    /// [`Client::PROFILE_RETRY_COOLDOWN_S`] once a newly adopted member
+    /// publishes its profile.
+    asked_profiles: BTreeMap<(Keyhash, Txid), u64>,
     fetching: BTreeMap<Keyhash, Fetch>,
     /// **When a node key a message waits on is asked for again**, by
     /// recipient: the second it is next due and the interval that led to

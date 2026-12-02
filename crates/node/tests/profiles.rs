@@ -488,3 +488,53 @@ fn client_replay_frames_are_filtered_to_each_peers_two_hop_horizon() {
         "stranger receives no topology records"
     );
 }
+
+#[test]
+fn attached_operator_session_receives_live_topology_push_from_subordinate() {
+    use rhtn_node::Adjacency;
+    use std::cell::RefCell;
+
+    struct FakeAdj {
+        peers: Vec<rhtn_archive::Keyhash>,
+        sent: RefCell<Vec<(rhtn_archive::Keyhash, u64)>>,
+    }
+    impl Adjacency for FakeAdj {
+        fn peers(&self) -> Vec<rhtn_archive::Keyhash> {
+            self.peers.clone()
+        }
+        fn send(&self, peer: &rhtn_archive::Keyhash, frame_type: u64, _body: &[u8]) {
+            self.sent.borrow_mut().push((*peer, frame_type));
+        }
+        fn request(&self, _: &rhtn_archive::Keyhash, _: u64, _: &[u8]) -> bool {
+            false
+        }
+    }
+
+    let mut w = World::new();
+    let (adopt_bob, _p1) = w.adopt("bob", "alice", 1);
+    let t = table_with(kh("alice"), &w, &[&adopt_bob], &[]);
+    let mut n = view("alice", t, "alice", &[]);
+
+    let adj = FakeAdj {
+        peers: vec![kh("alice"), kh("bob")],
+        sent: RefCell::new(Vec::new()),
+    };
+
+    // When alice's own operator client is NOT attached, `adjacent` excludes `me`.
+    assert!(
+        !n.adjacent(&adj, Some(&kh("bob"))).contains(&kh("alice")),
+        "unattached operator identity must not be forwarded to"
+    );
+
+    // Once alice's phone attaches to her own delegated node, pushes from bob
+    // MUST forward live to alice, while pushes from alice do not echo back.
+    n.attached.insert(kh("alice"));
+    assert!(
+        n.adjacent(&adj, Some(&kh("bob"))).contains(&kh("alice")),
+        "attached operator client must receive live pushes from subordinates"
+    );
+    assert!(
+        !n.adjacent(&adj, Some(&kh("alice"))).contains(&kh("alice")),
+        "pushes from the operator client itself must not echo back"
+    );
+}

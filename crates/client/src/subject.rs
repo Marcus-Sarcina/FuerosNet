@@ -244,9 +244,29 @@ impl SubjectState {
         self.responses.values().cloned().collect()
     }
 
+    /// Every verifier response copy held about this subject that answers a
+    /// query consented for `ceremony` alone (`light-client-requirements.md`
+    /// §1.4).  Responses from earlier ceremonies (including late verifier
+    /// copies arriving after an earlier ceremony finalised) must not leak
+    /// into a later ceremony's `participant_check`.
+    pub fn responses_for(&self, ceremony: &[u8; 32]) -> BTreeMap<[u8; 32], Vec<u8>> {
+        let Some(consented) = self.consented.get(ceremony) else {
+            return BTreeMap::new();
+        };
+        self.responses
+            .iter()
+            .filter(|(qid, _)| consented.contains(*qid))
+            .map(|(qid, bytes)| (*qid, bytes.clone()))
+            .collect()
+    }
+
     /// Forget a record's ceremony state once the record is discarded.
     pub fn discard_ceremony(&mut self, ceremony: &[u8; 32]) {
-        self.consented.remove(ceremony);
+        if let Some(qids) = self.consented.remove(ceremony) {
+            for qid in qids {
+                self.responses.remove(&qid);
+            }
+        }
     }
 }
 

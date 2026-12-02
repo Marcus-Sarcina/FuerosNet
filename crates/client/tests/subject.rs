@@ -284,7 +284,54 @@ fn a_response_copy_is_held_only_for_a_consented_query_under_its_verifier() {
             .is_err()
     );
     assert_eq!(subject.held_responses().len(), 1);
-    // discarding the ceremony forgets the consents
+    // discarding the ceremony forgets the consents and its responses
     subject.discard_ceremony(&ceremony);
     assert!(subject.consented(&ceremony).is_empty());
+    assert!(subject.held_responses().is_empty());
+}
+
+#[test]
+fn responses_from_an_earlier_ceremony_do_not_leak_into_a_later_one() {
+    let me = id("alice");
+    let hook = Hook(RefCell::new(vec![]));
+    let mut subject = SubjectState::new(SubjectConfig::default());
+    let ceremony_1 = [1u8; 32];
+    let ceremony_2 = [2u8; 32];
+
+    // Ceremony 1: alice consents to query q1, then ceremony 1 closes before
+    // the verifier's response copy arrives.
+    subject.open_window(ceremony_1);
+    let q1 = query(ceremony_1, "bob", b"p1");
+    let c1 = subject.consent_to(&me, &q1, &hook).unwrap();
+    subject.close_window();
+    subject.responses.clear();
+
+    // Late response copy for ceremony 1 arrives after ceremony 1 finalised.
+    let resp1 = Response {
+        verifier: kh("bob"),
+        subject: kh("alice"),
+        query_id: q1.query_id(),
+        verdict: Verdict::NoMatch,
+        basis: Some(Basis::PhotoMatch),
+        template_version: Some(1),
+        consent: c1,
+        selection_basis: 1,
+    };
+    let bytes1 = resp1.sign(&id("bob"));
+    assert_eq!(
+        subject.take_response_copy(&me, &ids(), &bytes1),
+        Ok(q1.query_id())
+    );
+
+    // Ceremony 2 opens: responses_for(&ceremony_2) must NOT include q1 from
+    // ceremony 1 (preventing spurious OmittedResponse aborts on ceremony 2).
+    subject.open_window(ceremony_2);
+    assert!(
+        subject.responses_for(&ceremony_2).is_empty(),
+        "ceremony 1's late response copy must not leak into ceremony 2"
+    );
+    assert_eq!(
+        subject.responses_for(&ceremony_1).get(&q1.query_id()),
+        Some(&bytes1)
+    );
 }

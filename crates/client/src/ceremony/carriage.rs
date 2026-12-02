@@ -387,9 +387,10 @@ impl Client {
     /// locator or horizon placement names: what a client asks after it takes
     /// a locator or attaches (`light-client-requirements.md` §4.3).
     pub fn profile_requests(&mut self) -> Vec<Msg> {
+        let now = self.now_s();
         let asked = self.profile_target_pairs();
         for &(k, subnet) in &asked {
-            self.asked_profiles.insert((k, subnet));
+            self.asked_profiles.insert((k, subnet), now);
         }
         let contacts = asked
             .into_iter()
@@ -423,16 +424,27 @@ impl Client {
         out
     }
 
+    /// Minimum seconds between automatic retries of `missing_profile_requests`
+    /// for the same `(contact, subnet)` when a peer's profile was not yet
+    /// published on the first ask.
+    pub const PROFILE_RETRY_COOLDOWN_S: u64 = 30;
+
     /// Targeted profile fetches for contacts that still lack either an alias
-    /// or an `EncryptionKey` and have not already been asked since the last
-    /// attach — triggered when `TopologyPush` adds a new trust-horizon member
-    /// after the initial attach sweep (`light-client-requirements.md` §4.3).
+    /// or an `EncryptionKey` and have not been asked within
+    /// [`Self::PROFILE_RETRY_COOLDOWN_S`] — triggered when `TopologyPush` adds
+    /// a new trust-horizon member after the initial attach sweep
+    /// (`light-client-requirements.md` §4.3).
     pub fn missing_profile_requests(&mut self) -> Vec<Msg> {
+        let now = self.now_s();
         let pairs: Vec<(Keyhash, Txid)> = self
             .profile_target_pairs()
             .into_iter()
             .filter(|(k, subnet)| {
-                !self.asked_profiles.contains(&(*k, *subnet))
+                let cooling = self
+                    .asked_profiles
+                    .get(&(*k, *subnet))
+                    .is_some_and(|&at| now.saturating_sub(at) < Self::PROFILE_RETRY_COOLDOWN_S);
+                !cooling
                     && self
                         .store
                         .contacts
@@ -441,7 +453,7 @@ impl Client {
             })
             .collect();
         for &(k, subnet) in &pairs {
-            self.asked_profiles.insert((k, subnet));
+            self.asked_profiles.insert((k, subnet), now);
         }
         pairs
             .into_iter()

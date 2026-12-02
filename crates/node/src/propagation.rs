@@ -295,7 +295,13 @@ impl NodeView {
         if let Some(e) = except {
             want.remove(e);
         }
-        want.remove(&me);
+        // Only remove `me` when no operator client session is attached under
+        // `me`; an operator's phone attached to its own delegated node is a
+        // separate session (`self.attached.contains(&me)`) and must receive
+        // live TopologyPush frames from other peers (`except != Some(&me)`).
+        if !self.attached.contains(&me) {
+            want.remove(&me);
+        }
         // adjacency is the sessions the node has anyway
         adj.peers()
             .into_iter()

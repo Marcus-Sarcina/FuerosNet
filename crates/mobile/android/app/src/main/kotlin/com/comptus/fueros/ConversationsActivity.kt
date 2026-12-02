@@ -65,6 +65,10 @@ class ConversationsActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Gateway.bind(sink)
+        val focused = Identities.focused()
+        if (Gateway.contactsHeld().any { it.by == focused && (it.row.alias.isNullOrEmpty() || !it.row.sealable) }) {
+            Thread({ Gateway.requestProfiles(focused) }, "fueros-conv-profiles").start()
+        }
     }
 
     override fun onStop() {

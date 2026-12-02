@@ -97,7 +97,7 @@ impl Client {
             pairing: None,
             attached_through: BTreeMap::new(),
             placement_waiting: BTreeMap::new(),
-            asked_profiles: std::collections::BTreeSet::new(),
+            asked_profiles: BTreeMap::new(),
         }
     }
 
@@ -2601,7 +2601,12 @@ impl Client {
             return Err(abort("review_and_sign", Abort::RootMismatch));
         }
         self.check_back(proposal, back)?;
-        let held = self.subject.responses.clone();
+        let held = self
+            .active
+            .as_ref()
+            .and_then(|a| a.ceremony_id)
+            .map(|cid| self.subject.responses_for(&cid))
+            .unwrap_or_else(|| self.subject.responses.clone());
         let mine = self
             .active
             .as_ref()

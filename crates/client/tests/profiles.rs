@@ -423,8 +423,10 @@ fn three_hop_adoption_is_refused_and_missing_profile_requests_deduplicate() {
         "3-hop member must not be added to contacts"
     );
 
-    // First missing_profile_requests asks for bob and carol; second call before
-    // re-attach asks for nobody (no K x M storm).
+    // First missing_profile_requests asks for bob and carol; immediate repeat
+    // within PROFILE_RETRY_COOLDOWN_S asks for nobody (no K x M storm), and
+    // advancing the clock past the cooldown retries once a newly adopted peer
+    // has had time to attach and publish.
     let first = s.client("c1").missing_profile_requests();
     assert!(
         !first.is_empty(),
@@ -433,6 +435,13 @@ fn three_hop_adoption_is_refused_and_missing_profile_requests_deduplicate() {
     let second = s.client("c1").missing_profile_requests();
     assert!(
         second.is_empty(),
-        "repeated missing_profile_requests before re-attach must not re-ask: {second:?}"
+        "repeated missing_profile_requests within cooldown must not re-ask: {second:?}"
+    );
+    s.clock
+        .set(s.clock.get() + rhtn_client::ceremony::Client::PROFILE_RETRY_COOLDOWN_S * 1_000);
+    let after_cooldown = s.client("c1").missing_profile_requests();
+    assert!(
+        !after_cooldown.is_empty(),
+        "missing_profile_requests must retry once the cooldown elapses"
     );
 }
