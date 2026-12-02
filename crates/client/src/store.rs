@@ -735,16 +735,7 @@ impl ClientStore {
         let rhtn_codec::cbor::Item::Array(f) = &item else {
             return None;
         };
-        // six collections before locators were kept (2026-10-11), seven
-        // since, nine with profiles (2026-10-15), ten with the direct hints
-        // and eleven with the blobs held for peers (both 2026-10-24; the
-        // ten-shape ran on the bench for an afternoon and opens), twelve
-        // with the default alias (2026-10-29), thirteen with the
-        // placements (2026-11-20), fourteen with the transfers
-        // (2026-11-28), sixteen with operator instances and invitations
-        // (2026-11-30): a store written by an earlier shape opens with
-        // none of what it did not hold
-        if !matches!(f.len(), 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16) {
+        if f.len() != 16 {
             return None;
         }
         let m = |i: usize| unkeyed(b, &f[i]);
@@ -765,69 +756,44 @@ impl ClientStore {
             st.unattached_late.insert(t, decode_keys(&v)?);
         }
         for (t, v) in m(5)? {
-            // a set this client cannot read is dropped and the record kept,
-            // as the directory form below has always done: the set is the
-            // holder's own convenience for presenting, never the record
-            // itself, and a shape from before the set changed (the seven
-            // slots of before 2026-10-24) must not keep the store shut
             if let Some(d) = decode_disclosures(&v) {
                 st.disclosures.insert(t, d);
             }
         }
-        if f.len() >= 7 {
-            // a seventh collection that held bare locators (2026-10-11,
-            // for a day) reads as no contacts: nothing there verified
-            for (k, v) in m(6)? {
-                if let Some(c) = crate::contacts::Contact::decode(&v) {
-                    st.contacts.insert(k, c);
-                }
+        for (k, v) in m(6)? {
+            if let Some(c) = crate::contacts::Contact::decode(&v) {
+                st.contacts.insert(k, c);
             }
         }
-        if f.len() >= 9 {
-            for (k, v) in m(7)? {
-                st.profiles.insert(k, v);
-            }
-            for (k, v) in m(8)? {
-                st.subnet_profiles.insert(k, v);
-            }
+        for (k, v) in m(7)? {
+            st.profiles.insert(k, v);
         }
-        if f.len() >= 10 {
-            for (k, v) in m(9)? {
-                st.direct_hints.insert(k, v);
+        for (k, v) in m(8)? {
+            st.subnet_profiles.insert(k, v);
+        }
+        for (k, v) in m(9)? {
+            st.direct_hints.insert(k, v);
+        }
+        for (k, v) in m(10)? {
+            st.held_for.insert(k, v);
+        }
+        st.default_alias = match &f[11] {
+            rhtn_codec::cbor::Item::Text(r) => {
+                Some(std::str::from_utf8(&b[r.clone()]).ok()?.to_string())
             }
+            rhtn_codec::cbor::Item::Null => None,
+            _ => return None,
+        };
+        for (k, v) in m(12)? {
+            st.placements.insert(k, v);
         }
-        if f.len() >= 11 {
-            for (k, v) in m(10)? {
-                st.held_for.insert(k, v);
-            }
+        for (k, v) in m(13)? {
+            st.transfers.insert(k, Transfer::decode(&v)?);
         }
-        if f.len() >= 12 {
-            st.default_alias = match &f[11] {
-                rhtn_codec::cbor::Item::Text(r) => {
-                    Some(std::str::from_utf8(&b[r.clone()]).ok()?.to_string())
-                }
-                rhtn_codec::cbor::Item::Null => None,
-                _ => return None,
-            };
-        }
-        if f.len() >= 13 {
-            for (k, v) in m(12)? {
-                st.placements.insert(k, v);
-            }
-        }
-        if f.len() >= 14 {
-            for (k, v) in m(13)? {
-                st.transfers.insert(k, Transfer::decode(&v)?);
-            }
-        }
-        if f.len() >= 15 {
-            st.operator_instances = decode_operator_instances(b, &f[14])?;
-        }
-        if f.len() >= 16 {
-            for (k, v) in m(15)? {
-                let at = String::from_utf8(v).ok()?;
-                st.invited.insert(k, at);
-            }
+        st.operator_instances = decode_operator_instances(b, &f[14])?;
+        for (k, v) in m(15)? {
+            let at = String::from_utf8(v).ok()?;
+            st.invited.insert(k, at);
         }
         Some(st)
     }

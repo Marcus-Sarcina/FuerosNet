@@ -615,7 +615,7 @@ pub struct ResourcePage {
 /// lives in one row inside `ClientStore::operator_instances` so destroying
 /// or forgetting a droplet removes every trace atomically and travels in
 /// encrypted backups [bench, 2026-11-30].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct OperatorInstance {
     /// Machine address (`host` or `host:port`) used to reach its SSH surface.
@@ -646,6 +646,26 @@ pub struct OperatorInstance {
     pub token: Option<String>,
     /// Last upkeep visit timestamp in milliseconds since the Unix epoch.
     pub visited_ms: u64,
+}
+
+impl std::fmt::Debug for OperatorInstance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OperatorInstance")
+            .field("at", &self.at)
+            .field("subnet", &self.subnet)
+            .field("label", &self.label)
+            .field("provider", &self.provider)
+            .field("remote_id", &self.remote_id)
+            .field("runner", &self.runner)
+            .field("unassigned", &self.unassigned)
+            .field("endpoint", &self.endpoint)
+            .field("asn", &self.asn)
+            .field("zone", &self.zone)
+            .field("host_key", &self.host_key)
+            .field("token", &self.token.as_ref().map(|_| "[redacted]"))
+            .field("visited_ms", &self.visited_ms)
+            .finish()
+    }
 }
 
 /// **Which noun changed**, for a client keeping a copy in step with the

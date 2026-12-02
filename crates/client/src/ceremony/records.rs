@@ -1395,32 +1395,8 @@ impl Client {
         for (node, held) in extras.relocations {
             self.payload.relocations.insert(node, held);
         }
-        // Fallback for pre-6-field backups of an operator: recover serving
-        // agreement from any assigned operator instance remembered in the
-        // restored store so the restored operator attaches automatically.
-        if self.payload.agreed.is_empty() {
-            let own_addrs: Vec<String> = self
-                .store
-                .operator_instances
-                .values()
-                .filter(|i| !i.unassigned)
-                .filter_map(|i| {
-                    if !i.endpoint.is_empty() {
-                        Some(i.endpoint.clone())
-                    } else if !i.at.is_empty() {
-                        Some(format!("{}:7431", i.at.split(':').next().unwrap_or(&i.at)))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            if !own_addrs.is_empty() {
-                self.agree_to(self.public.keyhash, own_addrs);
-            }
-        }
         // Rebuild `known` from restored contacts AND carried grandpatron keys
-        // before waking `horizon` so every subnet's topology verifies cleanly
-        // [bench, 2026-11-30].
+        // before waking `horizon` so every subnet's topology verifies cleanly.
         self.sync_known_from_contacts();
         if let Some(board_bytes) = extras.boards {
             self.restore_board(&board_bytes);
@@ -1574,38 +1550,22 @@ impl Client {
             records: self.archive.records().map(|r| r.bytes.clone()).collect(),
             store: self.store_for_peer(),
             provider: None,
-            agreed: self
-                .payload
-                .agreed
-                .iter()
-                .map(|(k, v)| (*k, v.clone()))
-                .collect(),
+            agreed: Vec::new(),
             threads: Vec::new(),
-            extras: backup::BackupExtras {
-                carried: self
-                    .payload
-                    .carried
-                    .iter()
-                    .map(|(k, v)| (*k, v.clone()))
-                    .collect(),
-                serving_at: self
-                    .payload
-                    .serving_at
-                    .iter()
-                    .map(|(k, v)| (*k, *v))
-                    .collect(),
-                ..Default::default()
-            },
+            extras: backup::BackupExtras::default(),
         };
         backup::export(&contents, &backup::Wrap::identity(), root)
     }
 
-    /// The store as a peer blob carries it: without the sealed captures
-    /// of others and without what this client holds for its own peers.
+    /// The store as a peer blob carries it: contacts, records, and own-capture
+    /// metadata only — without sealed captures of others, blobs held for peers,
+    /// operator instances (host keys/enrolment tokens), or invitation records.
     pub(super) fn store_for_peer(&self) -> ClientStore {
         let mut store = self.store.clone();
         store.sealed.clear();
         store.held_for.clear();
+        store.operator_instances.clear();
+        store.invited.clear();
         store
     }
 

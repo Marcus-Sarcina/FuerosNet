@@ -226,10 +226,36 @@ impl std::fmt::Display for Failure {
 /// Method 0 was Argon2id over a passphrase; retired, never reused.
 const WRAP_IDENTITY: u64 = 1;
 
+/// Maximum number of DM thread files carried inside one backup envelope.
+pub const MAX_BACKUP_THREADS: usize = 1024;
+/// Maximum aggregate byte size of DM thread payloads inside one backup
+/// envelope (16 MiB), bounding memory on export and import.
+pub const MAX_BACKUP_THREAD_BYTES: usize = 16 * 1024 * 1024;
+
+fn threads_within_bounds(threads: &ThreadSnapshot) -> bool {
+    if threads.len() > MAX_BACKUP_THREADS {
+        return false;
+    }
+    let mut total: usize = 0;
+    for (name, bytes) in threads {
+        total = match total
+            .checked_add(name.len())
+            .and_then(|t| t.checked_add(bytes.len()))
+        {
+            Some(t) if t <= MAX_BACKUP_THREAD_BYTES => t,
+            _ => return false,
+        };
+    }
+    true
+}
+
 /// Write a backup: a random data key over the payload, the data key
 /// wrapped under the KEK `wrap` derives from `root`, and the KEK kept
 /// nowhere.
 pub fn export(contents: &Contents, wrap: &Wrap, root: &[u8]) -> Result<Vec<u8>, Failure> {
+    if !threads_within_bounds(&contents.threads) {
+        return Err(Failure::Contents);
+    }
     let rng = SystemRandom::new();
     let mut data_key = [0u8; 32];
     let (mut wrap_nonce, mut body_nonce) = ([0u8; 12], [0u8; 12]);
@@ -361,18 +387,9 @@ fn decode_header(b: &[u8]) -> Result<(Wrap, [u8; 12], [u8; 12]), Failure> {
 /// another device of the identity carries as they are.
 pub(crate) fn encode_contents(c: &Contents) -> Vec<u8> {
     let mut out = Vec::new();
-    let len = if !c.extras.is_empty() {
-        8
-    } else if !c.threads.is_empty() {
-        7
-    } else if !c.agreed.is_empty() {
-        6
-    } else {
-        5
-    };
-    emit_array_head(&mut out, len);
+    emit_array_head(&mut out, 8);
     // the first slot held the seeds until 2026-10-24; it is written empty,
-    // so the layout a reader of either day expects is the one it meets
+    // so the layout is fixed and never carries seeds
     emit_array_head(&mut out, 0);
     emit_array_head(&mut out, c.records.len());
     for r in &c.records {
@@ -387,28 +404,22 @@ pub(crate) fn encode_contents(c: &Contents) -> Vec<u8> {
         Some(k) => emit_bstr(&mut out, k),
         None => emit_array_head(&mut out, 0),
     }
-    if len >= 6 {
-        emit_array_head(&mut out, c.agreed.len());
-        for (node, addrs) in &c.agreed {
-            emit_array_head(&mut out, 2);
-            emit_bstr(&mut out, node);
-            emit_array_head(&mut out, addrs.len());
-            for a in addrs {
-                emit_tstr(&mut out, a);
-            }
+    emit_array_head(&mut out, c.agreed.len());
+    for (node, addrs) in &c.agreed {
+        emit_array_head(&mut out, 2);
+        emit_bstr(&mut out, node);
+        emit_array_head(&mut out, addrs.len());
+        for a in addrs {
+            emit_tstr(&mut out, a);
         }
     }
-    if len >= 7 {
-        emit_array_head(&mut out, c.threads.len());
-        for (name, bytes) in &c.threads {
-            emit_array_head(&mut out, 2);
-            emit_tstr(&mut out, name);
-            emit_bstr(&mut out, bytes);
-        }
+    emit_array_head(&mut out, c.threads.len());
+    for (name, bytes) in &c.threads {
+        emit_array_head(&mut out, 2);
+        emit_tstr(&mut out, name);
+        emit_bstr(&mut out, bytes);
     }
-    if len >= 8 {
-        encode_extras(&mut out, &c.extras);
-    }
+    encode_extras(&mut out, &c.extras);
     out
 }
 
@@ -562,22 +573,13 @@ fn decode_extras(b: &[u8], it: &Item) -> Option<BackupExtras> {
 pub(crate) fn decode_contents(b: &[u8]) -> Option<Contents> {
     let item = parse_all(b).ok()?;
     let Item::Array(f) = &item else { return None };
-    // four fields is the shape written before the owner was named; five
-    // before agreed serving nodes were carried; six before DM threads;
-    // seven before multi-subnet extras.
-    let (s, r, st, p, o, ag, th, ex) = match f.as_slice() {
-        [s, r, st, p] => (s, r, st, p, None, None, None, None),
-        [s, r, st, p, o] => (s, r, st, p, Some(o), None, None, None),
-        [s, r, st, p, o, ag] => (s, r, st, p, Some(o), Some(ag), None, None),
-        [s, r, st, p, o, ag, th] => (s, r, st, p, Some(o), Some(ag), Some(th), None),
-        [s, r, st, p, o, ag, th, ex] => (s, r, st, p, Some(o), Some(ag), Some(th), Some(ex)),
-        _ => return None,
+    let [s, r, st, p, o, ag, th, ex] = f.as_slice() else {
+        return None;
     };
     let owner = match o {
-        None => None,
-        Some(Item::Array(a)) if a.is_empty() => None,
-        Some(it @ Item::Bytes(_)) => Some(raw(b, it).ok()?.try_into().ok()?),
-        Some(_) => return None,
+        Item::Array(a) if a.is_empty() => None,
+        it @ Item::Bytes(_) => Some(raw(b, it).ok()?.try_into().ok()?),
+        _ => return None,
     };
     // a blob that carries seeds is from before the identity became the
     // key, and what it carries is refused with it: the identity enters a
@@ -593,44 +595,47 @@ pub(crate) fn decode_contents(b: &[u8]) -> Option<Contents> {
         Item::Bytes(_) => Some(raw(b, p).ok()?),
         _ => return None,
     };
-    let mut agreed = Vec::new();
-    if let Some(ag) = ag {
-        let Item::Array(pairs) = ag else { return None };
-        for pair in pairs {
-            let Item::Array(kv) = pair else { return None };
-            if kv.len() != 2 {
-                return None;
-            }
-            let node: crate::Keyhash = raw(b, &kv[0]).ok()?.try_into().ok()?;
-            let Item::Array(aa) = &kv[1] else { return None };
-            let mut addrs = Vec::with_capacity(aa.len());
-            for a in aa {
-                let Item::Text(r) = a else { return None };
-                addrs.push(std::str::from_utf8(&b[r.clone()]).ok()?.to_string());
-            }
-            agreed.push((node, addrs));
-        }
-    }
-    let mut threads = Vec::new();
-    if let Some(th) = th {
-        let Item::Array(entries) = th else {
+    let Item::Array(pairs) = ag else { return None };
+    let mut agreed = Vec::with_capacity(pairs.len());
+    for pair in pairs {
+        let Item::Array(kv) = pair else { return None };
+        if kv.len() != 2 {
             return None;
-        };
-        for entry in entries {
-            let Item::Array(kv) = entry else { return None };
-            if kv.len() != 2 {
-                return None;
-            }
-            let Item::Text(nr) = &kv[0] else { return None };
-            let name = std::str::from_utf8(&b[nr.clone()]).ok()?.to_string();
-            let bytes = raw(b, &kv[1]).ok()?;
-            threads.push((name, bytes));
         }
+        let node: crate::Keyhash = raw(b, &kv[0]).ok()?.try_into().ok()?;
+        let Item::Array(aa) = &kv[1] else { return None };
+        let mut addrs = Vec::with_capacity(aa.len());
+        for a in aa {
+            let Item::Text(r) = a else { return None };
+            addrs.push(std::str::from_utf8(&b[r.clone()]).ok()?.to_string());
+        }
+        agreed.push((node, addrs));
     }
-    let extras = match ex {
-        Some(it) => decode_extras(b, it)?,
-        None => BackupExtras::default(),
+    let Item::Array(entries) = th else {
+        return None;
     };
+    if entries.len() > MAX_BACKUP_THREADS {
+        return None;
+    }
+    let mut threads = Vec::with_capacity(entries.len());
+    let mut thread_bytes: usize = 0;
+    for entry in entries {
+        let Item::Array(kv) = entry else { return None };
+        if kv.len() != 2 {
+            return None;
+        }
+        let Item::Text(nr) = &kv[0] else { return None };
+        let name = std::str::from_utf8(&b[nr.clone()]).ok()?.to_string();
+        let bytes = raw(b, &kv[1]).ok()?;
+        thread_bytes = thread_bytes
+            .checked_add(name.len())
+            .and_then(|t| t.checked_add(bytes.len()))?;
+        if thread_bytes > MAX_BACKUP_THREAD_BYTES {
+            return None;
+        }
+        threads.push((name, bytes));
+    }
+    let extras = decode_extras(b, ex)?;
     Some(Contents {
         owner,
         records,

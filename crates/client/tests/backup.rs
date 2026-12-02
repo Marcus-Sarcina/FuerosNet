@@ -496,118 +496,102 @@ fn a_store_written_before_locators_were_kept_still_opens() {
         },
     );
     st.invited.insert([9u8; 32], "67.205.185.130:7431".into());
-    let seven = st.encode();
-    let back = ClientStore::decode(&seven).expect("the current shape opens");
+    let encoded = st.encode();
+    let back = ClientStore::decode(&encoded).expect("the current shape opens");
     assert_eq!(
         back, st,
         "and round-trips, contacts, direct hints, held blobs, the default alias, the placements, the transfers, the operator instances and the invitations included"
     );
 
-    // the same store as the earlier shapes wrote it: the first six
-    // collections, no seventh; the first seven, before profiles were
-    // kept (2026-10-15); the first nine, before the direct hints and the
-    // blobs held for peers (2026-10-24)
-    let items = rhtn_codec::cbor::array_item_ranges(&seven, 0).unwrap();
-    assert_eq!(items.len(), 16);
-    // the fourteen-shape, before operator instances and invitations
-    // (2026-11-30): opens with none, its transfers kept
-    let mut fourteen_shape = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut fourteen_shape, 14);
-    for r in &items[..14] {
-        fourteen_shape.extend_from_slice(&seven[r.clone()]);
-    }
-    let opened = ClientStore::decode(&fourteen_shape).expect("the fourteen-shape opens");
-    assert_eq!(opened.transfers, st.transfers, "with its transfers");
-    assert!(
-        opened.operator_instances.is_empty(),
-        "and no operator instances"
-    );
-    assert!(opened.invited.is_empty(), "and no invitations");
-    // the thirteen-shape, before the transfers (2026-11-28): opens with
-    // none, its placements kept
-    let mut thirteen_shape = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut thirteen_shape, 13);
-    for r in &items[..13] {
-        thirteen_shape.extend_from_slice(&seven[r.clone()]);
-    }
-    let opened = ClientStore::decode(&thirteen_shape).expect("the thirteen-shape opens");
-    assert_eq!(opened.placements, st.placements, "with its placements");
-    assert!(opened.transfers.is_empty(), "and no transfers");
-    // the twelve-shape, before the placements (2026-11-20): opens with
-    // none, its name kept
-    let mut twelve_shape = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut twelve_shape, 12);
-    for r in &items[..12] {
-        twelve_shape.extend_from_slice(&seven[r.clone()]);
-    }
-    let opened = ClientStore::decode(&twelve_shape).expect("the twelve-shape opens");
-    assert_eq!(opened.default_alias, st.default_alias, "with its name");
-    assert!(opened.placements.is_empty(), "and no placements");
-    // the eleven-shape, before the default alias (2026-10-29): opens with
-    // no name
-    let mut eleven_shape = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut eleven_shape, 11);
-    for r in &items[..11] {
-        eleven_shape.extend_from_slice(&seven[r.clone()]);
-    }
-    let opened = ClientStore::decode(&eleven_shape).expect("the eleven-shape opens");
-    assert_eq!(opened.held_for, st.held_for, "with its held blobs");
-    assert!(
-        opened.default_alias.is_none(),
-        "and no name, as that client kept none"
-    );
     // and a store with no name encodes null there and round-trips
     let mut unnamed = st.clone();
     unnamed.default_alias = None;
     assert_eq!(ClientStore::decode(&unnamed.encode()), Some(unnamed));
-    let mut nine_shape = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut nine_shape, 9);
-    for r in &items[..9] {
-        nine_shape.extend_from_slice(&seven[r.clone()]);
+
+    // Only the current 16-field shape opens; truncated shapes are refused.
+    let items = rhtn_codec::cbor::array_item_ranges(&encoded, 0).unwrap();
+    assert_eq!(items.len(), 16);
+    for len in [14, 13, 11, 7, 6, 5] {
+        let mut short = Vec::new();
+        rhtn_codec::encode::emit_array_head(&mut short, len);
+        for r in &items[..len] {
+            short.extend_from_slice(&encoded[r.clone()]);
+        }
+        assert!(
+            ClientStore::decode(&short).is_none(),
+            "truncated {len}-field store must be refused"
+        );
     }
-    let opened = ClientStore::decode(&nine_shape).expect("the nine-shape opens");
-    assert_eq!(opened.contacts, st.contacts, "with its contacts");
+}
+
+/// **A peer backup carries contacts and records only** (design §6.3):
+/// operator instances (host keys, enrolment tokens), invitations, provider
+/// credentials, DM threads, sealed captures, and serving-node agreements
+/// never leave to a peer. `OperatorInstance::fmt(Debug)` redacts `token`,
+/// and oversized DM thread snapshots are refused on export.
+#[test]
+fn peer_backup_excludes_operator_secrets_and_threads_are_bounded() {
+    let mut c = fresh("alice", 1_790_000_000_000);
+    let inst = rhtn_model::OperatorInstance {
+        at: "203.0.113.10:7449".into(),
+        subnet: Some("a".repeat(64)),
+        label: "Secret Node".into(),
+        provider: "digitalocean".into(),
+        remote_id: "999".into(),
+        runner: 3,
+        unassigned: false,
+        endpoint: "203.0.113.10:7431".into(),
+        asn: Some(14061),
+        zone: "nyc1".into(),
+        host_key: Some("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsecret".into()),
+        token: Some("super-secret-enrolment-token-64hex".into()),
+        visited_ms: 1_800_000_000_000,
+    };
+    // OperatorInstance Debug must redact `token`.
+    let dbg = format!("{inst:?}");
     assert!(
-        opened.direct_hints.is_empty(),
-        "and no hints, as that client kept none"
+        !dbg.contains("super-secret-enrolment-token-64hex"),
+        "Debug output must not leak token: {dbg}"
     );
-    assert!(opened.held_for.is_empty());
-    // and the ten-shape, which ran on the bench for an afternoon: the hints
-    // and no held blobs
-    let mut ten_shape = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut ten_shape, 10);
-    for r in &items[..10] {
-        ten_shape.extend_from_slice(&seven[r.clone()]);
-    }
-    let opened = ClientStore::decode(&ten_shape).expect("the ten-shape opens");
-    assert_eq!(opened.direct_hints, st.direct_hints, "with its hints");
-    assert!(opened.held_for.is_empty());
-    let mut seven_shape = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut seven_shape, 7);
-    for r in &items[..7] {
-        seven_shape.extend_from_slice(&seven[r.clone()]);
-    }
-    let opened = ClientStore::decode(&seven_shape).expect("the seven-shape opens");
-    assert_eq!(opened.contacts, st.contacts, "with its contacts");
-    assert!(opened.profiles.is_empty());
-    let mut six = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut six, 6);
-    for r in &items[..6] {
-        six.extend_from_slice(&seven[r.clone()]);
-    }
-    let opened = ClientStore::decode(&six).expect("the earlier shape opens");
-    assert_eq!(opened.records, st.records);
+    assert!(dbg.contains("[redacted]"), "Debug redacts token: {dbg}");
+
+    c.remember_operator_instance(inst);
+    c.remember_invited(kh("bob"), "203.0.113.10:7431".into());
+    c.provider_credential = Some(b"provider-api-token".to_vec());
+    c.agree_to(kh("alice"), vec!["203.0.113.10:7431".into()]);
+    c.payload
+        .carried
+        .insert(kh("bob"), id("bob").public.key_material());
+    c.payload.serving_at.insert(kh("alice"), kh("alice"));
+
+    let blob = c.export_for_peer().expect("export for peer");
+    let opened = backup::import(&blob, &root("alice")).expect("opens under alice");
     assert!(
-        opened.contacts.is_empty(),
-        "nothing held, as that client held nothing"
+        opened.store.operator_instances.is_empty(),
+        "operator instances must never leave in a peer backup"
     );
-    // and a shape that is neither is not a store
-    let mut five = Vec::new();
-    rhtn_codec::encode::emit_array_head(&mut five, 5);
-    for r in &items[..5] {
-        five.extend_from_slice(&seven[r.clone()]);
-    }
-    assert!(ClientStore::decode(&five).is_none());
+    assert!(
+        opened.store.invited.is_empty(),
+        "invited map must never leave in a peer backup"
+    );
+    assert!(opened.store.sealed.is_empty(), "sealed captures excluded");
+    assert!(opened.store.held_for.is_empty(), "peer deposits excluded");
+    assert!(opened.provider.is_none(), "provider credential excluded");
+    assert!(opened.threads.is_empty(), "DM threads excluded");
+    assert!(opened.agreed.is_empty(), "agreed nodes excluded");
+    assert!(opened.extras.carried.is_empty(), "carried keys excluded");
+    assert!(opened.extras.serving_at.is_empty(), "serving_at excluded");
+
+    // Oversized DM thread snapshot is refused on export.
+    let too_big = vec![(
+        "huge.thread".into(),
+        vec![0u8; backup::MAX_BACKUP_THREAD_BYTES + 1],
+    )];
+    assert_eq!(
+        c.export_with_threads(too_big),
+        Err(Failure::Contents),
+        "thread snapshot exceeding MAX_BACKUP_THREAD_BYTES must be refused"
+    );
 }
 
 /// **Backup restore brings back serving-node agreements, in-memory `known`
@@ -657,31 +641,6 @@ fn backup_restore_recovers_agreed_nodes_known_contacts_and_dm_threads() {
             .iter()
             .any(|k| k.keyhash == bob.public.keyhash),
         "install re-derives `known` from restored contacts immediately"
-    );
-
-    // Pre-6-field operator backup fallback: empty `agreed` with an assigned
-    // operator instance in `ClientStore` still recovers the operator's own
-    // serving agreement.
-    let mut legacy = fresh("alice", 1_790_000_000_000);
-    let (mut old_contents, _) = legacy.import(&blob).expect("import");
-    old_contents.agreed.clear();
-    old_contents.store.operator_instances.insert(
-        "137.184.194.43".into(),
-        rhtn_model::OperatorInstance {
-            at: "137.184.194.43".into(),
-            label: "137.184.194.43".into(),
-            endpoint: "137.184.194.43:7431".into(),
-            provider: "digitalocean".into(),
-            remote_id: "12345".into(),
-            unassigned: false,
-            ..Default::default()
-        },
-    );
-    legacy.install(old_contents).expect("legacy install");
-    assert_eq!(
-        legacy.agreed(),
-        vec![(node_kh, vec!["137.184.194.43:7431".to_string()])],
-        "legacy 5-field operator backup falls back to operator_instances"
     );
 }
 
