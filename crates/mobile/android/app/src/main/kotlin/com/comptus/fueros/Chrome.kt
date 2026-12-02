@@ -90,6 +90,13 @@ object Chrome {
             /** The identity that holds this subnet, whose colour the orb takes. */
             val by: String = "",
         ) : Rung()
+
+        /**
+         * **Second-patron indicator orb** (PRD-04) [author, 2026-12-02]:
+         * placed directly beneath the focused identity's active subnet orb
+         * whenever it stands under a single patron, wearing a yellow `!`.
+         */
+        data class SecondPatron(val by: String) : Rung()
     }
 
     /**
@@ -117,14 +124,30 @@ object Chrome {
 
     /**
      * The rail, in order: direct messages and meeting pinned, a divider,
-     * then the subnets as the kernel gave them.
+     * then the subnets as the kernel gave them — inserting the second-patron
+     * indicator orb directly beneath the focused identity's active subnet orb
+     * when [suggestSecondPatronFor] is non-null [author, 2026-12-02].
      */
-    fun rail(unseenDirect: Int, subnets: List<Rung.Subnet>): List<Rung> =
+    fun rail(
+        unseenDirect: Int,
+        subnets: List<Rung.Subnet>,
+        suggestSecondPatronFor: String? = null,
+    ): List<Rung> =
         buildList {
             add(Rung.Direct(unseenDirect))
             add(Rung.Meet)
-            if (subnets.isNotEmpty()) add(Rung.Divider)
-            addAll(subnets)
+            if (subnets.isNotEmpty() || suggestSecondPatronFor != null) add(Rung.Divider)
+            var placed = false
+            for (s in subnets) {
+                add(s)
+                if (!placed && suggestSecondPatronFor != null && (s.by == suggestSecondPatronFor || s.by.isEmpty())) {
+                    add(Rung.SecondPatron(suggestSecondPatronFor))
+                    placed = true
+                }
+            }
+            if (!placed && suggestSecondPatronFor != null) {
+                add(Rung.SecondPatron(suggestSecondPatronFor))
+            }
         }
 
     /**
@@ -159,6 +182,7 @@ object Chrome {
             }
             who + standing + count(rung.unseen)
         }
+        is Rung.SecondPatron -> "Single patron warning, consider a second adoption"
     }
 
     private fun count(n: Int): String = when {
@@ -270,13 +294,13 @@ object Chrome {
     /** The foot: this person's own name, and what the bar says it does. */
     /**
      * **A person's colour** [author, 2026-11-23: *"in a characteristic
-     * color"*]: the palette's entry chosen for them, else the one their
-     * key gives them — its first byte, over the palette — so a party keeps
-     * one colour without anybody choosing it.
+     * color"*]: the muted contact variant of the hue chosen for them in the
+     * active global palette [author, 2026-12-02], else the one their key
+     * gives them — its first byte, over the palette — so a party keeps one
+     * colour without anybody choosing it.
      */
     fun personColour(chosen: String?, key: String): Pair<String, Int> =
-        Palette.IDENTITY.firstOrNull { it.first == chosen }
-            ?: Palette.IDENTITY[(key.take(2).toIntOrNull(16) ?: 0) % Palette.IDENTITY.size]
+        Palette.resolveContactHue(chosen, key)
 
     /** **How much of a person's colour their bubbles wear** over the
      *  ground: a low-saturation version of it, under which ink still reads. */

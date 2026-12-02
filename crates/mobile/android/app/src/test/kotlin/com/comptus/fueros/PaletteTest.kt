@@ -86,6 +86,10 @@ class PaletteTest {
             "a count must be readable on its own ground",
             Palette.contrast(Palette.RAIL_INK, Palette.COUNT) >= Palette.FLOOR,
         )
+        assertTrue(
+            "the second-patron exclamation mark must read on its orb",
+            Palette.contrast(Palette.ALERT, Palette.RAIL_ORB) >= Palette.FLOOR,
+        )
         // a crown is a graphic rather than text, so 3:1 is its floor
         for (c in listOf(Palette.GOLD, Palette.SILVER)) {
             assertTrue(

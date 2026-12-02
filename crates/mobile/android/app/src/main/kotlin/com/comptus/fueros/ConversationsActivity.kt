@@ -64,6 +64,7 @@ class ConversationsActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        colours = Identities.identityColours(this)
         Gateway.bind(sink)
         val focused = Identities.focused()
         if (Gateway.contactsHeld().any { it.by == focused && (it.row.alias.isNullOrEmpty() || !it.row.sealable) }) {
@@ -160,7 +161,7 @@ class ConversationsActivity : Activity() {
         return " · " + Identities.label(h)
     }
 
-    private val colours: Map<String, Int> by lazy { Identities.identityColours(this) }
+    private var colours: Map<String, Int> = emptyMap()
     private val loading = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()

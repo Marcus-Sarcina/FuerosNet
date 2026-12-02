@@ -115,6 +115,7 @@ class ConversationActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        colours = Identities.identityColours(this)
         Gateway.bind(sink)
         // the thread is read when it is opened, its newest page first
         val (b, p) = Pair(by, peerKey)
@@ -254,7 +255,7 @@ class ConversationActivity : Activity() {
         }
     }
 
-    private val colours: Map<String, Int> by lazy { Identities.identityColours(this) }
+    private var colours: Map<String, Int> = emptyMap()
 
     /** The honest tail on an outgoing bubble: what the kernel told us, and
      *  nothing it did not — *sent* is accepted for carriage, never read. */

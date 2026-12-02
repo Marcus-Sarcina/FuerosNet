@@ -68,20 +68,72 @@ object Tokens {
         const val GOLD = 0xFFD9A441.toInt()
         /** a silver circlet: a subordinate held here */
         const val SILVER = 0xFFC2C8CF.toInt()
+        /** a yellow exclamation mark: the second-patron indicator orb */
+        const val ALERT = 0xFFF5D042.toInt()
         const val RULE_ONLY = 0xFF6E757E.toInt()
     }
 
-    /** An identity's colours, in the order a new identity takes them. */
-    val IDENTITY: List<Pair<String, Int>> = listOf(
-        "Red" to 0xFFB3362F.toInt(),
-        "Green" to 0xFF287047.toInt(),
-        "Purple" to 0xFF6A3FA0.toInt(),
-        "Blue" to 0xFF2F5FB3.toInt(),
-        "Orange" to 0xFF944C16.toInt(),
-        "Teal" to 0xFF1B6D6D.toInt(),
-        "Pink" to 0xFFA8356E.toInt(),
-        "Slate" to 0xFF4F5B66.toInt(),
+    /** One hue in a global palette: full-chroma for own identities, muted for contacts. */
+    data class Swatch(val name: String, val full: Int, val muted: Int)
+
+    /** Global `standard` palette (24 distinct hues). */
+    val STANDARD: List<Swatch> = listOf(
+        Swatch("Red", 0xFFAE2E2C.toInt(), 0xFF834E49.toInt()),
+        Swatch("Green", 0xFF217235.toInt(), 0xFF46654A.toInt()),
+        Swatch("Purple", 0xFF6A48AD.toInt(), 0xFF5F547E.toInt()),
+        Swatch("Blue", 0xFF2162B3.toInt(), 0xFF466084.toInt()),
+        Swatch("Orange", 0xFF8C4E21.toInt(), 0xFF785239.toInt()),
+        Swatch("Teal", 0xFF216D6B.toInt(), 0xFF386563.toInt()),
+        Swatch("Pink", 0xFFA0346F.toInt(), 0xFF7C4F64.toInt()),
+        Swatch("Slate", 0xFF4B5A65.toInt(), 0xFF4D555B.toInt()),
+        Swatch("Crimson", 0xFFA92747.toInt(), 0xFF804A51.toInt()),
+        Swatch("Coral", 0xFFA04221.toInt(), 0xFF815141.toInt()),
+        Swatch("Amber", 0xFF815621.toInt(), 0xFF725636.toInt()),
+        Swatch("Ochre", 0xFF755D21.toInt(), 0xFF695A39.toInt()),
+        Swatch("Olive", 0xFF616221.toInt(), 0xFF5B5C3A.toInt()),
+        Swatch("Moss", 0xFF496921.toInt(), 0xFF506040.toInt()),
+        Swatch("Emerald", 0xFF217052.toInt(), 0xFF3E6654.toInt()),
+        Swatch("Jade", 0xFF216F60.toInt(), 0xFF3B665C.toInt()),
+        Swatch("Cyan", 0xFF216C76.toInt(), 0xFF37646B.toInt()),
+        Swatch("Cerulean", 0xFF216A82.toInt(), 0xFF386374.toInt()),
+        Swatch("Cobalt", 0xFF216694.toInt(), 0xFF3C617C.toInt()),
+        Swatch("Indigo", 0xFF474FB6.toInt(), 0xFF4E5681.toInt()),
+        Swatch("Violet", 0xFF7B41A1.toInt(), 0xFF685179.toInt()),
+        Swatch("Orchid", 0xFF893A91.toInt(), 0xFF6F4F72.toInt()),
+        Swatch("Magenta", 0xFF943580.toInt(), 0xFF754D6A.toInt()),
+        Swatch("Rose", 0xFFA32B5D.toInt(), 0xFF7D4B5A.toInt()),
     )
+
+    /** Global `colourblind` palette (24 distinct hues). */
+    val COLOURBLIND: List<Swatch> = listOf(
+        Swatch("Cobalt", 0xFF215BAD.toInt(), 0xFF435A7D.toInt()),
+        Swatch("Ochre", 0xFF785721.toInt(), 0xFF6A5639.toInt()),
+        Swatch("Teal", 0xFF216A69.toInt(), 0xFF396261.toInt()),
+        Swatch("Vermilion", 0xFFA23821.toInt(), 0xFF7E4E42.toInt()),
+        Swatch("Plum", 0xFF893A80.toInt(), 0xFF6E4D69.toInt()),
+        Swatch("Cerulean", 0xFF216889.toInt(), 0xFF3C6275.toInt()),
+        Swatch("Bronze", 0xFF794721.toInt(), 0xFF674A36.toInt()),
+        Swatch("Slate", 0xFF485460.toInt(), 0xFF494F56.toInt()),
+        Swatch("Navy", 0xFF213A72.toInt(), 0xFF313F5C.toInt()),
+        Swatch("Royal", 0xFF444AAC.toInt(), 0xFF4A507A.toInt()),
+        Swatch("Sky", 0xFF3F6A78.toInt(), 0xFF426570.toInt()),
+        Swatch("Petrol", 0xFF21565C.toInt(), 0xFF2C5054.toInt()),
+        Swatch("Pine", 0xFF215B4D.toInt(), 0xFF33534A.toInt()),
+        Swatch("Spruce", 0xFF214C37.toInt(), 0xFF2E4639.toInt()),
+        Swatch("Gold", 0xFF745D21.toInt(), 0xFF685B3B.toInt()),
+        Swatch("Olive", 0xFF5F5A21.toInt(), 0xFF57553A.toInt()),
+        Swatch("Amber", 0xFF835521.toInt(), 0xFF725639.toInt()),
+        Swatch("Rust", 0xFF793C21.toInt(), 0xFF654233.toInt()),
+        Swatch("Wine", 0xFF772139.toInt(), 0xFF5C333B.toInt()),
+        Swatch("Berry", 0xFF932D69.toInt(), 0xFF72475D.toInt()),
+        Swatch("Orchid", 0xFF7A4190.toInt(), 0xFF674F70.toInt()),
+        Swatch("Violet", 0xFF54328E.toInt(), 0xFF493F65.toInt()),
+        Swatch("Umber", 0xFF5D3821.toInt(), 0xFF4C3C32.toInt()),
+        Swatch("Graphite", 0xFF39484C.toInt(), 0xFF394346.toInt()),
+    )
+
+    /** Default identity colours (Standard palette, full-chroma). */
+    val IDENTITY: List<Pair<String, Int>> = STANDARD.map { it.name to it.full }
 
     /** Which ink goes on which surface, declared. */
     val DRAWN: List<Pair<String, String>> = listOf(

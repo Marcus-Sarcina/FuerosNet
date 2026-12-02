@@ -32,6 +32,22 @@ object Backup {
      */
     fun prompting(where: String?, present: Boolean): Boolean = where == null || !present
 
+    /** Seven-day cooldown between taking a backup and re-showing the Home button. */
+    const val COOLDOWN_MS: Long = 7L * 24 * 60 * 60 * 1000
+
+    /**
+     * **What the Home backup button says, or null while hidden**
+     * [author, 2026-12-02]: `"Make a Backup"` before any backup is taken,
+     * hidden for 7 days after a backup is taken, and `"Refresh your Backup"`
+     * when it returns (or if the stored backup file is no longer reachable).
+     */
+    fun buttonLabel(lastBackupMs: Long?, nowMs: Long, present: Boolean = true): String? = when {
+        lastBackupMs == null -> "Make a Backup"
+        !present -> "Refresh your Backup"
+        nowMs - lastBackupMs < COOLDOWN_MS -> null
+        else -> "Refresh your Backup"
+    }
+
     /**
      * **What the prompt says**, from [Disclosure] rather than from here:
      * the words are the author's and fixed by the kind of thing being

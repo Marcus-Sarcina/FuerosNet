@@ -51,15 +51,107 @@
   --rail-count: #3E1A17;  /* an unseen count's own ground, on an orb */
   --rail-gold: #D9A441;  /* a golden circlet: a node run here, the full crown a root */
   --rail-silver: #C2C8CF;  /* a silver circlet: a subordinate held here */
+  --rail-alert: #F5D042;  /* a yellow exclamation mark: the second-patron indicator orb */
   --rail-rule-only: #6E757E;
-  --identity-red: #B3362F;
-  --identity-green: #287047;
-  --identity-purple: #6A3FA0;
-  --identity-blue: #2F5FB3;
-  --identity-orange: #944C16;
-  --identity-teal: #1B6D6D;
-  --identity-pink: #A8356E;
-  --identity-slate: #4F5B66;
+  --identity-red: #AE2E2C;
+  --contact-red: #834E49;
+  --identity-green: #217235;
+  --contact-green: #46654A;
+  --identity-purple: #6A48AD;
+  --contact-purple: #5F547E;
+  --identity-blue: #2162B3;
+  --contact-blue: #466084;
+  --identity-orange: #8C4E21;
+  --contact-orange: #785239;
+  --identity-teal: #216D6B;
+  --contact-teal: #386563;
+  --identity-pink: #A0346F;
+  --contact-pink: #7C4F64;
+  --identity-slate: #4B5A65;
+  --contact-slate: #4D555B;
+  --identity-crimson: #A92747;
+  --contact-crimson: #804A51;
+  --identity-coral: #A04221;
+  --contact-coral: #815141;
+  --identity-amber: #815621;
+  --contact-amber: #725636;
+  --identity-ochre: #755D21;
+  --contact-ochre: #695A39;
+  --identity-olive: #616221;
+  --contact-olive: #5B5C3A;
+  --identity-moss: #496921;
+  --contact-moss: #506040;
+  --identity-emerald: #217052;
+  --contact-emerald: #3E6654;
+  --identity-jade: #216F60;
+  --contact-jade: #3B665C;
+  --identity-cyan: #216C76;
+  --contact-cyan: #37646B;
+  --identity-cerulean: #216A82;
+  --contact-cerulean: #386374;
+  --identity-cobalt: #216694;
+  --contact-cobalt: #3C617C;
+  --identity-indigo: #474FB6;
+  --contact-indigo: #4E5681;
+  --identity-violet: #7B41A1;
+  --contact-violet: #685179;
+  --identity-orchid: #893A91;
+  --contact-orchid: #6F4F72;
+  --identity-magenta: #943580;
+  --contact-magenta: #754D6A;
+  --identity-rose: #A32B5D;
+  --contact-rose: #7D4B5A;
+}
+
+:root[data-palette="colourblind"] {
+  --identity-cobalt: #215BAD;
+  --contact-cobalt: #435A7D;
+  --identity-ochre: #785721;
+  --contact-ochre: #6A5639;
+  --identity-teal: #216A69;
+  --contact-teal: #396261;
+  --identity-vermilion: #A23821;
+  --contact-vermilion: #7E4E42;
+  --identity-plum: #893A80;
+  --contact-plum: #6E4D69;
+  --identity-cerulean: #216889;
+  --contact-cerulean: #3C6275;
+  --identity-bronze: #794721;
+  --contact-bronze: #674A36;
+  --identity-slate: #485460;
+  --contact-slate: #494F56;
+  --identity-navy: #213A72;
+  --contact-navy: #313F5C;
+  --identity-royal: #444AAC;
+  --contact-royal: #4A507A;
+  --identity-sky: #3F6A78;
+  --contact-sky: #426570;
+  --identity-petrol: #21565C;
+  --contact-petrol: #2C5054;
+  --identity-pine: #215B4D;
+  --contact-pine: #33534A;
+  --identity-spruce: #214C37;
+  --contact-spruce: #2E4639;
+  --identity-gold: #745D21;
+  --contact-gold: #685B3B;
+  --identity-olive: #5F5A21;
+  --contact-olive: #57553A;
+  --identity-amber: #835521;
+  --contact-amber: #725639;
+  --identity-rust: #793C21;
+  --contact-rust: #654233;
+  --identity-wine: #772139;
+  --contact-wine: #5C333B;
+  --identity-berry: #932D69;
+  --contact-berry: #72475D;
+  --identity-orchid: #7A4190;
+  --contact-orchid: #674F70;
+  --identity-violet: #54328E;
+  --contact-violet: #493F65;
+  --identity-umber: #5D3821;
+  --contact-umber: #4C3C32;
+  --identity-graphite: #39484C;
+  --contact-graphite: #394346;
 }
 
 :root[data-mode="light"] {

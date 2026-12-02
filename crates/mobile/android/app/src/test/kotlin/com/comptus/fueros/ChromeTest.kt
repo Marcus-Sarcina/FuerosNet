@@ -59,6 +59,18 @@ class ChromeTest {
         // and an empty scroll is a line about nothing
         val bare = Chrome.rail(unseenDirect = 0, subnets = emptyList())
         assertEquals(listOf(Chrome.Rung.Direct(0), Chrome.Rung.Meet), bare)
+
+        // **second-patron indicator orb sits directly beneath the focused identity's active subnet orb**
+        val withWarning = Chrome.rail(
+            unseenDirect = 0,
+            subnets = listOf(
+                Chrome.Rung.Subnet(sub, "Allotments", 0, Chrome.Crown.NONE, by = "id1"),
+                Chrome.Rung.Subnet("9b2c", "Other", 0, Chrome.Crown.NONE, by = "id2"),
+            ),
+            suggestSecondPatronFor = "id1",
+        )
+        assertEquals(Chrome.Rung.SecondPatron("id1"), withWarning[4])
+        assertEquals("9b2c", (withWarning[5] as Chrome.Rung.Subnet).id)
     }
 
     /** The author's ruling: the three overlap, so the highest wins —
@@ -244,12 +256,21 @@ class ChromeTest {
 
     @Test
     fun a_person_keeps_the_colour_their_key_gives_them_until_one_is_chosen() {
-        val key = "a3" + "00".repeat(31)
-        val given = Chrome.personColour(null, key)
-        assertEquals(given, Chrome.personColour(null, key))
-        assertEquals(Palette.IDENTITY[0xa3 % Palette.IDENTITY.size], given)
-        assertEquals("Teal", Chrome.personColour("Teal", key).first)
-        assertEquals("a name the palette lacks is not chosen", given, Chrome.personColour("Mauve", key))
+        val prev = Palette.scheme
+        try {
+            Palette.scheme = Palette.Scheme.STANDARD
+            val key = "a3" + "00".repeat(31)
+            val given = Chrome.personColour(null, key)
+            assertEquals(given, Chrome.personColour(null, key))
+            assertEquals(Palette.CONTACTS[0xa3 % Palette.CONTACTS.size], given)
+            assertEquals("Teal", Chrome.personColour("Teal", key).first)
+            assertEquals("a name the palette lacks is not chosen", given, Chrome.personColour("Mauve", key))
+            // switching globally to colourblind-friendly remaps contacts cleanly
+            Palette.scheme = Palette.Scheme.COLOURBLIND
+            assertEquals(Palette.CONTACTS[0xa3 % Palette.CONTACTS.size], Chrome.personColour(null, key))
+        } finally {
+            Palette.scheme = prev
+        }
     }
 
     @Test
@@ -262,11 +283,15 @@ class ChromeTest {
 
     @Test
     fun ink_reads_on_every_person_colour_bubble_in_both_modes() {
-        for (set in listOf(Palette.DARK, Palette.LIGHT)) {
-            assertTrue("ink on the grey of one's own bubble", Palette.contrast(set.ink, set.control) >= 4.5)
-            for ((name, c) in Palette.IDENTITY) {
-                val bubble = Palette.mix(c, set.ground, Chrome.BUBBLE_SHARE)
-                assertTrue("ink on $name's bubble", Palette.contrast(set.ink, bubble) >= 4.5)
+        for (scheme in Palette.Scheme.entries) {
+            for (set in listOf(Palette.DARK, Palette.LIGHT)) {
+                assertTrue("ink on the grey of one's own bubble", Palette.contrast(set.ink, set.control) >= 4.5)
+                for (swatch in Palette.swatches(scheme)) {
+                    for (c in listOf(swatch.full, swatch.muted)) {
+                        val bubble = Palette.mix(c, set.ground, Chrome.BUBBLE_SHARE)
+                        assertTrue("ink on ${scheme.id}/${swatch.name}'s bubble", Palette.contrast(set.ink, bubble) >= 4.5)
+                    }
+                }
             }
         }
     }

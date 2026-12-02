@@ -72,7 +72,7 @@ object Wipe {
      * every `getSharedPreferences` name the shell names anywhere and
      * fails where one is missing from this list.
      */
-    val STORES = listOf("backup", "operator", "permissions", Giving.NOTIFY_STORE)
+    val STORES = listOf("appearance", "backup", "operator", "permissions", Giving.NOTIFY_STORE)
 
     /**
      * **What it takes and what it cannot give back**, before anything is

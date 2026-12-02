@@ -2,11 +2,19 @@ package com.comptus.fueros
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.MultiAutoCompleteTextView
 import android.widget.ScrollView
@@ -27,22 +35,18 @@ import java.security.SecureRandom
  * **Three steps, one screen each.**
  *
  *  - **The choice**: start a new identity, or restore one from its seed
- *    phrase.
+ *    phrase, above the FuerosNet crown.
  *  - **New**: 32 bytes are minted here, the kernel's two seeds derived
  *    from them ([Identity.seeds]) and sealed under the shell's own
  *    custody, the kernel brought up on them, and the screen shows the
- *    public key material and the 24 words — **once**, as §9 requires;
- *    nothing redisplays them. **Restore**: the words typed with the
- *    standard list completing each, read back into the same master and
- *    the same seeds, so the identity is the one the phrase was written
- *    for.
+ *    24 words — **once**, as §9 requires; nothing redisplays them —
+ *    followed by the expandable public key material. **Restore**: the
+ *    words typed with the standard list completing each, read back into
+ *    the same master and the same seeds, then an optional backup import.
  *  - **The name**: a default alias, required, which the kernel keeps and
  *    publishes to every subnet the person has not named themselves
- *    differently in.
- *
- * What the kernel exports — restore from a backup envelope, recovery — is
- * still owed a door here (A1's three doors); the phrase is the second of
- * them and the one the author asked for first.
+ *    differently in (pre-filled when restored from a backup that carried
+ *    one).
  */
 class FirstRunActivity : Activity() {
 
@@ -55,7 +59,16 @@ class FirstRunActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(Screen.gutter(context), 48, Screen.gutter(context), 48)
         }
-        val frame = ScrollView(this).apply { addView(body) }
+        val frame = ScrollView(this).apply {
+            isFillViewport = true
+            addView(
+                body,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
         Screen.insetting(frame)
         setContentView(frame)
         words = runCatching {
@@ -109,26 +122,6 @@ class FirstRunActivity : Activity() {
         /**
          * **The phrase this screen still owes somebody** [bench,
          * 2026-11-10], held for the process and nowhere else.
-         *
-         * **The defect it answers.** The routing below reads what the
-         * device holds, and the phrase lived in one activity's memory: a
-         * recreation — the soft keyboard is enough — came back, found an
-         * identity whose alias was not set yet, and went to the name step,
-         * **skipping the one screen the phrase is ever shown on**. It
-         * happened on GXV to the second identity of run
-         * `18521b9-new-universe-1`, whose phrase is gone. The opposite
-         * ordering has the same shape of failure: a recreation mid-add
-         * comes back as the choice of new or restored, which reads as a
-         * wipe.
-         *
-         * **So a phrase owed outranks every other route**, and nothing
-         * clears it but the person saying they have written it down.
-         *
-         * **In memory and never in the saved state.** A `Bundle` is
-         * written where the system pleases, including a recents snapshot,
-         * and this is the whole of an identity. Process death still loses
-         * it — nothing held outside the process could be safe — and that
-         * is the one case this cannot cover.
          */
         @Volatile
         var owedPhrase: List<String>? = null
@@ -148,19 +141,36 @@ class FirstRunActivity : Activity() {
         private const val OPEN_BACKUP = 7449
     }
 
-    // ---- the choice ----------------------------------------------------
+    /** Short identity keyhash formatted identically to an unaliased identity in the client. */
+    private fun idHash(): String =
+        Identities.focused().takeIf { it.isNotBlank() }?.take(8)
+            ?: Gateway.keyhash(Identities.focused())?.take(8)
+            ?: ""
+
+    /** Guard the seed phrase screen against screenshots on releasable builds. */
+    private fun setSecureWindow(on: Boolean) {
+        if (BuildConfig.FIELD_TEST) return
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    // ---- 1A. the choice ------------------------------------------------
 
     private fun choice() {
+        setSecureWindow(false)
         body.removeAllViews()
         title("Fueros")
+        // AUTHOR COPY [author, 2026-12-02]
         para(
             if (Identities.hasIdentity(this)) {
-                "Another identity on this device. Start a new one, or restore one " +
-                    "from the phrase you wrote down when it was made. What this " +
-                    "device already holds stays held."
+                "Add another identity to this device.\n" +
+                    "Create a new identity, or restore one from a stored seed phrase.\n" +
+                    "Identities and data already on this device will remain."
             } else {
-                "This device has no identity yet. Start a new one, or restore one " +
-                    "from the phrase you wrote down when it was made."
+                "This device has no identity yet. Start a new one, or restore one from a stored seed phrase."
             },
         )
         button("Start a new identity") { create() }
@@ -168,12 +178,33 @@ class FirstRunActivity : Activity() {
         if (words.size != Identity.LIST) {
             para("The wordlist is not in this build, so neither door can open: ${words.size} words read.")
         }
+        // **FuerosNet crown** [author, 2026-12-02]: below the controls,
+        // centred vertically and horizontally, scaled to 3/4 screen width
+        val crownSide = (resources.displayMetrics.widthPixels * 3) / 4
+        val crownWrap = FrameLayout(this).apply {
+            minimumHeight = crownSide + dp(32)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ).apply { setMargins(0, dp(16), 0, dp(16)) }
+            addView(
+                ImageView(this@FirstRunActivity).apply {
+                    setImageResource(R.drawable.fn_crown)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    contentDescription = "FuerosNet crown"
+                    layoutParams = FrameLayout.LayoutParams(crownSide, crownSide, Gravity.CENTER)
+                },
+            )
+        }
+        body.addView(crownWrap)
     }
 
-    // ---- new -----------------------------------------------------------
+    // ---- 1B. new -------------------------------------------------------
 
     private fun create() {
         if (words.size != Identity.LIST) return
+        setSecureWindow(false)
         val master = ByteArray(Identity.ENTROPY_BYTES).also { SecureRandom().nextBytes(it) }
         val phrase = Identity.phrase(master, words)
         val seeds = Identity.seeds(master)
@@ -209,22 +240,26 @@ class FirstRunActivity : Activity() {
     }
 
     /**
-     * **The material and the phrase, once.** The material is this
-     * device's public identity and is what a node is told; the phrase is
-     * the whole of the private one and is never shown again. **A restore
-     * shows the material alone**: the phrase was the person's input, and
-     * the material is how they can see it came back as the identity it
-     * was written for.
+     * **1B (new) / 1C step 2 (restored).**
+     *
+     * On the new-identity path (`phrase != null`): shows the 24 words once,
+     * followed immediately by `I have written them down`, then the expandable
+     * Public key material box.
+     *
+     * On the restored path (`phrase == null`): shows the `Records` recovery
+     * copy and actions (`Open a backup file`, `Continue`), revealing the
+     * `PRD-09` disclosure only after the user returns from the file picker
+     * having selected a backup file, followed by the expandable Public key
+     * material box below the actions.
      */
     private fun shown(material: String?, phrase: List<String>?) {
+        setSecureWindow(phrase != null)
         if (phrase == null) restoredMaterial = material
         body.removeAllViews()
-        title(if (phrase == null) "Your identity, restored" else "Your identity")
-        // **the phrase above the material**: the phrase is what the
-        // person must act on and the material is three screens of hex
-        // the bench reads; put first, both begin on the first screen,
-        // which is also what a screen reader of the bench's kind sees
+        val id = idHash()
         if (phrase != null) {
+            // AUTHOR COPY [author, 2026-12-02]
+            title(if (id.isNotEmpty()) "Your identity: $id" else "Your identity")
             heading("Your seed phrase")
             para(
                 "Write these 24 words down, in order, and keep them apart from this " +
@@ -232,43 +267,47 @@ class FirstRunActivity : Activity() {
                     "you, and nothing can show them again.",
             )
             mono(Identity.laidOut(phrase))
-        }
-        heading("Public key material")
-        para("What a node is told about you. The bench reads it from here.")
-        mono(material ?: "the kernel did not come up in time; the material will show on a later start")
-        // **the way on goes after both, never between them** [2026-11-03].
-        // It used to sit under the phrase and above the material, so on a
-        // short screen the only control was reached before the second
-        // half of what the screen exists to show — and tapping it was how
-        // a tester got past the material without seeing it.
-        // **the archive is the half a phrase does not bring back**
-        // [2026-11-05], and the kernel has always been able to open a
-        // backup while the shell had no door. Offered on the restored path
-        // alone: a brand-new identity has no archive of its own to miss,
-        // and a backup made by somebody else would not open under it.
-        if (phrase == null) {
-            heading("The records")
-            para(
-                "Your identity is back. What a device loss also took is the history: " +
-                    "the records of what you did and who you met. If you kept a backup, " +
-                    "it opens under the identity you just restored.",
-            )
-            // PRD-09: what a restored archive is, in the author's words
-            for (said in Disclosure.words(Disclosure.Topic.RESTORE)) {
-                para(said)
+            button("I have written them down") {
+                // **the only thing that clears it** ([owedPhrase]): the person
+                // saying they have it, not a redraw and not a route
+                owedPhrase = null
+                name()
             }
-            restoreSaid?.let { para(it) }
+            heading("Public key material")
+            expandableMaterial(
+                material ?: "the kernel did not come up in time; the material will show on a later start",
+            )
+        } else {
+            // AUTHOR COPY [author, 2026-12-02]
+            title(if (id.isNotEmpty()) "Your restored identity: $id" else "Your restored identity")
+            // AUTHOR COPY [author, 2026-12-02]
+            heading("Records")
+            // AUTHOR COPY [author, 2026-12-02]
+            para(
+                "Your identity is now active on this device but your transaction history " +
+                    "and other data must be recovered from other sources, such as a backup file.",
+            )
+            if (backupPicked) {
+                // PRD-09: shown when returning from the system file picker
+                // having selected a backup file [author, 2026-12-02]
+                for (said in Disclosure.words(Disclosure.Topic.RESTORE)) {
+                    para(said)
+                }
+                restoreSaid?.let { para(it) }
+            }
             button("Open a backup file") { openBackup() }
-        }
-        button(if (phrase == null) "Continue" else "I have written them down") {
-            // **the only thing that clears it** ([owedPhrase]): the person
-            // saying they have it, not a redraw and not a route
-            owedPhrase = null
-            name()
+            button("Continue") { name() }
+            heading("Public key material")
+            expandableMaterial(
+                material ?: "the kernel did not come up in time; the material will show on a later start",
+            )
         }
     }
 
     // ---- the archive, from a backup the person kept ---------------------
+
+    /** Whether the user has returned from the file picker with a selected backup file. */
+    private var backupPicked: Boolean = false
 
     /** What the import came to, across a redraw of [shown]. */
     private var restoreSaid: String? = null
@@ -284,6 +323,7 @@ class FirstRunActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, OPEN_BACKUP)
         }.onFailure {
+            backupPicked = true
             restoreSaid = "This device offers no way to pick a file."
             shown(restoredMaterial, null)
         }
@@ -295,6 +335,7 @@ class FirstRunActivity : Activity() {
         super.onActivityResult(request, result, data)
         if (request != OPEN_BACKUP) return
         val uri = data?.data ?: return
+        backupPicked = true
         val blob = runCatching {
             contentResolver.openInputStream(uri)?.use { it.readBytes() }
         }.getOrNull()
@@ -321,13 +362,17 @@ class FirstRunActivity : Activity() {
         }, "fueros-restore-backup").start()
     }
 
-    // ---- restore -------------------------------------------------------
+    // ---- 1C step 1. restore --------------------------------------------
 
     private fun restore() {
         if (words.size != Identity.LIST) return
+        setSecureWindow(false)
+        backupPicked = false
+        restoreSaid = null
         body.removeAllViews()
         title("Restore")
-        para("The 24 words, in order. Each completes as you type it.")
+        // AUTHOR COPY [author, 2026-12-02]
+        para("The 24 words, in order.")
         val typed = MultiAutoCompleteTextView(this).apply {
             hint = "word word word …"
             textSize = 16f
@@ -342,22 +387,48 @@ class FirstRunActivity : Activity() {
         }
         val said = TextView(this).apply {
             textSize = 13f
-            setTextColor(Palette.now.warn)
+            setTextColor(Palette.now.muted)
+            text = "0 / 24 words"
             setPadding(0, 8, 0, 8)
         }
+        typed.addTextChangedListener(
+            object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val count = s?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.split(Regex("\\s+"))?.size ?: 0
+                    said.setTextColor(
+                        when {
+                            count == 24 -> Palette.now.accent
+                            count > 24 -> Palette.now.warn
+                            else -> Palette.now.muted
+                        },
+                    )
+                    said.text = "$count / 24 words"
+                }
+            },
+        )
         body.addView(typed)
         body.addView(said)
-        button("Restore") {
+        val restoreBtn = Button(this).apply { text = "Restore" }
+        restoreBtn.setOnClickListener {
             val given = typed.text.toString().split(Regex("\\s+"))
             when (val read = Identity.entropy(given, words)) {
-                is Identity.Read.Refused -> said.text = read.why
+                is Identity.Read.Refused -> {
+                    said.setTextColor(Palette.now.warn)
+                    said.text = read.why
+                }
                 is Identity.Read.Entropy -> {
                     val seeds = Identity.seeds(read.bytes)
                     read.bytes.fill(0)
                     if (!Identities.createIdentity(this, seeds)) {
+                        said.setTextColor(Palette.now.warn)
                         said.text = "This device's own storage refused the seeds; nothing was restored."
                     } else {
                         seeds.fill(0)
+                        restoreBtn.isEnabled = false
+                        said.setTextColor(Palette.now.warn)
                         said.text = "bringing the kernel up on it…"
                         Thread({
                             val material = waitForMaterial()
@@ -367,6 +438,7 @@ class FirstRunActivity : Activity() {
                 }
             }
         }
+        body.addView(restoreBtn)
         button("Back") { choice() }
     }
 
@@ -388,42 +460,37 @@ class FirstRunActivity : Activity() {
             if (text.isNotEmpty() && text[text.length - 1].isWhitespace()) text else "$text "
     }
 
-    // ---- the name ------------------------------------------------------
+    // ---- 1D. the name --------------------------------------------------
 
     /**
      * **A default name, required** [author, 2026-10-29]. The kernel keeps
      * it and publishes it per subnet (`light-client-requirements.md`
-     * §4.4) wherever the person has set nothing else.
+     * §4.4) wherever the person has set nothing else. Pre-filled with any
+     * restored default alias when arriving from a backup restore
+     * [author, 2026-12-02].
      */
     private fun name() {
+        setSecureWindow(false)
         body.removeAllViews()
         title("Your name")
-        // **the material again, because the screen that showed it can be
-        // lost** [2026-11-03]. `create` brings the kernel up and *then*
-        // waits for the material — five seconds on a low-specification
-        // phone — and `onCreate` sends an identity with no name straight
-        // here. So anything that recreates this activity in that window,
-        // which a small-memory device does routinely, took the material
-        // screen with it and nothing showed it again.
-        //
-        // **It is public and derived, so showing it twice costs nothing**
-        // — unlike the phrase, which is not stored and genuinely cannot
-        // come back. A person who lost the first screen is not asked to
-        // wipe the device to see their own public identity.
-        Gateway.materialHex(Identities.focused())?.let {
-            heading("Public key material")
-            para("What a node is told about you. The bench reads it from here.")
-            mono(it)
+        val id = idHash()
+        if (id.isNotEmpty()) {
+            // AUTHOR COPY [author, 2026-12-02]
+            para("Your FuerosNet Identity: $id")
         }
-        heading("The name people will see")
-        para(
-            "What people will see you as, in every subnet where you do not " +
-                "choose a different name. Yours to change later.",
-        )
+        // AUTHOR COPY [author, 2026-12-02]
+        heading("Choose a display name")
+        // AUTHOR COPY [author, 2026-12-02]
+        para("This can be changed later in User Options.")
+        val existingAlias = Gateway.defaultAlias(Identities.focused())
         val field = EditText(this).apply {
             hint = "a name"
             textSize = 18f
             setSingleLine()
+            if (!existingAlias.isNullOrBlank()) {
+                setText(existingAlias)
+                setSelection(existingAlias.length)
+            }
         }
         val said = TextView(this).apply {
             textSize = 13f
@@ -452,6 +519,8 @@ class FirstRunActivity : Activity() {
     }
 
     // ---- view helpers --------------------------------------------------
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun title(t: String) = body.addView(
         TextView(this).apply {
@@ -489,6 +558,64 @@ class FirstRunActivity : Activity() {
             setPadding(0, 6, 0, 10)
         },
     )
+
+    /**
+     * **Expandable public key material box** [author, 2026-12-02]: displays
+     * the first few lines followed by an ellipsis (`…`), expanding to the
+     * full raw key when tapped (and collapsing on re-tap). Holds the entire
+     * string in its `TextView` so accessibility / bench capture still reads
+     * the complete material while collapsed.
+     */
+    private fun expandableMaterial(material: String) {
+        val c = Palette.now
+        var expanded = false
+        val keyView = TextView(this).apply {
+            text = material
+            textSize = 12f
+            typeface = Type.mono
+            setTextColor(c.ink)
+            maxLines = 4
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val hintView = TextView(this).apply {
+            text = "Tap to show full key"
+            textSize = 11f
+            setTextColor(c.muted)
+            setPadding(0, dp(6), 0, 0)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(c.sunken)
+                setStroke(dp(1), c.rule)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(0, dp(4), 0, dp(12)) }
+            isClickable = true
+            isFocusable = true
+            addView(keyView)
+            addView(hintView)
+            setOnClickListener {
+                expanded = !expanded
+                if (expanded) {
+                    keyView.maxLines = Int.MAX_VALUE
+                    keyView.ellipsize = null
+                    keyView.setTextIsSelectable(true)
+                    hintView.text = "Tap to collapse"
+                } else {
+                    keyView.setTextIsSelectable(false)
+                    keyView.maxLines = 4
+                    keyView.ellipsize = TextUtils.TruncateAt.END
+                    hintView.text = "Tap to show full key"
+                }
+            }
+        }
+        body.addView(box)
+    }
 
     private fun button(label: String, onClick: () -> Unit) = body.addView(
         Button(this).apply {

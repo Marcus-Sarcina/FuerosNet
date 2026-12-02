@@ -64,10 +64,27 @@ class ColoursTest {
 
     @Test
     fun every_colour_carries_the_rail_ink() {
-        for ((name, c) in Palette.IDENTITY) {
-            assertTrue("$name is under the floor for the ink", Palette.contrast(c, Palette.RAIL_INK) >= Palette.FLOOR)
+        for (scheme in Palette.Scheme.entries) {
+            val swatches = Palette.swatches(scheme)
+            assertTrue("${scheme.id} must offer at least 24 distinct hues", swatches.size >= 24)
+            for (s in swatches) {
+                assertTrue("${scheme.id}/${s.name} full is under the floor", Palette.contrast(s.full, Palette.RAIL_INK) >= Palette.FLOOR)
+                assertTrue("${scheme.id}/${s.name} muted is under the floor", Palette.contrast(s.muted, Palette.RAIL_INK) >= Palette.FLOOR)
+                assertTrue("${scheme.id}/${s.name} full and muted must differ", s.full != s.muted)
+            }
+            assertEquals(swatches.size, swatches.map { it.full }.toSet().size)
+            assertEquals(swatches.size, swatches.map { it.muted }.toSet().size)
         }
-        assertEquals(Palette.IDENTITY.size, Palette.IDENTITY.map { it.second }.toSet().size)
+        // switching palettes globally remaps stored identity colours to the new palette
+        val prev = Palette.scheme
+        try {
+            Palette.scheme = Palette.Scheme.STANDARD
+            val stored = mapOf(id(1) to Palette.IDENTITY[0].second)
+            Palette.scheme = Palette.Scheme.COLOURBLIND
+            assertEquals(Palette.swatches(Palette.Scheme.COLOURBLIND)[0].full, Identities.colourOf(stored, id(1)))
+        } finally {
+            Palette.scheme = prev
+        }
     }
 
     // functional: UX-032

@@ -85,6 +85,8 @@ class Front {
         val unread: Int = 0,
         /** Whether the newest page of messages has been read from storage. */
         val loaded: Boolean = true,
+        /** Unix seconds of the most recent message activity observed on this thread. */
+        val lastAtSec: Long = 0L,
     )
 
     /**
@@ -121,6 +123,8 @@ class Front {
         var before: Long? = null
         /** Delivery changes met for messages that lie in a page not read yet. */
         val pending = HashMap<Long, Threads.Record.Settled>()
+        /** Unix seconds of the most recent activity on this thread. */
+        var lastAtSec: Long = 0L
     }
 
     private val lock = Any()
@@ -324,6 +328,7 @@ class Front {
             by, peer, name, direct, messages.toList(), more = before != null, unverified = unverified,
             unread = people[key(by, peer)]?.unread ?: 0,
             loaded = loaded,
+            lastAtSec = lastAtSec,
         )
 
     // ---- mutators: the kernel's side -----------------------------------
@@ -403,6 +408,7 @@ class Front {
             c.unverified = unverified
             val id = written(c, Threads.Record.Said(false, name, text, Delivery.SENT, null))
             c.messages.add(Message(id, false, name, text, Delivery.SENT, null))
+            c.lastAtSec = System.currentTimeMillis() / 1000
             if (listed) indexer?.invoke(by)
             val seen = showing == k
             if (!seen) {
@@ -422,6 +428,7 @@ class Front {
             val c = convos.getOrPut(k) { Convo(by, peerKey, peerKey) }
             val id = written(c, Threads.Record.Said(true, "me", text, Delivery.SENDING, null))
             c.messages.add(Message(id, true, "me", text, Delivery.SENDING, null))
+            c.lastAtSec = System.currentTimeMillis() / 1000
             if (had == null) indexer?.invoke(by)
             changed()
             return id

@@ -327,10 +327,11 @@ class IdentitiesTest {
             "the phrase is not owed before the kernel is touched, so the window is still open",
             first.indexOf("owedPhrase = phrase") < first.indexOf("Identities.createIdentity(this, seeds)"),
         )
+        val cleared = Regex("""owedPhrase = null\s+name\(\)""").find(first)?.range?.first ?: -1
         assertTrue(
             "nothing but the person's own acknowledgement clears it",
             first.contains("I have written them down") &&
-                first.indexOf("I have written them down") < first.indexOf("owedPhrase = null\n            name()"),
+                first.indexOf("I have written them down") < cleared,
         )
         // **and it is never in the saved state**, a Bundle being written
         // where the system pleases and this being the whole of an identity

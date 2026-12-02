@@ -229,19 +229,22 @@ object Identities {
         for (h in held) stored[h.id]?.let { out[h.id] = it }
         for (h in held) {
             if (h.id in out) continue
-            val used = out.values.toSet()
+            val used = out.values.map { Palette.resolveIdentityColour(it) }.toSet()
             out[h.id] = Palette.IDENTITY.map { it.second }.firstOrNull { it !in used }
                 ?: Palette.IDENTITY[out.size % Palette.IDENTITY.size].second
         }
         return out
     }
 
-    /** An identity's colour, or the rail's own where it is not held here. */
+    /** An identity's colour in the active palette, or the rail's own where it is not held here. */
     fun colourOf(colours: Map<String, Int>, id: String?): Int =
-        id?.let { colours[it] } ?: Palette.RAIL_ORB
+        id?.let { colours[it] }?.let { Palette.resolveIdentityColour(it) } ?: Palette.RAIL_ORB
 
-    /** The palette's name for a colour, for the choice on Options. */
-    fun colourName(argb: Int): String = Palette.IDENTITY.firstOrNull { it.second == argb }?.first ?: "Colour"
+    /** The active palette's name for a colour, for the choice on Options. */
+    fun colourName(argb: Int): String {
+        val resolved = Palette.resolveIdentityColour(argb)
+        return Palette.IDENTITY.firstOrNull { it.second == resolved }?.first ?: "Colour"
+    }
 
     /**
      * **The index, as one line each**: the id, the scope or `-`, and the

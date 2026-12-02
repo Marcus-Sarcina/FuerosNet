@@ -140,7 +140,111 @@ object Palette {
      * first one no identity on the device uses. Every one carries
      * [RAIL_INK] above the floor.
      */
-    val IDENTITY: List<Pair<String, Int>> = Tokens.IDENTITY
+    /** A yellow exclamation mark: the second-patron indicator orb. */
+    const val ALERT = Tokens.Rail.ALERT
+
+    /**
+     * **Selectable global colour palettes** [author, 2026-12-02]: each holds
+     * at least 24 distinct hues with a full-chroma variant for the user's own
+     * identities and a muted variant for contacts.
+     */
+    enum class Scheme(val id: String, val label: String) {
+        STANDARD("standard", "Standard"),
+        COLOURBLIND("colourblind", "Colourblind-friendly"),
+        ;
+
+        companion object {
+            fun fromId(id: String?): Scheme = entries.firstOrNull { it.id == id } ?: STANDARD
+        }
+    }
+
+    /** The global colour palette in force. */
+    @Volatile
+    var scheme: Scheme = Scheme.STANDARD
+
+    /** The 24 swatches of [s] (defaulting to the active [scheme]). */
+    fun swatches(s: Scheme = scheme): List<Tokens.Swatch> = when (s) {
+        Scheme.STANDARD -> Tokens.STANDARD
+        Scheme.COLOURBLIND -> Tokens.COLOURBLIND
+    }
+
+    /** Full-chroma hues of the active global palette, for own identities. */
+    val IDENTITY: List<Pair<String, Int>>
+        get() = swatches().map { it.name to it.full }
+
+    /**
+     * **Contact colour codes** [author, 2026-12-02]: the muted variant of each
+     * hue in the active global palette, used for contact avatars and bubbles.
+     * Every one carries [RAIL_INK] above the floor.
+     */
+    val CONTACTS: List<Pair<String, Int>>
+        get() = swatches().map { it.name to it.muted }
+
+    /**
+     * Legacy 8-colour identity hexes from before the 24-hue palettes, kept so
+     * devices upgrading in place translate seamlessly to the new palettes.
+     */
+    private val LEGACY_IDENTITY: List<Int> = listOf(
+        0xFFB3362F.toInt(),
+        0xFF287047.toInt(),
+        0xFF6A3FA0.toInt(),
+        0xFF2F5FB3.toInt(),
+        0xFF944C16.toInt(),
+        0xFF1B6D6D.toInt(),
+        0xFFA8356E.toInt(),
+        0xFF4F5B66.toInt(),
+    )
+
+    /** Index (`0..23`) of a stored colour across all palettes and legacy values, or null. */
+    fun indexOf(argb: Int): Int? {
+        for (list in listOf(swatches(scheme), Tokens.STANDARD, Tokens.COLOURBLIND)) {
+            val idx = list.indexOfFirst { it.full == argb || it.muted == argb }
+            if (idx >= 0) return idx
+        }
+        val legacy = LEGACY_IDENTITY.indexOf(argb)
+        return if (legacy >= 0) legacy else null
+    }
+
+    /** Translate a stored identity colour into the active palette's full-chroma hue. */
+    fun resolveIdentityColour(argb: Int): Int {
+        val list = swatches()
+        val idx = indexOf(argb) ?: return argb
+        return list[idx % list.size].full
+    }
+
+    /**
+     * Resolve a contact's muted colour from an optional chosen hue name or the
+     * first byte of their keyhash, mapping cleanly across palette switches.
+     */
+    fun resolveContactHue(chosen: String?, key: String): Pair<String, Int> {
+        val active = swatches()
+        if (chosen != null) {
+            active.firstOrNull { it.name == chosen }?.let { return it.name to it.muted }
+            for (other in listOf(Tokens.STANDARD, Tokens.COLOURBLIND)) {
+                val idx = other.indexOfFirst { it.name == chosen }
+                if (idx >= 0) {
+                    val mapped = active[idx % active.size]
+                    return mapped.name to mapped.muted
+                }
+            }
+        }
+        val s = active[(key.take(2).toIntOrNull(16) ?: 0) % active.size]
+        return s.name to s.muted
+    }
+
+    /** Load the saved global palette preference at process start. */
+    fun load(context: android.content.Context) {
+        val id = context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+            .getString("palette", null)
+        scheme = Scheme.fromId(id)
+    }
+
+    /** Persist and apply a new global palette selection. */
+    fun save(context: android.content.Context, chosen: Scheme) {
+        scheme = chosen
+        context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+            .edit().putString("palette", chosen.id).apply()
+    }
 
     // ---- what is in force ---------------------------------------------
 

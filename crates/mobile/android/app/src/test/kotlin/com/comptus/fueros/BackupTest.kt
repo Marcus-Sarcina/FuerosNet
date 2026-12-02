@@ -131,6 +131,16 @@ class BackupTest {
     }
 
     @Test
+    fun the_home_backup_button_hides_for_seven_days_then_offers_refresh() {
+        val day = 24L * 60 * 60 * 1000
+        val taken = 1_700_000_000_000L
+        assertEquals("Make a Backup", Backup.buttonLabel(null, taken))
+        assertEquals(null, Backup.buttonLabel(taken, taken + 6 * day, present = true))
+        assertEquals("Refresh your Backup", Backup.buttonLabel(taken, taken + 7 * day, present = true))
+        assertEquals("Refresh your Backup", Backup.buttonLabel(taken, taken + day, present = false))
+    }
+
+    @Test
     fun the_file_is_named_for_the_day_it_was_written() {
         // a person with several backups should be able to tell which is
         // which without opening any of them

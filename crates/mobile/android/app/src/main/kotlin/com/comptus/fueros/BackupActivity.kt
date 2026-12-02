@@ -41,9 +41,10 @@ class BackupActivity : Activity() {
         /** The one request code this screen writes under. */
         const val WRITE = 7448
 
-        /** Where the URI of the last backup is kept. */
+        /** Where the URI and timestamp of the last backup are kept. */
         const val PREFS = "backup"
         const val KEY = "where"
+        const val KEY_WHEN = "when_ms"
     }
 
     private lateinit var narration: TextView
@@ -178,7 +179,9 @@ class BackupActivity : Activity() {
             )
         }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putString(KEY, uri.toString()).apply()
+            .putString(KEY, uri.toString())
+            .putLong(KEY_WHEN, System.currentTimeMillis())
+            .apply()
         Diag.event("backup.written", "bytes" to blob.size)
         draw()
     }

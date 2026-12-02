@@ -466,7 +466,7 @@ pub struct Holder {
 
 /// **The identity colours** [author, 2026-11-12], by the names the phone
 /// offers, each with the token it is drawn in (`ui/tokens.css`).
-pub const PALETTE: [(&str, &str); 8] = [
+pub const PALETTE: [(&str, &str); 24] = [
     ("Red", "--identity-red"),
     ("Green", "--identity-green"),
     ("Purple", "--identity-purple"),
@@ -475,6 +475,22 @@ pub const PALETTE: [(&str, &str); 8] = [
     ("Teal", "--identity-teal"),
     ("Pink", "--identity-pink"),
     ("Slate", "--identity-slate"),
+    ("Crimson", "--identity-crimson"),
+    ("Coral", "--identity-coral"),
+    ("Amber", "--identity-amber"),
+    ("Ochre", "--identity-ochre"),
+    ("Olive", "--identity-olive"),
+    ("Moss", "--identity-moss"),
+    ("Emerald", "--identity-emerald"),
+    ("Jade", "--identity-jade"),
+    ("Cyan", "--identity-cyan"),
+    ("Cerulean", "--identity-cerulean"),
+    ("Cobalt", "--identity-cobalt"),
+    ("Indigo", "--identity-indigo"),
+    ("Violet", "--identity-violet"),
+    ("Orchid", "--identity-orchid"),
+    ("Magenta", "--identity-magenta"),
+    ("Rose", "--identity-rose"),
 ];
 
 /// **A person's colour** [author, 2026-11-23: *"in a characteristic

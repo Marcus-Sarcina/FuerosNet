@@ -8,11 +8,15 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -60,6 +64,9 @@ class ShellActivity : Activity() {
     private lateinit var content: FrameLayout
     private lateinit var footBar: LinearLayout
     private lateinit var rail: ScrollView
+    private lateinit var qrOrb: View
+    private val loadingFeed = java.util.concurrent.ConcurrentHashMap.newKeySet<Pair<String, String>>()
+    private var drawnFeedDigest: Int = 0
 
     /** Where the person is, and where back goes from there ([History]). */
     private val history = History<Chrome.Place>(Chrome.Place.Home)
@@ -99,8 +106,20 @@ class ShellActivity : Activity() {
                 // whose counts move under it [author, 2026-11-23]
                 val moved = uniffi.rhtn_model.Noun.RESOURCES in nouns || uniffi.rhtn_model.Noun.BOARD in nouns
                 if (place is Chrome.Place.Subnet && moved) show(place)
+                if (place is Chrome.Place.Home) show(place)
             }
         }
+    }
+
+    private fun feedDigest(): Int {
+        val ts = Gateway.front.threads()
+        var h = ts.size
+        for (t in ts) {
+            h = 31 * h + t.messages.size
+            h = 31 * h + t.unread
+            h = 31 * h + t.peerName.hashCode()
+        }
+        return h
     }
 
     private val sink = object : Front.Ui {
@@ -108,9 +127,14 @@ class ShellActivity : Activity() {
             val line = Gateway.front.status()
             // **the direct-message orb's count, redrawn as it moves**
             val unseen = Gateway.front.unseen()
+            val digest = feedDigest()
             runOnUiThread {
                 connection?.text = Attach.statusLine(line)
                 if (unseen != drawnDirect) drawRail(scopes)
+                if (place is Chrome.Place.Home && digest != drawnFeedDigest) {
+                    drawnFeedDigest = digest
+                    show(place)
+                }
             }
         }
     }
@@ -151,11 +175,36 @@ class ShellActivity : Activity() {
         }
         footBar = foot()
 
-        val root = LinearLayout(this).apply {
+        val mainColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(c.ground)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
             addView(middle)
             addView(footBar)
+        }
+        // **Multi-purpose QR scanner orb** [author, 2026-12-02]: slightly
+        // larger orb at the bottom-right of the screen, sitting on and rising
+        // above the foot bar baseline alongside User Options and Identity Picker
+        val qrSize = dp(QR_ORB_DP)
+        qrOrb = View(this).apply {
+            background = Crowns.qrScanner(focusColour(), Palette.RAIL_INK, c.sunken, dp(2))
+            contentDescription = "Scan a QR code"
+            isClickable = true
+            isFocusable = true
+            elevation = dp(4).toFloat()
+            layoutParams = FrameLayout.LayoutParams(qrSize, qrSize, Gravity.BOTTOM or Gravity.END)
+                .apply { setMargins(0, 0, dp(12), dp(6)) }
+            setOnClickListener {
+                startActivity(Intent(this@ShellActivity, ScanActivity::class.java).putExtra("by", Identities.focused()))
+            }
+        }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(c.ground)
+            addView(mainColumn)
+            addView(qrOrb)
         }
         Screen.insetting(root)
         setContentView(root)
@@ -202,6 +251,7 @@ class ShellActivity : Activity() {
         Gateway.bind(sink)
         Model.watch(watcher)
         drawFromModel()
+        if (place is Chrome.Place.Home) show(place)
         // **ask for what each contact and each subnet published**
         // (`light-client-requirements.md` §4.3): this is the screen that
         // shows names, so it is where the asking belongs; what comes back
@@ -254,6 +304,7 @@ class ShellActivity : Activity() {
         holdBack(history.holding)
         rail.visibility = if (on) View.VISIBLE else View.GONE
         footBar.visibility = if (on) View.VISIBLE else View.GONE
+        qrOrb.visibility = if (on) View.VISIBLE else View.GONE
         connection = null
         content.removeAllViews()
         content.addView(view(where))
@@ -326,6 +377,8 @@ class ShellActivity : Activity() {
     private fun drawRail(subnets: List<Identities.Owned<uniffi.rhtn_model.Subnet>>) {
         railColumn.removeAllViews()
         drawnDirect = Gateway.front.unseen()
+        val focusedId = Identities.activeIdentity()
+        val suggestSecond = focusedId?.takeIf { Chrome.suggestingSecondPatron(Gateway.lines(it).size) }
         val rungs = Chrome.rail(
             // **what arrived unseen on every thread not muted** [author,
             // 2026-11-23: *"unread DMs should show up as a notification
@@ -352,6 +405,7 @@ class ShellActivity : Activity() {
                     ),
                 )
             },
+            suggestSecondPatronFor = suggestSecond,
         )
         for (rung in rungs) railColumn.addView(rungView(rung))
     }
@@ -367,16 +421,32 @@ class ShellActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(30), dp(1))
                 .apply { setMargins(0, dp(3), 0, dp(13)) }
         }
-        is Chrome.Rung.Direct -> orb(rung, "DM") {
+        // AUTHOR COPY [author, 2026-12-02]
+        is Chrome.Rung.Direct -> orb(rung, "Msg.") {
             startActivity(Intent(this, ConversationsActivity::class.java))
         }
-        is Chrome.Rung.Meet -> orb(rung, "◎") {
+        // **Rubin's vase silhouette** [author, 2026-12-02]: no central device
+        is Chrome.Rung.Meet -> orb(rung, "") {
             startActivity(Intent(this, MeetActivity::class.java).putExtra("by", Identities.focused()))
         }
         is Chrome.Rung.Subnet -> orb(rung, Chrome.mark(rung.alias, rung.id)) {
             go(Chrome.Place.Subnet(rung.id))
             sweep(rung.id)
         }
+        // **Second-patron indicator orb** (PRD-04) [author, 2026-12-02]
+        is Chrome.Rung.SecondPatron -> orb(rung, "!") {
+            showSecondPatronDialog()
+        }
+    }
+
+    /** Pop-up explaining single-patron reachability (PRD-04) [author, 2026-12-02]. */
+    private fun showSecondPatronDialog() {
+        val said = Disclosure.words(Disclosure.Topic.SECOND_PATRON).joinToString("\n\n")
+        if (said.isEmpty()) return
+        AlertDialog.Builder(this)
+            .setMessage(said)
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     /**
@@ -405,23 +475,34 @@ class ShellActivity : Activity() {
                 layoutParams = FrameLayout.LayoutParams(d, d)
             },
         )
+        // **the orb's colour is its identity's** [author, 2026-11-12]:
+        // the meeting's that of the one in focus, a subnet's that of
+        // the one holding it; direct messages span them all and wear a
+        // narrow outline in the active identity's colour [author, 2026-12-02]
+        val fillColour = when (rung) {
+            is Chrome.Rung.Meet -> focusColour()
+            is Chrome.Rung.Subnet -> Identities.colourOf(colours, rung.by)
+            else -> Palette.RAIL_ORB
+        }
+        val face = when (rung) {
+            is Chrome.Rung.Meet -> Crowns.rubinVase(fillColour)
+            is Chrome.Rung.Direct -> Crowns.outlinedDisc(Palette.RAIL_ORB, focusColour(), dp(2))
+            else -> Crowns.disc(fillColour)
+        }
         slot.addView(
             TextView(this).apply {
                 text = mark
-                textSize = 21f
+                textSize = when (rung) {
+                    is Chrome.Rung.Direct -> 15f
+                    is Chrome.Rung.SecondPatron -> 28f
+                    else -> 21f
+                }
                 typeface = Type.bold
-                setTextColor(Palette.RAIL_INK)
-                gravity = Gravity.CENTER
-                // **the orb's colour is its identity's** [author, 2026-11-12]:
-                // the meeting's that of the one in focus, a subnet's that of
-                // the one holding it; direct messages span them all
-                background = Crowns.disc(
-                    when (rung) {
-                        is Chrome.Rung.Meet -> focusColour()
-                        is Chrome.Rung.Subnet -> Identities.colourOf(colours, rung.by)
-                        else -> Palette.RAIL_ORB
-                    },
+                setTextColor(
+                    if (rung is Chrome.Rung.SecondPatron) Palette.ALERT else Palette.RAIL_INK,
                 )
+                gravity = Gravity.CENTER
+                background = face
                 layoutParams = FrameLayout.LayoutParams(d, d)
             },
         )
@@ -623,7 +704,8 @@ class ShellActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(c.sunken)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            // Reserve space on the right for the slightly larger QR scanner orb
+            setPadding(dp(10), dp(8), dp(QR_ORB_DP + 24), dp(8))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -736,18 +818,99 @@ class ShellActivity : Activity() {
      * are one choice. Each row goes straight to its own process; nothing
      * in between explains itself.
      */
-    /** The colour of the identity in focus, chosen from the palette by name. */
+    /** The colour of the identity in focus, chosen from the active 24-hue palette with swatches. */
     private fun chooseColour() {
         val me = Identities.activeIdentity() ?: return
         val now = focusColour()
-        val rows = Palette.IDENTITY.map { (name, c) -> (if (c == now) "● " else "") + name }.toTypedArray()
+        val entries = Palette.IDENTITY
+        val adapter = object : ArrayAdapter<Pair<String, Int>>(this, 0, entries) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val (name, colour) = entries[position]
+                val row = LinearLayout(this@ShellActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(20), dp(12), dp(20), dp(12))
+                }
+                row.addView(
+                    View(this@ShellActivity).apply {
+                        background = Crowns.disc(colour)
+                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                            .apply { setMargins(0, 0, dp(14), 0) }
+                    },
+                )
+                row.addView(
+                    TextView(this@ShellActivity).apply {
+                        text = (if (colour == now) "● " else "") + name
+                        textSize = 16f
+                        setTextColor(Palette.now.ink)
+                    },
+                )
+                return row
+            }
+        }
         AlertDialog.Builder(this)
-            .setItems(rows) { _, which ->
-                val (_, c) = Palette.IDENTITY.getOrNull(which) ?: return@setItems
+            .setTitle("Identity colour (${Palette.scheme.label})")
+            .setAdapter(adapter) { _, which ->
+                val (_, c) = entries.getOrNull(which) ?: return@setAdapter
                 Identities.setIdentityColour(this, me, c)
                 drawFromModel()
                 go(place)
             }
+            .show()
+    }
+
+    /** Choose the global colour palette (Standard or Colourblind-friendly) [author, 2026-12-02]. */
+    private fun choosePalette() {
+        val schemes = Palette.Scheme.entries
+        val rows = schemes.map { (if (it == Palette.scheme) "● " else "") + it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Colour palette")
+            .setItems(rows) { _, which ->
+                val chosen = schemes.getOrNull(which) ?: return@setItems
+                Palette.save(this, chosen)
+                drawFromModel()
+                go(place)
+            }
+            .show()
+    }
+
+    /** Edit the focused identity's default display name from User Options [author, 2026-12-02]. */
+    private fun editDisplayName() {
+        val current = Gateway.defaultAlias(Identities.focused()) ?: ""
+        val field = EditText(this).apply {
+            hint = "a name"
+            setSingleLine()
+            setText(current)
+            setSelection(current.length)
+        }
+        val wrap = FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(field)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Display name")
+            .setView(wrap)
+            .setPositiveButton("Save") { _, _ ->
+                val typed = field.text.toString().trim()
+                val refusal = Identity.aliasRefusal(typed)
+                if (refusal != null) {
+                    Gateway.front.note("· $refusal")
+                    return@setPositiveButton
+                }
+                Thread({
+                    val why = Gateway.setDefaultAlias(typed)
+                    runOnUiThread {
+                        if (isFinishing) return@runOnUiThread
+                        if (why != null) {
+                            Gateway.front.note("· $why")
+                        } else {
+                            drawFromModel()
+                            go(place)
+                        }
+                    }
+                }, "fueros-rename").start()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -828,6 +991,7 @@ class ShellActivity : Activity() {
         val c = Palette.now
         val (alias, me) = mine
         val (name, says) = Chrome.foot(alias, me)
+        qrOrb.background = Crowns.qrScanner(focusColour(), Palette.RAIL_INK, c.sunken, dp(2))
         footBar.removeAllViews()
         footBar.addView(
             TextView(this).apply {
@@ -885,97 +1049,284 @@ class ShellActivity : Activity() {
     // ---- the content region --------------------------------------------
 
     /**
-     * **What each place holds, and what it says it does not.** A place
-     * carries the rows that reach the screens already built, where the
-     * design puts them, and names the rest rather than faking it, so the
-     * shell can be walked and judged without anything pretending to be a
-     * view it is not.
+     * **The Home backup button, pinned to the bottom of the content frame**
+     * [author, 2026-12-02]: button only (no surrounding copy on Home). Reads
+     * `"Make a Backup"` before any backup is taken, hides for 7 days after a
+     * backup is taken, and returns as `"Refresh your Backup"`.
      */
-    /**
-     * **The second-patron suggestion, or nothing** (PRD-04).
-     *
-     * Unobtrusive in the same way the backup prompt is: a line and nothing
-     * modal, which a person can act on or scroll past. The words are the
-     * author's, from [Disclosure]; the decision is [Chrome]'s and asks only
-     * how many patrons this key stands under — one line per patron
-     * (`Gateway.lines`).
-     *
-     * **It is not timed against an eclipse** [author, 2026-11-05], that
-     * being a theoretical attack rather than something to wait for.
-     */
-    private fun secondPatronPrompt(): View? {
-        // **the identity that acts, and not every one held** [2026-11-07]:
-        // a second patron is protection for one identity's standing, and
-        // counting the lines of every identity would silence the prompt on
-        // a device holding two identities with one patron each — the case
-        // it exists for
-        if (!Chrome.suggestingSecondPatron(Gateway.lines(Identities.focused()).size)) return null
-        val said = Disclosure.words(Disclosure.Topic.SECOND_PATRON)
-        if (said.isEmpty()) return null
-        return TextView(this).apply {
-            textSize = 13f
-            setTextColor(Palette.now.sub)
-            setPadding(
-                Screen.gutter(this@ShellActivity), 0,
-                Screen.gutter(this@ShellActivity), 16,
-            )
-            text = said.joinToString("\n\n")
-        }
-    }
-
-    /**
-     * **The backup prompt, or nothing** (PRD-10, PRD-07).
-     *
-     * Unobtrusive by being a line and a button rather than a dialog: a
-     * person who has not made a backup is told what losing the device
-     * costs, in the author's words from [Disclosure], and can act or
-     * scroll past. Absent entirely once a backup exists, and back if it
-     * stops existing.
-     */
-    private fun backupPrompt(): View? {
+    private fun homeBackupButton(): View? {
         val prefs = getSharedPreferences("backup", MODE_PRIVATE)
         val kept = prefs.getString("where", null)
+        val whenMs = prefs.getLong("when_ms", 0L).takeIf { it > 0L }
         val present = kept != null && runCatching {
             contentResolver.openInputStream(android.net.Uri.parse(kept))?.use { true } ?: false
         }.getOrDefault(false)
-        if (!Backup.prompting(kept, present)) return null
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(Screen.gutter(this@ShellActivity), 0, Screen.gutter(this@ShellActivity), 0)
+        val label = Backup.buttonLabel(whenMs, System.currentTimeMillis(), present) ?: return null
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(QR_ORB_DP + 24), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            addView(
+                Button(this@ShellActivity).apply {
+                    text = label
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                    setOnClickListener {
+                        startActivity(
+                            Intent(this@ShellActivity, BackupActivity::class.java)
+                                .putExtra("by", Identities.focused()),
+                        )
+                    }
+                },
+            )
         }
-        box.addView(
-            TextView(this).apply {
-                textSize = 13f
-                setTextColor(Palette.now.sub)
-                text = Backup.words().joinToString("\n\n")
-            },
-        )
-        box.addView(
-            Button(this).apply {
-                text = "Make a backup"
-                setOnClickListener {
-                    startActivity(Intent(this@ShellActivity, BackupActivity::class.java).putExtra("by", Identities.focused()))
+    }
+
+    /** Which identity holds a feed item, said only when the device holds more than one. */
+    private fun holderLabel(by: String): String {
+        val held = Identities.identities(this)
+        if (held.size <= 1) return ""
+        val h = held.firstOrNull { it.id == by } ?: return ""
+        return " · " + Identities.label(h)
+    }
+
+    /** Framed card styled identically to DM cards: `2 dp` border in the owning identity's colour. */
+    private fun feedCard(
+        by: String,
+        leading: View,
+        title: String,
+        subtitle: String,
+        unseen: Int,
+        muted: Boolean = false,
+        onClick: () -> Unit,
+    ): View {
+        val c = Palette.now
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = title
+                    textSize = 16f
+                    typeface = Type.bold
+                    setTextColor(c.ink)
+                    maxLines = 1
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            Chrome.badge(unseen)?.let { n ->
+                addView(
+                    TextView(this@ShellActivity).apply {
+                        text = n
+                        textSize = 11f
+                        typeface = Type.bold
+                        setTextColor(Palette.RAIL_INK)
+                        gravity = Gravity.CENTER
+                        background = Crowns.disc(if (muted) c.muted else Palette.COUNT)
+                        layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+                    },
+                )
+            }
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(head)
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = subtitle
+                    textSize = 13f
+                    setTextColor(c.muted)
+                    maxLines = 2
+                },
+            )
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(c.sunken)
+                setStroke(dp(2), Identities.colourOf(colours, by))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(dp(12), 0, dp(12), dp(10)) }
+            isClickable = true
+            addView(leading)
+            addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /**
+     * **Home content: unified most-recent-first feed across all DMs and
+     * subnets** [author, 2026-12-02], each framed in the owning identity's
+     * full-chroma colour, with the Backup button pinned to the bottom.
+     */
+    private fun homeView(): View {
+        val c = Palette.now
+        val now = System.currentTimeMillis() / 1000
+        drawnFeedDigest = feedDigest()
+        val items = mutableListOf<Pair<Long, View>>()
+
+        // 1. Direct message threads across all held identities
+        val known = Gateway.contactsHeld().associateBy { it.by to it.row.keyhash.hex() }
+        for (t in Gateway.front.threads()) {
+            val person = Gateway.front.person(t.by, t.peerKey)
+            if (person.blocked) continue
+            if (!t.loaded && loadingFeed.add(t.by to t.peerKey)) {
+                Thread { Gateway.front.open(t.by, t.peerKey) }.start()
+            }
+            val name = Gateway.aliasOfHeld(t.by, t.peerKey) ?: t.peerName
+            val last = t.messages.lastOrNull()
+            val snippet = when {
+                last == null && t.unread > 0 -> "${t.unread} unread"
+                last == null && !t.loaded -> "open to read"
+                last == null -> "no messages yet"
+                last.mine -> "me: ${last.text}"
+                else -> last.text
+            }
+            val orbView = People.orb(this, t.by, t.peerKey, name, known[t.by to t.peerKey]?.row, dp(40))
+            (orbView.layoutParams as LinearLayout.LayoutParams).setMargins(0, 0, dp(12), 0)
+            val stamp = if (t.lastAtSec > 0L) t.lastAtSec else if (t.unread > 0) now - 1 else 1L
+            items += stamp to feedCard(
+                by = t.by,
+                leading = orbView,
+                title = "$name · DM${holderLabel(t.by)}",
+                subtitle = snippet,
+                unseen = t.unread,
+                muted = person.muted,
+            ) {
+                startActivity(
+                    Intent(this, ConversationActivity::class.java)
+                        .putExtra("peer", t.peerKey)
+                        .putExtra("by", t.by),
+                )
+            }
+        }
+
+        // 2. Subnet board threads, pending relocations, and waiting resource asks
+        for (o in scopes) {
+            val subnetId = o.row.id.hex()
+            val subnetName = o.row.alias ?: "subnet ${subnetId.take(8)}…"
+            val idColour = Identities.colourOf(colours, o.by)
+
+            fun subnetBadge(label: String): View = TextView(this).apply {
+                text = label
+                textSize = 14f
+                typeface = Type.bold
+                setTextColor(Palette.RAIL_INK)
+                gravity = Gravity.CENTER
+                background = Crowns.disc(idColour)
+                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                    .apply { setMargins(0, 0, dp(12), 0) }
+            }
+
+            if (relocationBlocks(o.row.relocation)) {
+                items += (now + 1000L) to feedCard(
+                    by = o.by,
+                    leading = subnetBadge(Chrome.mark(o.row.alias, subnetId)),
+                    title = "$subnetName · Node moved${holderLabel(o.by)}",
+                    subtitle = "Tap to review and answer the new serving node address",
+                    unseen = 1,
+                ) {
+                    go(Chrome.Place.Subnet(subnetId))
                 }
-            },
-        )
-        return box
+            }
+
+            for (l in launchersOf(o)) {
+                if (l.unseen <= 0) continue
+                items += now to feedCard(
+                    by = o.by,
+                    leading = subnetBadge(Chrome.mark(l.name, l.resource)),
+                    title = "${l.name} · $subnetName${holderLabel(o.by)}",
+                    subtitle = "${l.unseen} waiting",
+                    unseen = l.unseen,
+                ) {
+                    startActivity(
+                        Intent(this, ResourceActivity::class.java)
+                            .putExtra("by", o.by)
+                            .putExtra("node", l.node)
+                            .putExtra("resource", l.resource)
+                            .putExtra("name", l.name)
+                            .putExtra("path", "/"),
+                    )
+                }
+            }
+
+            val threads = Model.boards[Chrome.boardKey(o.by, subnetId)].orEmpty()
+            for (bt in threads) {
+                val (bTitle, bUnder) = Chrome.threadRow(
+                    bt,
+                    bt.beganBy?.let { Model.aliases[it.hex()] },
+                    now,
+                )
+                items += bt.latest.toLong() to feedCard(
+                    by = o.by,
+                    leading = subnetBadge(Chrome.mark(o.row.alias, subnetId)),
+                    title = "$bTitle${holderLabel(o.by)}",
+                    subtitle = "$subnetName · $bUnder",
+                    unseen = bt.unread.toInt(),
+                ) {
+                    startActivity(
+                        Intent(this, BoardActivity::class.java)
+                            .putExtra("by", o.by)
+                            .putExtra("subnet", subnetId)
+                            .putExtra("thread", bt.id.hex()),
+                    )
+                }
+            }
+        }
+
+        val feedList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        if (items.isEmpty()) {
+            feedList.addView(
+                TextView(this).apply {
+                    text = "No messages or subnet activity yet."
+                    textSize = 14f
+                    setTextColor(c.muted)
+                    setPadding(dp(16), dp(20), dp(16), dp(16))
+                },
+            )
+        } else {
+            items.sortedByDescending { it.first }.forEach { (_, card) -> feedList.addView(card) }
+        }
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            )
+            addView(feedList)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            addView(scroll)
+            homeBackupButton()?.let { addView(it) }
+        }
     }
 
     private fun view(where: Chrome.Place): View {
+        if (where is Chrome.Place.Home) return homeView()
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         when (where) {
-            is Chrome.Place.Home -> {
-                // **asked until there is a backup, and asked again if it
-                // goes** (PRD-10): the decision is [Backup.prompting]'s
-                // and takes nothing but whether the one this device wrote
-                // is still there, so there is nowhere to keep a count of
-                // having asked
-                backupPrompt()?.let { column.addView(it) }
-                // **and a second patron, where only one is held** (PRD-04):
-                // reaching the network through one person and their
-                // infrastructure is the thing a second adoption changes
-                secondPatronPrompt()?.let { column.addView(it) }
-            }
+            is Chrome.Place.Home -> { /* handled above */ }
             is Chrome.Place.Subnet -> {
                 val owned = scopes.firstOrNull { it.row.id.hex() == where.id }
                 val scope = owned?.row
@@ -1005,7 +1356,23 @@ class ShellActivity : Activity() {
                 // screen until the Direct view is built
             }
             is Chrome.Place.Options -> {
-                column.addView(bar("Options", back = Chrome.Place.Home))
+                column.addView(bar("User Options", back = Chrome.Place.Home))
+                column.addView(
+                    row("Display name", Gateway.defaultAlias(Identities.focused()) ?: "Not set") {
+                        editDisplayName()
+                    },
+                )
+                column.addView(
+                    row("Colour palette", Palette.scheme.label) { choosePalette() },
+                )
+                column.addView(
+                    row("Colour", Identities.colourName(focusColour())) { chooseColour() },
+                )
+                column.addView(
+                    row("Backup", "save an encrypted backup of your history and records") {
+                        startActivity(Intent(this, BackupActivity::class.java).putExtra("by", Identities.focused()))
+                    },
+                )
                 column.addView(
                     row("Scan a code", "package offering, node invitation, desktop pairing, or meeting") {
                         startActivity(Intent(this, ScanActivity::class.java).putExtra("by", Identities.focused()))
@@ -1039,9 +1406,6 @@ class ShellActivity : Activity() {
                     },
                 )
                 column.addView(
-                    row("Colour", Identities.colourName(focusColour())) { chooseColour() },
-                )
-                column.addView(
                     row("Board storage", "${Identities.poolName(focusPool())} on this phone for each subnet's board, oldest posts out first") {
                         choosePool()
                     },
@@ -1064,7 +1428,7 @@ class ShellActivity : Activity() {
                     ) { startActivity(Intent(this, LeavingActivity::class.java).putExtra("by", Identities.focused())) },
                 )
                 column.addView(owed(Shell.downline(s)))
-                if (s?.root == true) column.addView(nameSubnet(where.id, scope?.alias))
+                if (s?.root == true) column.addView(nameSubnet(where.id, scope.alias))
                 if (s?.operator == true) {
                     column.addView(
                         row("Your instance here", "its administration pages, through the operator's own section") {
@@ -1213,6 +1577,9 @@ class ShellActivity : Activity() {
     private companion object {
         /** The rail's width, which the orbs fill less a hair each side. */
         const val RAIL_DP = 68
+
+        /** The bottom-right multi-purpose QR scanner orb diameter (slightly larger than foot controls). */
+        const val QR_ORB_DP = 58
     }
 }
 
@@ -1233,6 +1600,162 @@ object Crowns {
         override fun draw(canvas: Canvas) {
             val b = bounds
             canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), minOf(b.width(), b.height()) / 2f, paint)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("the platform's own abstract member")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /** A filled circle with a narrow coloured outline (`Msg.` orb) [author, 2026-12-02]. */
+    fun outlinedDisc(fillColour: Int, strokeColour: Int, strokePx: Int): Drawable = object : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColour
+        }
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = strokeColour
+            strokeWidth = strokePx.toFloat()
+        }
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val r = minOf(b.width(), b.height()) / 2f - stroke.strokeWidth / 2f
+            canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), r, fill)
+            canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), r, stroke)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("the platform's own abstract member")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * **Rubin's vase silhouette for the Meet orb** [author, 2026-12-02]:
+     * the border itself is Rubin-vase shaped rather than circular, with two
+     * facing human profiles carved by negative space along the left and right
+     * flanks, filled in the focused identity's colour.
+     */
+    fun rubinVase(colour: Int): Drawable = object : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = colour
+        }
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val l = b.left.toFloat()
+            val t = b.top.toFloat()
+            val w = b.width().toFloat()
+            val h = b.height().toFloat()
+            fun x(u: Float) = l + w * u
+            fun y(v: Float) = t + h * v
+            // Right flank from rim to base (profile facing left into negative space);
+            // left flank mirrors symmetrically across u = 0.50.
+            val p = Path().apply {
+                // Top rim of vase
+                moveTo(x(0.14f), y(0.06f))
+                lineTo(x(0.86f), y(0.06f))
+                // Right face: forehead curving inward to brow
+                cubicTo(x(0.84f), y(0.13f), x(0.70f), y(0.17f), x(0.65f), y(0.24f))
+                // Eye socket indent (curving slightly outward)
+                quadTo(x(0.71f), y(0.28f), x(0.69f), y(0.32f))
+                // Nose bridge & tip pointing inward toward centre
+                lineTo(x(0.57f), y(0.43f))
+                // Underside of nose back outward
+                lineTo(x(0.69f), y(0.47f))
+                // Upper lip
+                quadTo(x(0.63f), y(0.51f), x(0.69f), y(0.54f))
+                // Lower lip
+                quadTo(x(0.64f), y(0.58f), x(0.70f), y(0.62f))
+                // Chin & jaw sweeping cleanly out to vase pedestal
+                cubicTo(x(0.62f), y(0.67f), x(0.63f), y(0.74f), x(0.75f), y(0.79f))
+                cubicTo(x(0.83f), y(0.83f), x(0.86f), y(0.88f), x(0.86f), y(0.94f))
+                // Bottom base of vase
+                lineTo(x(0.14f), y(0.94f))
+                // Left face (mirror of right flank, base back up to rim)
+                cubicTo(x(0.14f), y(0.88f), x(0.17f), y(0.83f), x(0.25f), y(0.79f))
+                cubicTo(x(0.37f), y(0.74f), x(0.38f), y(0.67f), x(0.30f), y(0.62f))
+                quadTo(x(0.36f), y(0.58f), x(0.31f), y(0.54f))
+                quadTo(x(0.37f), y(0.51f), x(0.31f), y(0.47f))
+                lineTo(x(0.43f), y(0.43f))
+                lineTo(x(0.31f), y(0.32f))
+                quadTo(x(0.29f), y(0.28f), x(0.35f), y(0.24f))
+                cubicTo(x(0.30f), y(0.17f), x(0.16f), y(0.13f), x(0.14f), y(0.06f))
+                close()
+            }
+            canvas.drawPath(p, fill)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("the platform's own abstract member")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * **Multi-purpose QR scanner orb** [author, 2026-12-02]: filled circle
+     * with a crisp viewfinder bracket + QR finder-square glyph.
+     */
+    fun qrScanner(fillColour: Int, inkColour: Int, ringColour: Int, ringPx: Int): Drawable = object : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColour
+        }
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = ringColour
+            strokeWidth = ringPx.toFloat()
+        }
+        private val glyphStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = inkColour
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val glyphFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = inkColour
+        }
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val side = minOf(b.width(), b.height()).toFloat()
+            val r = side / 2f - ring.strokeWidth / 2f
+            canvas.drawCircle(cx, cy, r, fill)
+            canvas.drawCircle(cx, cy, r, ring)
+
+            val l = cx - side * 0.25f
+            val t = cy - side * 0.25f
+            val u = side * 0.50f
+            glyphStroke.strokeWidth = side * 0.048f
+
+            // Outer viewfinder corners
+            val arm = u * 0.26f
+            fun corner(x0: Float, y0: Float, dx: Float, dy: Float) {
+                val p = Path().apply {
+                    moveTo(x0, y0 + dy)
+                    lineTo(x0, y0)
+                    lineTo(x0 + dx, y0)
+                }
+                canvas.drawPath(p, glyphStroke)
+            }
+            corner(l, t, arm, arm)
+            corner(l + u, t, -arm, arm)
+            corner(l, t + u, arm, -arm)
+            corner(l + u, t + u, -arm, -arm)
+
+            // Three miniature QR finder squares + bottom-right dots
+            val pad = u * 0.16f
+            val sq = u * 0.26f
+            val innerStroke = Paint(glyphStroke).apply { strokeWidth = side * 0.036f }
+            canvas.drawRect(l + pad, t + pad, l + pad + sq, t + pad + sq, innerStroke)
+            canvas.drawRect(l + u - pad - sq, t + pad, l + u - pad, t + pad + sq, innerStroke)
+            canvas.drawRect(l + pad, t + u - pad - sq, l + pad + sq, t + u - pad, innerStroke)
+            val dot = sq * 0.42f
+            val bx = l + u - pad - sq
+            val by = t + u - pad - sq
+            canvas.drawRect(bx, by, bx + dot, by + dot, glyphFill)
+            canvas.drawRect(bx + sq - dot, by + sq - dot, bx + sq, by + sq, glyphFill)
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(f: android.graphics.ColorFilter?) {}

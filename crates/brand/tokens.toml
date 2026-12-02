@@ -83,34 +83,212 @@ divider = "#8A4238"   # between what is pinned and what scrolls
 count = "#3E1A17"     # an unseen count's own ground, on an orb
 gold = "#D9A441"      # a golden circlet: a node run here, the full crown a root
 silver = "#C2C8CF"    # a silver circlet: a subordinate held here
+alert = "#F5D042"     # a yellow exclamation mark: the second-patron indicator orb
 # The one grey that cannot carry text: 3.55:1 on the dark ground, kept so
 # the drawing's hairlines and disabled strokes have a name.
 ruleOnly = "#6E757E"
 
-# **An identity's colours** [author, 2026-11-12], in the order a new
-# identity takes the first one unused. Every one carries the rail's ink
-# above the floor.
-[[identity]]
+# **Global colour palettes** [author, 2026-12-02]: professionally designed
+# 24-hue palettes, selectable globally in User Options. Each hue carries two
+# variants: `full` (full-chroma) for the user's own Identity colour codes, and
+# `muted` for contacts. Every swatch clears the contrast floor with `rail.ink`.
+#
+# Standard: 24 distinct jewel-toned hues distributed around the perceptual
+# OKLCH wheel, keeping the original 8 names first so auto-assignment order and
+# existing pairings remain stable.
+[[palettes.standard]]
 name = "Red"
-colour = "#B3362F"
-[[identity]]
+full = "#AE2E2C"
+muted = "#834E49"
+[[palettes.standard]]
 name = "Green"
-colour = "#287047"
-[[identity]]
+full = "#217235"
+muted = "#46654A"
+[[palettes.standard]]
 name = "Purple"
-colour = "#6A3FA0"
-[[identity]]
+full = "#6A48AD"
+muted = "#5F547E"
+[[palettes.standard]]
 name = "Blue"
-colour = "#2F5FB3"
-[[identity]]
+full = "#2162B3"
+muted = "#466084"
+[[palettes.standard]]
 name = "Orange"
-colour = "#944C16"
-[[identity]]
+full = "#8C4E21"
+muted = "#785239"
+[[palettes.standard]]
 name = "Teal"
-colour = "#1B6D6D"
-[[identity]]
+full = "#216D6B"
+muted = "#386563"
+[[palettes.standard]]
 name = "Pink"
-colour = "#A8356E"
-[[identity]]
+full = "#A0346F"
+muted = "#7C4F64"
+[[palettes.standard]]
 name = "Slate"
-colour = "#4F5B66"
+full = "#4B5A65"
+muted = "#4D555B"
+[[palettes.standard]]
+name = "Crimson"
+full = "#A92747"
+muted = "#804A51"
+[[palettes.standard]]
+name = "Coral"
+full = "#A04221"
+muted = "#815141"
+[[palettes.standard]]
+name = "Amber"
+full = "#815621"
+muted = "#725636"
+[[palettes.standard]]
+name = "Ochre"
+full = "#755D21"
+muted = "#695A39"
+[[palettes.standard]]
+name = "Olive"
+full = "#616221"
+muted = "#5B5C3A"
+[[palettes.standard]]
+name = "Moss"
+full = "#496921"
+muted = "#506040"
+[[palettes.standard]]
+name = "Emerald"
+full = "#217052"
+muted = "#3E6654"
+[[palettes.standard]]
+name = "Jade"
+full = "#216F60"
+muted = "#3B665C"
+[[palettes.standard]]
+name = "Cyan"
+full = "#216C76"
+muted = "#37646B"
+[[palettes.standard]]
+name = "Cerulean"
+full = "#216A82"
+muted = "#386374"
+[[palettes.standard]]
+name = "Cobalt"
+full = "#216694"
+muted = "#3C617C"
+[[palettes.standard]]
+name = "Indigo"
+full = "#474FB6"
+muted = "#4E5681"
+[[palettes.standard]]
+name = "Violet"
+full = "#7B41A1"
+muted = "#685179"
+[[palettes.standard]]
+name = "Orchid"
+full = "#893A91"
+muted = "#6F4F72"
+[[palettes.standard]]
+name = "Magenta"
+full = "#943580"
+muted = "#754D6A"
+[[palettes.standard]]
+name = "Rose"
+full = "#A32B5D"
+muted = "#7D4B5A"
+
+# Colourblind-friendly: 24 CVD-safe distinct hues grounded in Okabe-Ito and
+# Paul Tol categorical palettes, stepped in luminance and chroma along
+# deuteranopia-, protanopia-, and tritanopia-safe axes.
+[[palettes.colourblind]]
+name = "Cobalt"
+full = "#215BAD"
+muted = "#435A7D"
+[[palettes.colourblind]]
+name = "Ochre"
+full = "#785721"
+muted = "#6A5639"
+[[palettes.colourblind]]
+name = "Teal"
+full = "#216A69"
+muted = "#396261"
+[[palettes.colourblind]]
+name = "Vermilion"
+full = "#A23821"
+muted = "#7E4E42"
+[[palettes.colourblind]]
+name = "Plum"
+full = "#893A80"
+muted = "#6E4D69"
+[[palettes.colourblind]]
+name = "Cerulean"
+full = "#216889"
+muted = "#3C6275"
+[[palettes.colourblind]]
+name = "Bronze"
+full = "#794721"
+muted = "#674A36"
+[[palettes.colourblind]]
+name = "Slate"
+full = "#485460"
+muted = "#494F56"
+[[palettes.colourblind]]
+name = "Navy"
+full = "#213A72"
+muted = "#313F5C"
+[[palettes.colourblind]]
+name = "Royal"
+full = "#444AAC"
+muted = "#4A507A"
+[[palettes.colourblind]]
+name = "Sky"
+full = "#3F6A78"
+muted = "#426570"
+[[palettes.colourblind]]
+name = "Petrol"
+full = "#21565C"
+muted = "#2C5054"
+[[palettes.colourblind]]
+name = "Pine"
+full = "#215B4D"
+muted = "#33534A"
+[[palettes.colourblind]]
+name = "Spruce"
+full = "#214C37"
+muted = "#2E4639"
+[[palettes.colourblind]]
+name = "Gold"
+full = "#745D21"
+muted = "#685B3B"
+[[palettes.colourblind]]
+name = "Olive"
+full = "#5F5A21"
+muted = "#57553A"
+[[palettes.colourblind]]
+name = "Amber"
+full = "#835521"
+muted = "#725639"
+[[palettes.colourblind]]
+name = "Rust"
+full = "#793C21"
+muted = "#654233"
+[[palettes.colourblind]]
+name = "Wine"
+full = "#772139"
+muted = "#5C333B"
+[[palettes.colourblind]]
+name = "Berry"
+full = "#932D69"
+muted = "#72475D"
+[[palettes.colourblind]]
+name = "Orchid"
+full = "#7A4190"
+muted = "#674F70"
+[[palettes.colourblind]]
+name = "Violet"
+full = "#54328E"
+muted = "#493F65"
+[[palettes.colourblind]]
+name = "Umber"
+full = "#5D3821"
+muted = "#4C3C32"
+[[palettes.colourblind]]
+name = "Graphite"
+full = "#39484C"
+muted = "#394346"

@@ -1,0 +1,107 @@
+# UI Pass Specification (2026-12-02)
+
+Running screen-by-screen specification from the author's UI pass. Verbatim copy
+given by the author is marked `[author, 2026-12-02]` and carried into the shell
+with `// AUTHOR COPY [author, 2026-12-02]` (and shared copy into `rhtn-shell`
+where both Android and Desktop use it).
+
+---
+
+## Screen 1 — First Run (`FirstRunActivity.kt`)
+
+### 1A. Choice (`choice()`)
+
+- **Title:** `Fueros`
+- **Body copy (first identity)** `[author, 2026-12-02]`:
+  > This device has no identity yet. Start a new one, or restore one from a stored seed phrase.
+- **Body copy (adding another identity)** `[author, 2026-12-02]`:
+  > Add another identity to this device.
+  > Create a new identity, or restore one from a stored seed phrase.
+  > Identities and data already on this device will remain.
+- **Controls:**
+  - Button: `Start a new identity`
+  - Button: `Restore from a seed phrase`
+- **Graphic:** FuerosNet crown (`/home/aspiringsavage/Pictures/FNCrown.png`, bundled into app assets/drawables), placed **below the controls**, centred vertically and horizontally in the remaining space, scaled to **3/4 screen width** (preserving aspect ratio).
+
+### 1B. New Identity / Seed Phrase (`create()` → `shown(material, phrase)`)
+
+- **Loading state:** Title `Your identity`, copy `Bringing the kernel up on it…` (unchanged unless revised).
+- **Title** `[author, 2026-12-02]`: `Your identity: <id-hash>` (formatted identically to how an unaliased identity appears in the client).
+- **Heading:** `Your seed phrase`
+- **Copy:** *"Write these 24 words down, in order, and keep them apart from this device. They are the whole of your identity: anyone holding them is you, and nothing can show them again."*
+- **Seed phrase widget:** 24 numbered words, 3 per line (set `FLAG_SECURE` in `releasable` builds while visible).
+- **Button (moved directly below the seed phrase)** `[author, 2026-12-02]`: `I have written them down`
+- **Heading:** `Public key material`
+- **Removed copy** `[author, 2026-12-02]`: remove *"What a node is told about you. The bench reads it from here."*
+- **Public key material widget** `[author, 2026-12-02]`: expandable text box showing the first few lines followed by an ellipsis (`…`); activating/tapping the box expands it to show the full 4,006-char raw key (and collapses on re-tap). *(Using `maxLines` + `TruncateAt.END` over the full string keeps `uiautomator` bench capture working automatically too.)*
+
+### 1C. Restore from Phrase (`restore()` → `shown(material, null)`)
+
+**Step 1 — Enter Seed Phrase (`restore()`):**
+- **Title:** `Restore`
+- **Copy** `[author, 2026-12-02]`: *"The 24 words, in order."*
+- **Input:** `MultiAutoCompleteTextView` (`word word word …`, 4 lines, space-separated BIP-39 autocomplete).
+- **Word count / status slot** `[author, 2026-12-02]`: live word count below the entry box in the same slot where the `warn`-coloured error/warning/status (`"bringing the kernel up on it…"` or refusal) appears.
+- **Buttons:** `Restore` (disabled while kernel starts), `Back`.
+
+**Step 2 — Restored + Backup Import (`shown(material, null)`):**
+- **Title** `[author, 2026-12-02]`: `Your restored identity: <id-hash>`
+- **Heading** `[author, 2026-12-02]`: `Records`
+- **Copy** `[author, 2026-12-02]`: *"Your identity is now active on this device but your transaction history and other data must be recovered from other sources, such as a backup file."*
+- **On return from system file picker with a selected backup file** `[author, 2026-12-02]`:
+  - Show `AUTHOR COPY` (`PRD-09`): *"The archive you are restoring is complete only for the period of time covered and does not preclude the existence of additional transactions not recorded here."*
+  - Show status line (`"opening it…"`, `Backup.imported(records, discarded)`, or refusal).
+- **Buttons:** `Open a backup file`, `Continue`.
+- **Below the actions:** Heading `Public key material` (no bench line) + same **1B** expandable text box (first few lines + ellipsis, expands on tap).
+
+### 1D. Your Name (`name()`)
+
+- **Title:** `Your name`
+- **Copy** `[author, 2026-12-02]`: `Your FuerosNet Identity: <id-hash>` *(replaces the repeated 4,006-char Public key material block)*.
+- **Heading** `[author, 2026-12-02]`: `Choose a display name`
+- **Copy** `[author, 2026-12-02]`: *"This can be changed later in User Options."*
+- **Input:** Single-line `EditText` (hint `a name`); **pre-filled with the restored default alias** when arriving from a restore whose backup carried one `[author, 2026-12-02]`.
+- **Status/error line:** `warn`-coloured (`"keeping it…"` or refusal).
+- **Button:** `Continue`
+
+---
+
+## Global Design Requirements
+
+### G1. Colour Coding & Palettes `[author, 2026-12-02]`
+
+- Rework colour coding around professionally designed palettes with **at least 24 distinct hues** each, defined centrally in `crates/brand/tokens.toml` (generated for Android, Desktop, and future iOS, contrast-checked by `crates/brand/generate.py`).
+- Ship a minimum of **two selectable palettes**:
+  1. **Standard** (≥24 distinct hues)
+  2. **Colourblind-friendly** (≥24 distinct hues, CVD-safe)
+- **Palette selector** lives in **User Options** and applies **globally**.
+- Each hue in every palette has **two variants**:
+  - **Full-chroma** → used for the user's own **Identity** colour codes (orbs, foot bar, card borders, `Msg.` orb outline).
+  - **Muted** → used for colour codes assigned to **contacts**.
+
+---
+
+## Screen 2 — Shell (`ShellActivity.kt`)
+
+### 2A. Persistent Chrome (Left Rail, Bottom Foot Bar, Scanner Orb) `[author, 2026-12-02]`
+
+- **Left Rail:**
+  - **Direct Messages orb:** text `"Msg."` (exact capitalisation and period), with a **narrow outline in the active identity's colour** (showing which identity new DMs will open as), plus unseen DM count badge.
+  - **Meet orb:** remove `"◎"`. Render as a **Rubin's vase silhouette** (custom vector shape whose border is Rubin-vase-shaped, with the two facing profiles formed by negative space along the sides, filled in the focused identity's colour).
+  - **Divider:** horizontal rule separating global actions from subnet orbs.
+  - **Subnet orbs:** all identities' subnets together, coloured in owning identity's full-chroma colour, with crowns and unseen badges.
+  - **Second-patron indicator orb (`PRD-04`):** when the focused identity has exactly one patron, show a **second Subnet Orb directly beneath its active subnet orb** displaying a **yellow `!`**. Tapping it opens a pop-up dialog with `AUTHOR COPY` (`PRD-04`):
+    > You are currently connected to FuerosNet through a single patron. This means that your reachability and view of the network flow through a single person and his infrastructure. Consider a second adoption to strengthen your connection to the network as a whole.
+- **Bottom Foot Bar & QR Scanner Orb:**
+  - Left: **User Options** button (focused identity colour; tap → User Options, long-press → Identity Switcher).
+  - Middle: **Identity nameplate / Home** pill (focused identity colour; tap → Home, long-press → Identity Switcher).
+  - Right: **Multi-purpose QR scanner orb** — slightly larger orb at the **bottom-right of the screen**, anchored on and rising above the same baseline as User Options and the Identity Picker; tap → opens `ScanActivity` as focused identity.
+
+### 2B. Home Content (`Chrome.Place.Home`) `[author, 2026-12-02]`
+
+- **Unified activity feed:** most-recent-first feed of messages and notifications from **all DMs and all subnets** (DM threads/messages, subnet board posts, pending relocations, waiting resource asks), each rendered in the **framed card format used in DMs** (border coloured by the owning identity's full-chroma colour).
+- **Backup button (pinned to the bottom of the content frame; no surrounding copy on Home):**
+  - Before any backup is taken: label `"Make a Backup"`.
+  - After a backup is taken: **hidden for 7 days** (persist last backup timestamp).
+  - After 7 days have elapsed: re-displays with label `"Refresh your Backup"`.
+  - *(Note: `PRD-07` backup explanation stays on `BackupActivity`.)*
