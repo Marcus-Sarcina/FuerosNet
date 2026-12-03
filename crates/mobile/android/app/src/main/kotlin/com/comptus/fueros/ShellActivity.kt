@@ -658,7 +658,7 @@ class ShellActivity : Activity() {
         val card = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 0,
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 1f,
             ).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
             contentDescription = l.name + (Chrome.badge(l.unseen)?.let { ", $it waiting" } ?: "")
@@ -686,7 +686,7 @@ class ShellActivity : Activity() {
             }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
             )
         }
         // **badged with the resource's icon** [author, 2026-11-23], which
