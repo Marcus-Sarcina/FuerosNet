@@ -824,7 +824,7 @@ pub fn opened(declaration: String, name: String, query: Option<String>, at: Stri
     };
     if !declared.understood() {
         return said(format!(
-            "that instance declares its acts in `{}` and this client reads `{SURFACE}`. A newer \
+            "that node declares its acts in `{}` and this client reads `{SURFACE}`. A newer \
              client will draw them.",
             declared.surface
         ));
@@ -840,7 +840,7 @@ pub fn opened(declaration: String, name: String, query: Option<String>, at: Stri
     let Some(a) = declared.act(&name, resource.as_deref()) else {
         return said(format!(
             "`{name}` is not an act {at} declares. It may have been removed, or this client may \
-             be older than the instance."
+             be older than the node."
         ));
     };
     if let Some(why) = undrawable(a) {
@@ -885,7 +885,7 @@ pub fn opened(declaration: String, name: String, query: Option<String>, at: Stri
                 .to_string(),
         ],
         Brings::HostKey => vec![
-            "This act asks the machine itself. Making it hands the instance the restricted key \
+            "This act asks the machine itself. Making it hands the node the restricted key \
              for its host, derived here for this one act and bound on the machine to one program."
                 .to_string(),
         ],
@@ -1169,7 +1169,7 @@ mod tests {
         };
         assert_eq!(
             words,
-            "that instance declares its acts in `rhtn/administration@7` and this client reads \
+            "that node declares its acts in `rhtn/administration@7` and this client reads \
              `rhtn/administration@2`. A newer client will draw them."
         );
         // a kind it does not draw: named, and the act refused as a whole
@@ -1204,7 +1204,7 @@ mod tests {
         assert_eq!(
             words,
             "`fly` is not an act 10.0.0.1 declares. It may have been removed, or this client \
-             may be older than the instance."
+             may be older than the node."
         );
     }
 

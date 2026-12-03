@@ -1796,7 +1796,7 @@ class ShellActivity : Activity() {
                     },
                 )
                 column.addView(
-                    row("Instances you run", "enrol one, launch one at a provider, its pages, its run") {
+                    row("Nodes you run", "enrol one, launch one at a provider, its pages, its run") {
                         startActivity(Intent(this, OperatorActivity::class.java).putExtra("by", Identities.focused()))
                     },
                 )
@@ -2052,7 +2052,7 @@ class ShellActivity : Activity() {
                 if (s?.operator == true) {
                     column.addView(sectionHeading("Operator"))
                     column.addView(
-                        row("Your instance here", "its administration pages, through the operator's own section") {
+                        row("Your node here", "its administration pages, through the operator's own section") {
                             startActivity(Intent(this, OperatorActivity::class.java).putExtra("by", by))
                         },
                     )

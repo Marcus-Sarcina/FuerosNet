@@ -234,7 +234,7 @@ fn act_form(a: &Act, resource: Option<&str>, people: &[Person]) -> String {
 /// beneath what an operator comes for** [author, 2026-11-28].
 pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
     let mut body = format!(
-        "<h1>{}</h1>\n<p class=\"sub\">What this instance declares it can be asked, drawn by this \
+        "<h1>{}</h1>\n<p class=\"sub\">What this node declares it can be asked, drawn by this \
          desktop and sent to its machine over ssh. <button id=\"own\" type=\"button\">Its \
          own page</button></p>\n",
         escape_html(label)
@@ -255,7 +255,7 @@ pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
              <p><button id=\"offered\" type=\"button\">Fill the install</button></p>\n\
              <pre class=\"said\" id=\"offering-said\"></pre></section>\n",
         );
-        body.push_str("<section><h2>This instance</h2>\n");
+        body.push_str("<section><h2>This node</h2>\n");
         for a in d.node.iter().filter(|a| !a.advanced) {
             body.push_str(&act_form(a, None, people));
         }

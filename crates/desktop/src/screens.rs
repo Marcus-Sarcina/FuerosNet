@@ -1291,7 +1291,7 @@ fn administer(snap: &Snapshot, s: &SubnetRow) -> String {
 /// where this key published the endpoint record, each with its door, and
 /// launching another below them.
 fn instances(snap: &Snapshot) -> String {
-    let mut out = bar("Instances you run", true, None);
+    let mut out = bar("Nodes you run", true, None);
     let running: Vec<&SubnetRow> = snap.subnets.iter().filter(|s| s.operates).collect();
     if running.is_empty() {
         out.push_str("<p class=\"sub\">You run no node in any subnet this desktop holds.</p>\n");
@@ -1523,7 +1523,7 @@ fn options(snap: &Snapshot) -> String {
         bar("Options", true, None),
         row("Serving node", &snap.connection, "data-go=\"node\""),
         row(
-            "Instances you run",
+            "Nodes you run",
             &match snap.subnets.iter().filter(|s| s.operates).count() {
                 0 => "none yet; launch one at a provider".to_string(),
                 1 => "one, administered from here".to_string(),

@@ -824,7 +824,7 @@ pub fn page(
         "<h1>{}</h1>\n<p class=\"sub\">{}</p>\n",
         &hex(&status.keyhash)[..16],
         if status.delegated {
-            "an instance: it runs on a credential its operator's client signed, and holds no seed"
+            "a delegated node: it runs on a credential its operator's client signed, and holds no seed"
         } else {
             "a node holding its own seed"
         }
@@ -853,7 +853,7 @@ pub fn page(
         out,
         "<footer>This page carries the node&#39;s own acts, and each hosted resource&#39;s \
          grants on its tab. What it will never carry is an act needing the operator&#39;s key — \
-         the endpoint record and the anchor entry are signed by that key and this instance does \
+         the endpoint record and the anchor entry are signed by that key and this node does \
          not hold it (<code>infra-client-requirements.md</code> §4.4, design §23.3) — nor a way \
          to compose or replay traffic (OPS-011).</footer>\n</body></html>\n"
     );
@@ -1256,7 +1256,7 @@ fn acts_are_the_clients() -> &'static str {
      it carries no form because this surface is reached over the machine\u{2019}s own ssh, \
      with a key derived from a seed the frame is isolated from, as the key an act on the \
      machine needs is (<code>infra-client-requirements.md</code> \u{a7}8.2, \u{a7}8.3). \
-     This instance declares what it can be asked for at \
+     This node declares what it can be asked for at \
      <code>GET /node/acts</code>; a browser that is not a client reads this page and makes \
      acts with <code>rhtn node</code>.</p>\n"
 }
@@ -1313,7 +1313,7 @@ fn owed(status: &StatusView) -> String {
     }
     format!(
         "<h2>Owed by your client</h2>\n<p class=\"sub\">This node is waiting for {}. The \
-         signature on each is yours and not this instance&#39;s \
+         signature on each is yours and not this node&#39;s \
          (<code>infra-client-requirements.md</code> §4.4), so your client signs them and PUTs \
          them to <code>/node/endpoint-record</code> and <code>/node/anchor-entry</code>. The key \
          never comes here.</p>\n",

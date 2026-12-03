@@ -148,4 +148,4 @@ where both Android and Desktop use it).
 - **Members & downline:**
   - Downline summary (`Shell.downline`) plus structured member list for this subnet (direct downline, upline/patrons, and known horizon members with avatars, standing offsets, and tap-to-DM / long-press options).
 - **Root-only block:** rename subnet (`publish_profile` kind 1).
-- **Operator-only row:** `Your instance here` → `OperatorActivity`.
+- **Operator-only row:** `Your node here` → `OperatorActivity`.

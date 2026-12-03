@@ -604,7 +604,7 @@ impl Surface {
             other => (
                 404,
                 format!(
-                    "`{other}` is not an act this instance declares. GET /node/acts is the \
+                    "`{other}` is not an act this node declares. GET /node/acts is the \
                      list, and `{SURFACE}` is the vocabulary it is written in\n",
                     SURFACE = crate::acts::SURFACE
                 ),
@@ -617,7 +617,7 @@ impl Surface {
         let Some(at) = self.host_shell else {
             return Err((
                 409,
-                "this instance names no `[administration] host-shell`, so it cannot ask its own \
+                "this node names no `[administration] host-shell`, so it cannot ask its own \
                  host to start anything: it installs nothing, and says so rather than failing \
                  an install for a reason it invented\n"
                     .into(),
@@ -2223,7 +2223,7 @@ impl Surface {
                 Ok(r) if r.signature_checks(ids) != Some(true) => {
                     return (
                         400,
-                        "an endpoint record this instance's operator did not sign\n".into(),
+                        "an endpoint record this node's operator did not sign\n".into(),
                     );
                 }
                 Ok(r) => format!("endpoints {} seqno {}", r.endpoints.len(), r.seqno.counter),
@@ -2236,7 +2236,7 @@ impl Surface {
                 Ok(e) if e.signature_checks(ids) != Some(true) => {
                     return (
                         400,
-                        "an anchor entry this instance's operator did not sign\n".into(),
+                        "an anchor entry this node's operator did not sign\n".into(),
                     );
                 }
                 Ok(e) => format!("subtree {} seqno {}", e.subtree_size, e.seqno.counter),
@@ -2527,7 +2527,7 @@ fn runner_key(f: &[(String, String)]) -> Result<zeroize::Zeroizing<String>, (u16
     if key.trim().is_empty() {
         return Err((
             400,
-            "this act carries the restricted ssh key as `key`: an instance has no key of its \
+            "this act carries the restricted ssh key as `key`: a node has no key of its \
              own for its host, and is handed one for the act it is making. Take it from your \
              client — Operator, the node's runner key — or from `rhtn keys ssh <identity> \
              --runner --private <file>`\n"

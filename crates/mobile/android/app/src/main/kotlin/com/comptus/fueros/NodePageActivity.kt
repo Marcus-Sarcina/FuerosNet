@@ -68,7 +68,7 @@ class NodePageActivity : Activity() {
             setContentView(
                 TextView(this).apply {
                     setPadding(48, 48, 48, 48)
-                    text = "No instance was named."
+                    text = "No node was named."
                 },
             )
             return

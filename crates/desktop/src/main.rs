@@ -2790,7 +2790,7 @@ fn invoke(
     };
     let act = declared.lock().unwrap().act(name, resource).cloned();
     let Some(act) = act else {
-        return say(false, "this instance no longer declares that act");
+        return say(false, "this node no longer declares that act");
     };
     if let Some(why) = operate::undrawable(&act) {
         return say(false, &why);

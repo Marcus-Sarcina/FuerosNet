@@ -568,7 +568,7 @@ pub fn page() -> String {
          <title>Launch a node</title>\n<style>\n{STYLE}\n</style></head><body>\n\
          <p><button id=\"back\">← Back</button></p>\n\
          <h1>Launch a node at a hosting provider</h1>\n\
-         <p class=\"sub\">One instance, at a provider you choose, with a credential of your own \
+         <p class=\"sub\">One node, at a provider you choose, with a credential of your own \
          and no broker between (<code>light-client-requirements.md</code> §10).</p>\n\
          {cards}<pre id=\"said\"></pre>\n<script>\n{SCRIPT}\n</script></body></html>\n"
     )

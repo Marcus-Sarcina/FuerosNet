@@ -119,7 +119,7 @@ class OperatorActivity : Activity() {
         fun stalled(label: String): Boolean = STALLED.any { label.endsWith(NOT_STARTED + it) }
 
         /** What an instance serving no subnet is listed as. */
-        const val NO_SUBNET = "an instance serving no subnet"
+        const val NO_SUBNET = "a node serving no subnet"
     }
 
     /**
@@ -227,7 +227,7 @@ class OperatorActivity : Activity() {
                 TextView(this).apply {
                     textSize = 13f
                     setTextColor(Palette.now.sub)
-                    text = "none yet — an instance serves one subnet, and this is where every one you run is administered"
+                    text = "none yet — a node serves one subnet, and this is where every one you run is administered"
                 },
             )
             return
@@ -465,7 +465,7 @@ class OperatorActivity : Activity() {
             return
         }
 
-        val at = field("the instance's machine — its address")
+        val at = field("the node's machine — its address")
         val token = field("its enrolment token — 64 hex digits")
         val credentials = field("credentials, 48 hours each", "7", numeric = true)
         val endpoint = field("the address to publish — host:port, or blank")
@@ -527,8 +527,8 @@ class OperatorActivity : Activity() {
                         textSize = 13f
                         setTextColor(Palette.now.sub)
                         text = when (val s = scopes.singleOrNull()) {
-                            null -> "you hold a position in no subnet yet; an instance enrolled now serves none"
-                            else -> "your one subnet, ${s.label()}: an instance enrolled here serves it"
+                            null -> "you hold a position in no subnet yet; a node enrolled now serves none"
+                            else -> "your one subnet, ${s.label()}: a node enrolled here serves it"
                         }
                     },
                 )
@@ -538,7 +538,7 @@ class OperatorActivity : Activity() {
                     TextView(this@OperatorActivity).apply {
                         textSize = 13f
                         setTextColor(Palette.now.sub)
-                        text = "You hold positions in several; choose which one this instance serves:"
+                        text = "You hold positions in several; choose which one this node serves:"
                     },
                 )
                 val group = android.widget.RadioGroup(this@OperatorActivity)
@@ -559,7 +559,7 @@ class OperatorActivity : Activity() {
             text = "Check the proof, then enrol"
             setOnClickListener {
                 if (scopes.size > 1 && chosen == null) {
-                    narration.text = "choose which subnet the instance serves first"
+                    narration.text = "choose which subnet the node serves first"
                     return@setOnClickListener
                 }
                 isEnabled = false
@@ -601,7 +601,7 @@ class OperatorActivity : Activity() {
                                 Instance(
                                     ask.at,
                                     s?.id,
-                                    if (none) NO_SUBNET else s?.label() ?: "an instance (subnet not named)",
+                                    if (none) NO_SUBNET else s?.label() ?: "a node (subnet not named)",
                                     unassigned = none,
                                     endpoint = ask.endpoint.orEmpty(),
                                 ),
@@ -649,10 +649,10 @@ class OperatorActivity : Activity() {
                     textSize = 13f
                     setTextColor(Palette.now.sub)
                     setPadding(0, 8, 0, 32)
-                    text = "An instance holds no seed. It mints a transport key and waits for a " +
+                    text = "A node holds no seed. It mints a transport key and waits for a " +
                         "run you sign over it — and for the endpoint record and anchor entry it " +
                         "cannot sign for itself. Nothing is signed until the proof checks that " +
-                        "the key is that instance's."
+                        "the key is that node's."
                 },
             )
             addView(
@@ -661,7 +661,7 @@ class OperatorActivity : Activity() {
                     textSize = 12f
                     typeface = Type.bold
                     setTextColor(Palette.now.sub)
-                    text = "Instances you run"
+                    text = "Nodes you run"
                 },
             )
             roll = LinearLayout(this@OperatorActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -672,7 +672,7 @@ class OperatorActivity : Activity() {
                     textSize = 12f
                     typeface = Type.bold
                     setTextColor(Palette.now.sub)
-                    text = "Which of your subnets the instance serves"
+                    text = "Which of your subnets the node serves"
                 },
             )
             addView(choice)
@@ -695,7 +695,7 @@ class OperatorActivity : Activity() {
                     text = "A package's distributor publishes one link or code carrying the " +
                         "image, a suggested authority and port, and the package's own " +
                         "manifest. Opening one fills this screen's install and nothing more: " +
-                        "the resource is minted here, the owner is you, and which instance it " +
+                        "the resource is minted here, the owner is you, and which node it " +
                         "goes on is your choice."
                 },
             )
@@ -1029,7 +1029,7 @@ class OperatorActivity : Activity() {
                 }
                 val scopes = Gateway.subnets(by).map(Meet.Scope::of)
                 if (scopes.size > 1 && chosen == null) {
-                    narration.text = "choose which subnet the instance serves first"
+                    narration.text = "choose which subnet the node serves first"
                     return@setOnClickListener
                 }
                 val material = Gateway.materialHex(by) ?: run { narration.text = "the kernel is not running"; return@setOnClickListener }
@@ -1044,7 +1044,7 @@ class OperatorActivity : Activity() {
                 val hostKey = uniffi.rhtn_ffi.launchHostKey()
                 val creds = credentials.text.toString().trim().toIntOrNull() ?: 7
                 val subnet = chosen?.id?.takeIf { it.length == 64 }
-                val label = chosen?.label() ?: "an instance (subnet not named)"
+                val label = chosen?.label() ?: "a node (subnet not named)"
                 Thread {
                     val said = mutableListOf<String>()
                     fun show() = runOnUiThread { narration.text = said.joinToString("\n") }
@@ -1069,7 +1069,7 @@ class OperatorActivity : Activity() {
                     // surface is a socket there, behind the machine's ssh
                     val surface = ip
                     OperatorStore.pinHostKey(this@OperatorActivity, by, surface, hostKey.publicLine)
-                    said += "address $ip; waiting for the instance to install, pull the image and open its surface"; show()
+                    said += "address $ip; waiting for the node to install, pull the image and open its surface"; show()
                     val began = System.currentTimeMillis()
                     val up = began + 8 * 60_000
                     var answered = false

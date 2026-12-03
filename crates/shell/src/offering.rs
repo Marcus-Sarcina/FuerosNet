@@ -95,7 +95,7 @@ pub fn shown(o: Offered) -> Shown {
         .map_or_else(|| "none suggested".to_string(), |p| p.to_string());
     Shown {
         narration: format!(
-            "A package is offered for installation on an instance you run.\n\n\
+            "A package is offered for installation on a node you run.\n\n\
              Its distributor calls it:\n  {}\n\n\
              That name is their claim and nothing this client has checked.\n\n\
              image      {}\n\
@@ -107,10 +107,10 @@ pub fn shown(o: Offered) -> Shown {
             o.authority,
             o.manifest.trim_end(),
         ),
-        nowhere: "You run no instance this client knows of, so there is nowhere to install it. \
+        nowhere: "You run no node this client knows of, so there is nowhere to install it. \
                   Launch or enrol one from the Operator screen first."
             .into(),
-        which: "Which of your instances".into(),
+        which: "Which of your nodes".into(),
         authority_label: "The authority it answers under, which is yours to change".into(),
         authority: o.authority.clone(),
         port_label: "Where it listens on that machine's loopback".into(),
@@ -174,7 +174,7 @@ pub fn install(
         words: words.into(),
     };
     if at.is_empty() {
-        return refused("name one of your instances");
+        return refused("name one of your nodes");
     }
     let Some(owner) = owner else {
         return refused("this device holds no identity, so there is no owner to install under");
@@ -208,7 +208,7 @@ mod tests {
         let s = shown(offered(Some(8080)));
         assert_eq!(
             s.narration,
-            "A package is offered for installation on an instance you run.\n\n\
+            "A package is offered for installation on a node you run.\n\n\
              Its distributor calls it:\n  Shop\n\n\
              That name is their claim and nothing this client has checked.\n\n\
              image      registry.example/shop:1\n\
@@ -267,7 +267,7 @@ mod tests {
         };
         assert_eq!(
             stopped("", Some("aa"), Some("bb")),
-            "name one of your instances"
+            "name one of your nodes"
         );
         assert_eq!(
             stopped("x", None, Some("bb")),
