@@ -618,7 +618,7 @@ impl Surface {
             return Err((
                 409,
                 "this node names no `[administration] host-shell`, so it cannot ask its own \
-                 host to start anything: it installs nothing, and says so rather than failing \
+                 host to start anything: it installs nothing, and reports this rather than failing \
                  an install for a reason it invented\n"
                     .into(),
             ));
@@ -1178,8 +1178,8 @@ impl Surface {
                 return (404, format!("it is not {related} of this one\n"));
             }
             format!(
-                "withdrew {} as {related} of {}\nthe work it authorised stops with it, both \
-                 ways, and says so on this page\n",
+                "withdrew {} as {related} of {}\nthe work it authorized stops with it, both \
+                 ways, as shown on this page\n",
                 hex(&instance),
                 hex(&resource)
             )
@@ -1465,7 +1465,7 @@ impl Surface {
         // deciding what their next start says. The page states what is in
         // force; the configuration states what a restart will choose.
         seen(format!(
-            "acknowledgement is now {}; the configuration on disk is unchanged, so a restart \
+            "acknowledgment is now {}; the configuration on disk is unchanged, so a restart \
              takes what it says\n",
             if on { "on" } else { "off" }
         ))

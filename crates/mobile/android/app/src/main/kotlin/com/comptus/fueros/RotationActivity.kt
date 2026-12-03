@@ -94,13 +94,13 @@ class RotationActivity : Activity() {
         val lines = Gateway.lines(by)
         if (lines.isEmpty()) {
             para(
-                "This key stands under no patron, so there is nothing to carry across " +
+                "This key has no patron, so there is nothing to carry across " +
                     "and nothing to abandon. Making a new identity costs you nothing you hold.",
             )
             return
         }
         para(
-            "This key stands under ${lines.size} " +
+            "This key is under ${lines.size} " +
                 "patron${if (lines.size == 1) "" else "s"}. What a rotation costs depends " +
                 "on which of the two you take, and neither can be undone: a series is " +
                 "never re-entered.",

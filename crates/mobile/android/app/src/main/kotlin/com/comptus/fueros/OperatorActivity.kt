@@ -285,14 +285,14 @@ class OperatorActivity : Activity() {
             if (savedToken != null || stalled(i.label)) {
                 roll.addView(
                     Button(this).apply {
-                        text = "Enrol"
+                        text = "Enroll"
                         setOnClickListener {
                             atField.setText(i.at)
                             if (savedToken != null) tokenField.setText(savedToken)
                             if (i.endpoint.isNotEmpty()) endpointField.setText(i.endpoint)
                             maintenanceBox.visibility = View.VISIBLE
                             maintenanceToggle.text = "Maintenance ▾"
-                            narration.text = "Filled enrolment fields for ${i.at}; review and tap \"Check the proof, then enrol\"."
+                            narration.text = "Filled enrollment fields for ${i.at}; review and tap \"Check the proof, then enroll\"."
                         }
                     },
                 )
@@ -466,7 +466,7 @@ class OperatorActivity : Activity() {
         }
 
         val at = field("the node's machine — its address")
-        val token = field("its enrolment token — 64 hex digits")
+        val token = field("its enrollment token — 64 hex digits")
         val credentials = field("credentials, 48 hours each", "7", numeric = true)
         val endpoint = field("the address to publish — host:port, or blank")
         atField = at
@@ -556,7 +556,7 @@ class OperatorActivity : Activity() {
         }
 
         val go = Button(this).apply {
-            text = "Check the proof, then enrol"
+            text = "Check the proof, then enroll"
             setOnClickListener {
                 if (scopes.size > 1 && chosen == null) {
                     narration.text = "choose which subnet the node serves first"
@@ -711,7 +711,7 @@ class OperatorActivity : Activity() {
                         textSize = 12f
                         typeface = Type.bold
                         setTextColor(Palette.now.sub)
-                        text = "Enrol one by hand"
+                        text = "Enroll one by hand"
                     },
                 )
                 listOf(at, token, credentials, endpoint).forEach { addView(it) }
@@ -891,7 +891,7 @@ class OperatorActivity : Activity() {
         fun describe() {
             val (count, crowded) = Gateway.crowded(by, provider.asn)
             about.text = "${provider.name} (AS${provider.asn}): " +
-                (if (crowded) "$count of the parties in your horizon already run there — crowded, and still yours to choose. " else "nobody in your horizon runs there. ") +
+                (if (crowded) "$count of the parties in your horizon already run there — crowded, though you may still choose it. " else "nobody in your horizon runs there. ") +
                 "That speaks to your own redundancy, not the network's."
         }
         describe()
@@ -1018,7 +1018,7 @@ class OperatorActivity : Activity() {
             }
         }
         val go = Button(this).apply {
-            text = "Launch, wait for it, then enrol"
+            text = "Launch, wait for it, then enroll"
             setOnClickListener {
                 val cred = credential.text.toString().trim()
                 val region = regionRows.getOrNull(regions.selectedItemPosition)
@@ -1362,7 +1362,7 @@ class OperatorActivity : Activity() {
      */
     private fun tryAgain(i: Instance, button: Button) {
         val token = tokenFor(i.at) ?: run {
-            narration.text = "this phone did not launch that machine, so it holds nothing to enrol it with"
+            narration.text = "this phone did not launch that machine, so it holds nothing to enroll it with"
             return
         }
         button.isEnabled = false

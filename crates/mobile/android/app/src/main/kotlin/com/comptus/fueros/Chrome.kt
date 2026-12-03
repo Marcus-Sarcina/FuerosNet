@@ -274,10 +274,10 @@ object Chrome {
 
     /** A thread's row on its subnet's page: its title, and what stands under it. */
     fun threadRow(t: uniffi.rhtn_model.BoardThread, beganBy: String?, now: Long): Pair<String, String> {
-        val title = (t.title ?: "A thread begun out of your reach") +
+        val title = (t.title ?: "Thread started outside your reach") +
             if (t.unread > 0u) " (${t.unread} unread)" else ""
         val posts = if (t.posts == 1u) "1 post" else "${t.posts} posts"
-        val by = beganBy?.let { "began by $it, " } ?: ""
+        val by = beganBy?.let { "started by $it, " } ?: ""
         return title to "$by$posts, ${ago(now, t.latest.toLong())}"
     }
 

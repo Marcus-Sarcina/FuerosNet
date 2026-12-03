@@ -254,7 +254,7 @@ class BoardActivity : Activity() {
     }
 
     private fun draw(title: String?, held: List<uniffi.rhtn_model.BoardPost>) {
-        heading.text = title ?: "A thread begun out of your reach"
+        heading.text = title ?: "Thread started outside your reach"
         posts.removeAllViews()
         if (held.isEmpty()) {
             posts.addView(

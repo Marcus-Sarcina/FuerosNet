@@ -307,7 +307,7 @@ object Gateway {
         val p = loaded[by] ?: error("the kernel is not running")
         val got = Provision.fetch(by, at).getOrThrow()
         val shown = got.credential
-            ?: error("that node holds no run of this identity's: enrol it, which signs its first.")
+            ?: error("that node holds no run of this identity's: enroll it, which signs its first.")
         val mine = call<uniffi.rhtn_ffi.OwnDelegation?>("ownDelegation", { null }) { p.ownDelegation(shown) }
         if (mine == null || !mine.transportKey.contentEquals(got.transportKey)) {
             error("whatever answered at $at shows no credential of this identity's over the key it offers. Nothing was signed.")

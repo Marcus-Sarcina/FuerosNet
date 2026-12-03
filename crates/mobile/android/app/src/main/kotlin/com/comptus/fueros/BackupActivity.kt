@@ -105,7 +105,7 @@ class BackupActivity : Activity() {
                 text = if (held() == null) {
                     "No backup has been written from this device."
                 } else {
-                    "A backup exists, which is what makes the next door survivable."
+                    "A backup exists, so you can recover your history after wiping this device."
                 }
             },
         )

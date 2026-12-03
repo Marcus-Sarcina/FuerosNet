@@ -205,7 +205,7 @@ object Giving {
                     Way.NONE,
                     listOf(),
                     "this device has no screen lock or biometric enrolled, and a signature " +
-                        "here is authorised by one",
+                        "here is authorized by one",
                 )
             }
             // **any real-time connection, whether or not this device sends

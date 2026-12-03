@@ -228,7 +228,7 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
             } else {
                 "Countersign every adoption beneath this node"
             },
-            "The standing acknowledgement policy (design §11.2.1). It is in force until the \
+            "The standing acknowledgment policy (design §11.2.1). It is in force until the \
              next start, which takes what the configuration says: this act does not rewrite \
              the configuration, which is a file its operator owns.",
             About::Node,
@@ -537,7 +537,7 @@ pub fn resource_acts(view: &crate::operator::ResourceView, installed: bool) -> V
         out.push(act(
             "relate",
             "Federate with another instance",
-            "Re-read at once and told to the instance. One another node hosts is reached at \
+            "Re-read at once and told to the instance. One hosted by another node is reached at \
              the listener and key its operator gave you; without them, what is emitted for it \
              waits here as pending.",
             About::Resource,
@@ -572,7 +572,7 @@ pub fn resource_acts(view: &crate::operator::ResourceView, installed: bool) -> V
             out.push(act(
                 "unrelate",
                 "Withdraw a relationship",
-                "The work it authorised stops with it, both ways, and this page says so (§9.2).",
+                "The work it authorized stops with it, both ways, as shown on this page (§9.2).",
                 About::Resource,
                 Brings::Nothing,
                 vec![

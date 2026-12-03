@@ -328,11 +328,11 @@ class ChromeTest {
     fun a_threads_row_says_its_title_what_is_unread_and_how_it_stands() {
         val now = 10_000L
         assertEquals(
-            "Meeting notes (2 unread)" to "began by Cy, 3 posts, 2 h ago",
+            "Meeting notes (2 unread)" to "started by Cy, 3 posts, 2 h ago",
             Chrome.threadRow(thread("Meeting notes", 3, 2, now - 7_200), "Cy", now),
         )
         assertEquals(
-            "A thread begun out of your reach" to "1 post, just now",
+            "Thread started outside your reach" to "1 post, just now",
             Chrome.threadRow(thread(null, 1, 0, now), null, now),
         )
         assertEquals("10 min ago", Chrome.ago(700, 100))

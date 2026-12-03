@@ -153,7 +153,7 @@ object Palette {
      */
     enum class Scheme(val id: String, val label: String) {
         STANDARD("standard", "Standard"),
-        COLOURBLIND("colourblind", "Colourblind-friendly"),
+        COLOURBLIND("colourblind", "Colorblind-friendly"),
         ;
 
         companion object {
@@ -296,7 +296,7 @@ object Palette {
         "onAccent" -> set.onAccent
         "warn" -> set.warn
         "avatar" -> set.avatar
-        else -> throw IllegalArgumentException("no colour named $name")
+        else -> throw IllegalArgumentException("no color named $name")
     }
 
     /** One channel of a colour, linearised. */

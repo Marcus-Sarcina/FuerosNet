@@ -982,13 +982,12 @@ fn person(snap: &Snapshot, peer: &str) -> String {
     let c = snap.chosen_of(&by, peer);
     let mut out = bar(&snap.name_of(peer), true, None);
     out.push_str(&format!(
-        "<p class=\"sub mono\">{peer}</p>\n<h2>Colour</h2>\n"
+        "<p class=\"sub mono\">{peer}</p>\n<h2>Color</h2>\n"
     ));
     let given = person_colour(None, peer);
     out.push_str(&format!(
         "<button class=\"row\" data-person-set=\"colour\" data-peer=\"{peer}\" data-tint=\"\">\
-         <span><i class=\"swatch\" style=\"background: var({})\"></i>{}The one their key gives \
-         them ({given})</span></button>\n",
+         <span><i class=\"swatch\" style=\"background: var({})\"></i>{}Default ({given})</span></button>\n",
         token(given),
         if c.colour.is_none() { "● " } else { "" }
     ));
@@ -1135,7 +1134,7 @@ fn board_list(snap: &Snapshot, subnet: &str, board: &BoardList) -> String {
     for t in &board.threads {
         let by = t
             .began_by
-            .map(|k| format!("began by {}, ", escape(&snap.name_of(&hex(&k)))))
+            .map(|k| format!("started by {}, ", escape(&snap.name_of(&hex(&k)))))
             .unwrap_or_default();
         out.push_str(&format!(
             "<a class=\"talk\" data-go=\"{}\"><span class=\"lines\"><span><b>{}</b>{}</span>\
@@ -1144,7 +1143,7 @@ fn board_list(snap: &Snapshot, subnet: &str, board: &BoardList) -> String {
             escape(
                 t.title
                     .as_deref()
-                    .unwrap_or("A thread begun out of your reach")
+                    .unwrap_or("Thread started outside your reach")
             ),
             count(t.unread),
             t.posts,
@@ -1171,7 +1170,7 @@ fn board_thread(
     let mut out = format!(
         "<header class=\"bar\"><button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹\
          </button><h1>{}</h1></header>\n<p class=\"sub\">{}</p>\n<div id=\"messages\">\n",
-        escape(title.unwrap_or("A thread begun out of your reach")),
+        escape(title.unwrap_or("Thread started outside your reach")),
         escape(&s.map(subnet_name).unwrap_or_else(|| short(subnet)))
     );
     if posts.is_empty() {
@@ -1250,8 +1249,8 @@ fn subnet_options(snap: &Snapshot, id: &str) -> String {
     if s.is_some_and(|s| s.crown == Crown::Full) {
         out.push_str(&match snap.device {
             Device::Restored => format!(
-                "<h2>The subnet's name</h2>\n<p class=\"sub\">You are its root, so its name is \
-                 yours to set — by convention; nothing enforces it.</p>\n\
+                "<h2>The subnet's name</h2>\n<p class=\"sub\">You are its root, so you can set \
+                 its name by convention (this is not enforced).</p>\n\
                  <label>Name<input id=\"rename\" data-subnet=\"{id}\" value=\"{}\" \
                  autocomplete=\"off\"></label>\n<p><button id=\"name\">{}</button></p>",
                 escape(s.and_then(|s| s.name.as_deref()).unwrap_or("")),
@@ -1262,7 +1261,7 @@ fn subnet_options(snap: &Snapshot, id: &str) -> String {
                 }
             ),
             Device::Paired { .. } => "<h2>The subnet's name</h2>\n<p class=\"sub\">You are its \
-                 root, so its name is yours to set. Naming it is signed as the identity, and \
+                 root, so you can set its name. Naming it is signed as the identity, and \
                  this desktop holds no key of the identity's: name it on the phone.</p>"
                 .to_string(),
         });
@@ -1363,7 +1362,7 @@ fn pool(snap: &Snapshot) -> String {
 /// **The colour of the identity in focus**, chosen from the palette by
 /// name, as the phone's options offer it.
 fn colour(snap: &Snapshot) -> String {
-    let mut out = bar("Colour", true, None);
+    let mut out = bar("Color", true, None);
     for (name, token) in PALETTE {
         out.push_str(&format!(
             "<button class=\"row\" data-colour=\"{name}\"><span><i class=\"swatch\" \
@@ -1531,7 +1530,7 @@ fn options(snap: &Snapshot) -> String {
             },
             "data-go=\"instances\""
         ),
-        row("Colour", &snap.colour, "data-go=\"colour\""),
+        row("Color", &snap.colour, "data-go=\"colour\""),
         row(
             "Board storage",
             &format!(
@@ -1866,10 +1865,7 @@ mod tests {
         assert_eq!(s.direct_unseen(), 0);
         let o = person(&s, &carol);
         assert!(o.contains("Unmute") && o.contains("Mute notifications") && o.contains("Block"));
-        assert!(o.contains(&format!(
-            "The one their key gives them ({})",
-            person_colour(None, &carol)
-        )));
+        assert!(o.contains(&format!("Default ({})", person_colour(None, &carol))));
     }
 
     // functional: PAY-023
@@ -2216,7 +2212,7 @@ mod tests {
         assert!(foot(&s).matches("background: var(--identity-teal)").count() == 2);
         assert!(
             page(&s, &Place::Options, &Body::Plain)
-                .contains("data-go=\"colour\"><span>Colour</span><small>Teal</small>")
+                .contains("data-go=\"colour\"><span>Color</span><small>Teal</small>")
         );
         assert_eq!(token("Nonesuch"), "--rail-orb");
         assert_eq!(Place::parse("colour"), Some(Place::Colour));
@@ -2367,7 +2363,7 @@ mod tests {
             "escaped, and counted"
         );
         assert!(p.contains("3 posts, 2 h ago") && p.contains("1 post, "));
-        assert!(p.contains("A thread begun out of your reach"));
+        assert!(p.contains("Thread started outside your reach"));
         // the places read back as they are named, and a thread takes the
         // window while the subnet's page keeps the rail
         for place in [

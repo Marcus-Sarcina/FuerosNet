@@ -718,7 +718,7 @@ impl StatusView {
         );
         let _ = writeln!(
             out,
-            "holding      {} topology object(s), {} acknowledgement(s), {} record(s)",
+            "holding      {} topology object(s), {} acknowledgment(s), {} record(s)",
             self.topology_objects, self.acks_held, self.archive_records
         );
         let _ = writeln!(

@@ -184,8 +184,8 @@ object Disclosure {
         )
         Topic.WITNESSLESS -> Says.Elsewhere(
             "PRD-19",
-            "MeetActivity: \"No witness attests this meeting… the record still finalises, " +
-                "and says so permanently\"",
+            "MeetActivity: \"No witness attests this meeting… the record still finalizes, " +
+                "and permanently notes that it was unwitnessed\"",
         )
 
         // ---- the words themselves, [author, 2026-11-05] ---------------

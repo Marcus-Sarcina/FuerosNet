@@ -903,7 +903,7 @@ class ShellActivity : Activity() {
             }
         }
         AlertDialog.Builder(this)
-            .setTitle("Identity colour (${Palette.scheme.label})")
+            .setTitle("Identity color (${Palette.scheme.label})")
             .setAdapter(adapter) { _, which ->
                 val (_, c) = entries.getOrNull(which) ?: return@setAdapter
                 Identities.setIdentityColour(this, me, c)
@@ -918,7 +918,7 @@ class ShellActivity : Activity() {
         val schemes = Palette.Scheme.entries
         val rows = schemes.map { (if (it == Palette.scheme) "● " else "") + it.label }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Colour palette")
+            .setTitle("Color palette")
             .setItems(rows) { _, which ->
                 val chosen = schemes.getOrNull(which) ?: return@setItems
                 Palette.save(this, chosen)
@@ -1768,10 +1768,10 @@ class ShellActivity : Activity() {
                     },
                 )
                 column.addView(
-                    row("Colour palette", Palette.scheme.label) { choosePalette() },
+                    row("Color palette", Palette.scheme.label) { choosePalette() },
                 )
                 column.addView(
-                    row("Colour", Identities.colourName(focusColour())) { chooseColour() },
+                    row("Color", Identities.colourName(focusColour())) { chooseColour() },
                 )
                 column.addView(
                     row("Backup", "save an encrypted backup of your history and records") {
@@ -1796,7 +1796,7 @@ class ShellActivity : Activity() {
                     },
                 )
                 column.addView(
-                    row("Nodes you run", "enrol one, launch one at a provider, its pages, its run") {
+                    row("Nodes you run", "enroll one, launch one at a provider, its pages, its run") {
                         startActivity(Intent(this, OperatorActivity::class.java).putExtra("by", Identities.focused()))
                     },
                 )
@@ -2180,7 +2180,7 @@ class ShellActivity : Activity() {
         val said = TextView(this).apply {
             textSize = 12f
             setTextColor(c.sub)
-            text = "You are its root, so its name is yours to set — by convention; nothing enforces it."
+            text = "You are its root, so you can set its name by convention (this is not enforced)."
         }
         column.addView(said)
         column.addView(field)

@@ -182,7 +182,7 @@ class FaceCamera(private val context: Context) : FaceCaptureHolder.FaceHandle {
 
                     override fun onError(camera: CameraDevice, error: Int) {
                         Diag.warn("camera", "which" to "face", "op" to "error", "error" to error)
-                        why.set("the camera errored: $error")
+                        why.set("camera error: $error")
                         opened.countDown()
                         if (generation.get() == gen) close() else runCatching { camera.close() }
                     }

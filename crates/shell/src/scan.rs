@@ -64,7 +64,7 @@ pub fn copy() -> ScanCopy {
         scan_again: "Scan again".into(),
         empty_notice: "Paste a link or code first.".into(),
         reading_notice: "Reading contact / node record\u{2026}".into(),
-        unknown_notice: "Unrecognised code \u{2014} expected a package offering, node invitation, desktop pairing code, meeting code, or contact card.".into(),
+        unknown_notice: "Unrecognized code \u{2014} expected a package offering, node invitation, desktop pairing code, meeting code, or contact card.".into(),
     }
 }
 

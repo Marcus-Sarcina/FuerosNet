@@ -108,10 +108,10 @@ pub fn shown(o: Offered) -> Shown {
             o.manifest.trim_end(),
         ),
         nowhere: "You run no node this client knows of, so there is nowhere to install it. \
-                  Launch or enrol one from the Operator screen first."
+                  Launch or enroll one from the Operator screen first."
             .into(),
         which: "Which of your nodes".into(),
-        authority_label: "The authority it answers under, which is yours to change".into(),
+        authority_label: "The authority it answers under, which you can change".into(),
         authority: o.authority.clone(),
         port_label: "Where it listens on that machine's loopback".into(),
         port: o.port.unwrap_or(DEFAULT_PORT).to_string(),

@@ -1056,7 +1056,7 @@ class MeetActivity : Activity() {
                 button("Go on without them") { m.goOn() }
             }
             p.proposer && m.noWitness() ->
-                para("No witness attests this meeting — nobody could be nominated, or none agreed. The record still finalises, and says so permanently; anyone reviewing it later will see an unwitnessed meeting and weigh it as one.")
+                para("No witness attests this meeting — nobody could be nominated, or none agreed. The record still finalizes, and permanently notes that it was unwitnessed; anyone reviewing it later will see an unwitnessed meeting and weigh it as one.")
             p.proposer && m.waitingOn() != null -> para("Not yet proposed: waiting on ${m.waitingOn()}.")
             p.proposer -> para("Proposing the body to every signer.")
             else -> para("Your gathered responses are with ${m.counterpartyName}, whose device proposes the body. It is shown here when it arrives, reviewed and signed by this device as it does.")
@@ -1158,7 +1158,7 @@ class MeetActivity : Activity() {
         val warnings = m.presign()
         if (warnings.isEmpty()) {
             heading("Nothing to flag")
-            para("Every check this screen makes came back unremarkable. That is not a guarantee about the person in front of you; it is the absence of the weaknesses this screen looks for.")
+            para("Every check this screen makes passed without warnings. That is not a guarantee about the person in front of you; it is the absence of the weaknesses this screen looks for.")
         } else {
             heading("What is thin about this meeting")
             warnings.forEach { para("• ${it.text}") }
@@ -1200,7 +1200,7 @@ class MeetActivity : Activity() {
     private fun witnessed(m: Meet) {
         val signed = m.attested()
         if (signed.isEmpty()) {
-            para("Nobody witnessed this meeting. The record says so, permanently — the two of you are its only signers.")
+            para("Nobody witnessed this meeting. The record permanently notes this — the two of you are its only signers.")
             return
         }
         val mine = signed.count { it.mine }
@@ -1229,7 +1229,7 @@ class MeetActivity : Activity() {
         if (!m.peeringAsked() && p == null) return
         heading("A peering with ${m.counterpartyName}")
         if (p == null) {
-            para("The peering is next: this screen will say what it came to.")
+            para("The peering is next: this screen will show the result.")
             return
         }
         when (p.step()) {
@@ -1252,7 +1252,7 @@ class MeetActivity : Activity() {
         // code asked for nothing, and it needs no telling.
         if (a == null) {
             if (m.adopt != Meet.Adopt.NONE) {
-                para("The adoption is next: this screen will say what it came to.")
+                para("The adoption is next: this screen will show the result.")
             }
             return
         }
@@ -1271,7 +1271,7 @@ class MeetActivity : Activity() {
                     para("Nothing was proposed, and nothing is owed: the meeting stands on its own.")
                 } else {
                     para("The adoption is recorded: $t")
-                    para("Where you sit now: ${a.position()}")
+                    para("Your position: ${a.position()}")
                     // **Key material page held until after a successful rotation meeting**
                     // [author, 2026-12-03]: when rotating into a newly created identity,
                     // reveal the held seed phrase & public key material now that adoption holds.
@@ -1319,7 +1319,7 @@ class MeetActivity : Activity() {
         heading("A new subnet under your key")
         Diag.event("meet.subnet_name", "state" to (subnetNamed?.let { "named" } ?: "asked"), "txid" to txid.take(8))
         subnetNamed?.let {
-            para("Named $it. Yours to change in the subnet's options.")
+            para("Named $it. You can change this later in Subnet Options.")
             return
         }
         para("Name it: what everybody who joins under you will see it as.")

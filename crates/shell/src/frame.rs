@@ -137,7 +137,7 @@ pub fn delivery(status: u64) -> String {
         1 => "refused".into(),
         2 => "the resource is unavailable".into(),
         3 => "the request was malformed".into(),
-        4 => "no subtree acknowledgement covers you".into(),
+        4 => "no subtree acknowledgment covers you".into(),
         5 => "no role of yours matches".into(),
         n => format!("status {n}"),
     }

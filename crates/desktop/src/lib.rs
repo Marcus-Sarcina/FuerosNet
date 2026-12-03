@@ -376,14 +376,14 @@ pub fn act(message: &str) -> Result<Act, String> {
                 .iter()
                 .any(|(n, _)| *n == name)
                 .then_some(Act::Colour { name: name.clone() })
-                .ok_or_else(|| format!("{name} is not a colour of the palette"));
+                .ok_or_else(|| format!("{name} is not a color of the palette"));
         }
         "person" => {
             let change = match s("set")?.as_str() {
                 "colour" => {
                     let name = v.get("colour").and_then(serde_json::Value::as_str);
                     if name.is_some_and(|n| !screens::PALETTE.iter().any(|(p, _)| *p == n)) {
-                        return Err("not a colour of the palette".into());
+                        return Err("not a color of the palette".into());
                     }
                     Change::Colour(name.map(String::from))
                 }

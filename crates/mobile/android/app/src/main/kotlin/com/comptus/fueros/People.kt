@@ -86,7 +86,7 @@ object People {
     fun menu(a: Activity, by: String, peer: String, name: String) {
         val p = Gateway.front.person(by, peer)
         val rows = arrayOf(
-            "Colour: " + Chrome.personColour(p.colour, peer).first,
+            "Color: " + Chrome.personColour(p.colour, peer).first,
             if (p.muted) "Unmute" else "Mute",
             if (p.silent) "Unmute notifications" else "Mute notifications",
             if (p.blocked) "Unblock" else "Block",
@@ -107,7 +107,7 @@ object People {
     private fun chooseColour(a: Activity, by: String, peer: String, name: String) {
         val now = Gateway.front.person(by, peer).colour
         val given = Chrome.personColour(null, peer).first
-        val rows = (listOf("The one their key gives them ($given)") + Palette.IDENTITY.map { it.first })
+        val rows = (listOf("Default ($given)") + Palette.IDENTITY.map { it.first })
             .mapIndexed { i, r -> if ((i == 0 && now == null) || r == now) "● $r" else r }
             .toTypedArray()
         AlertDialog.Builder(a)

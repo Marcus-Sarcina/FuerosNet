@@ -243,7 +243,7 @@ object Identities {
     /** The active palette's name for a colour, for the choice on Options. */
     fun colourName(argb: Int): String {
         val resolved = Palette.resolveIdentityColour(argb)
-        return Palette.IDENTITY.firstOrNull { it.second == resolved }?.first ?: "Colour"
+        return Palette.IDENTITY.firstOrNull { it.second == resolved }?.first ?: "Color"
     }
 
     /**
@@ -973,7 +973,7 @@ object Identities {
         val now = LinkedHashMap(identityColours(context))
         now[id] = argb
         runCatching { shell.write(Identities.COLOURS, Identities.encodeColours(now)) }
-            .onFailure { Gateway.front.note("· the colour could not be kept: ${it.message}") }
+            .onFailure { Gateway.front.note("· the color could not be saved: ${it.message}") }
     }
 
     /**

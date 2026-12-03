@@ -94,7 +94,7 @@ class ColoursTest {
         assertTrue("the meeting orb is not the focused identity's colour", shell.contains("is Chrome.Rung.Meet -> focusColour()"))
         assertTrue("a subnet orb is not its holder's colour", shell.contains("is Chrome.Rung.Subnet -> Identities.colourOf(colours, rung.by)"))
         assertEquals("the nameplate and the options orb do not wear the focused colour", 2, Regex("""Crowns\.rounded\(focusColour\(\)""").findAll(shell).count())
-        assertTrue("Options offers no colour", shell.contains("row(\"Colour\", Identities.colourName(focusColour())) { chooseColour() }"))
+        assertTrue("Options offers no colour", shell.contains("row(\"Color\", Identities.colourName(focusColour())) { chooseColour() }"))
         val list = source("ConversationsActivity.kt")
         assertTrue(
             "a thread is not coloured by the identity it is held as",
