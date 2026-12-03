@@ -344,6 +344,33 @@ object Chrome {
         else -> 2
     }
 
+    /** Format a Unix-seconds adoption timestamp as `Mon dd, yyyy` (e.g. `Dec 02, 2026`). */
+    fun adoptionDate(unixSec: Long): String {
+        val fmt = java.text.SimpleDateFormat("MMM dd, yyyy", java.util.Locale.US)
+        return fmt.format(java.util.Date(unixSec * 1000L))
+    }
+
+    /**
+     * **2D Authority patronage label** [author, 2026-12-03]:
+     * `"You are a client of <patron's alias> in <subnet alias> since <Mon dd, yyyy>"`
+     * (omitting the date clause only if `adoptedAtSec <= 0`).
+     */
+    // AUTHOR COPY [author, 2026-12-03]
+    fun clientSinceLine(patronAlias: String, subnetAlias: String, adoptedAtSec: Long): String =
+        if (adoptedAtSec > 0L) {
+            "You are a client of $patronAlias in $subnetAlias since ${adoptionDate(adoptedAtSec)}"
+        } else {
+            "You are a client of $patronAlias in $subnetAlias"
+        }
+
+    /**
+     * **2D rotation meeting QR banner** [author, 2026-12-03].
+     */
+    // AUTHOR COPY [author, 2026-12-03]
+    fun rotationPrompt(patronAlias: String, subnetAlias: String): String =
+        "Have $patronAlias scan to begin a rotation meeting.\n" +
+            "ONLY $patronAlias can perform an identity rotation for you in $subnetAlias."
+
     fun foot(alias: String?, me: String): Pair<String, String> =
         (alias?.takeIf { it.isNotBlank() } ?: me.take(12) + "…") to "home"
 }

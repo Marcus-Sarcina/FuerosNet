@@ -490,7 +490,14 @@ object Identities {
      * False where custody refused either, and nothing was begun. The
      * caller's copies are this function's to wipe.
      */
-    fun beginRotation(context: Context, newSeeds: ByteArray, priorSeeds: ByteArray): Boolean {
+    fun beginRotation(context: Context, newSeeds: ByteArray, priorSeeds: ByteArray): Boolean =
+        beginRotationFor(context, newSeeds, priorSeeds) != null
+
+    /**
+     * Begin a linked rotation into a newly generated identity, returning its
+     * 64-hex keyhash on success or null on refusal.
+     */
+    fun beginRotationFor(context: Context, newSeeds: ByteArray, priorSeeds: ByteArray): String? {
         require(newSeeds.size == 64) { "the kernel's seeds are 64 bytes" }
         require(priorSeeds.size == 64) { "a prior identity is 64 bytes of seed" }
         val app = context.applicationContext
@@ -502,18 +509,18 @@ object Identities {
         // rotating one's: [openOn] then performs the rotation on empty
         // storage, and the key being succeeded opens from its own
         // directory untouched.
-        val newId = idOfSeeds(newSeeds) ?: return false
-        val priorId = idOfSeeds(priorSeeds) ?: return false
-        if (newId == priorId) return false
+        val newId = idOfSeeds(newSeeds) ?: return null
+        val priorId = idOfSeeds(priorSeeds) ?: return null
+        if (newId == priorId) return null
         val scope = Identities.scopeFor(newId)
         val own = AndroidShell(app, scope)
         // the prior key first: a mark whose new seeds landed and whose
         // prior did not is the half-mark [openOn] has to drop, so make it
         // the harder half to be missing
-        if (!own.seal(Rotation.MARK_PRIOR, priorSeeds)) return false
+        if (!own.seal(Rotation.MARK_PRIOR, priorSeeds)) return null
         if (!own.seal(Rotation.MARK_NEW, newSeeds)) {
             own.forget(Rotation.MARK_PRIOR)
-            return false
+            return null
         }
         // **which key it succeeds, kept for the departure that follows**
         // [author, 2026-11-07]: the old key leaves the rotated subnet once
@@ -530,7 +537,7 @@ object Identities {
             own.forget(Rotation.MARK_NEW)
             own.forget(Rotation.MARK_PRIOR)
             own.forget(Rotation.MARK_SUCCEEDS)
-            return false
+            return null
         }
         newSeeds.fill(0)
         priorSeeds.fill(0)
@@ -542,7 +549,22 @@ object Identities {
         } else {
             Attachments.start(context)
         }
-        return true
+        return newId
+    }
+
+    /**
+     * Prepare an existing held identity ([targetId]) to succeed [priorId] in a
+     * subnet rotation meeting: seals [Rotation.MARK_SUCCEEDS] in [targetId]'s
+     * scope and focuses [targetId] so the meeting proposes adoption under it.
+     */
+    fun prepareExistingRotation(context: Context, targetId: String, priorId: String): Boolean {
+        if (targetId == priorId || !names(targetId) || !names(priorId)) return false
+        val app = context.applicationContext
+        val target = identities(app).firstOrNull { it.id == targetId } ?: return false
+        if (!AndroidShell(app, target.scope).seal(Rotation.MARK_SUCCEEDS, priorId.toByteArray())) {
+            return false
+        }
+        return chooseActive(context, targetId)
     }
 
     /**
@@ -554,15 +576,11 @@ object Identities {
      * caller's to wipe. Nothing else has business reading these: a seed
      * crosses no wire (design §23.3), and this returns it only so the
      * device can sign with the key it already has rather than asking a
-     * person to type a phrase it holds.
+     * person to type a phrase it already holds.
      */
-    fun heldSeedsForRotation(context: Context): ByteArray? {
-        // **the identity being rotated is the one that acts** ([Identities]:
-        // a rotation is a meeting, and a meeting takes the active
-        // identity), so its seeds come from its own scope and not the
-        // top-level directory a single-identity device used
+    fun heldSeedsForRotation(context: Context, forId: String? = activeId): ByteArray? {
         val app = context.applicationContext
-        val id = activeId
+        val id = forId
         val scope = if (id == null) {
             Identities.LEGACY_SCOPE
         } else {

@@ -248,6 +248,8 @@ pub struct Line {
     pub anchor: Keyhash,
     /// Depth in nibbles below `anchor`.
     pub nibbles: u64,
+    /// Unix seconds when this adoption took place (`chain.adoption.time`).
+    pub adopted_at: u64,
 }
 
 /// **An infra node this client can reach** (`light-client-requirements.md`

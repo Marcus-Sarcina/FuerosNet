@@ -208,6 +208,7 @@ fn main() {
                         series: 0,
                         anchor: [0; 32],
                         nibbles: 2,
+                        adopted_at: 0,
                     },
                     alias: Some("Carol".into()),
                     by: "70".repeat(32),

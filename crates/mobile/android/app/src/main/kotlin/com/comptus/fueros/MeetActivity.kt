@@ -41,12 +41,26 @@ import android.widget.FrameLayout
  * protocol.
  */
 class MeetActivity : Activity() {
+    companion object {
+        /** Patron's alias when launched directly into a subnet key-rotation meeting. */
+        const val EXTRA_ROTATION_PATRON = "rotation_patron"
+
+        /** Subnet alias when launched directly into a subnet key-rotation meeting. */
+        const val EXTRA_ROTATION_SUBNET = "rotation_subnet"
+
+        /** True when a new identity was created for this rotation and its key material page is held until adoption succeeds. */
+        const val EXTRA_ROTATION_NEW_ID = "rotation_new_id"
+    }
+
     /**
      * **The identity this screen acts for**, named by whoever opened it
      * [restructure step 4, 2026-11-14]: never read from the focus here,
      * so a screen opened for one identity cannot act for another.
      */
     private lateinit var by: String
+    private var rotationPatron: String? = null
+    private var rotationSubnet: String? = null
+    private var rotationNewId: Boolean = false
 
     private lateinit var body: LinearLayout
     private lateinit var scroll: ScrollView
@@ -153,6 +167,9 @@ class MeetActivity : Activity() {
             finish()
             return
         }
+        rotationPatron = intent.getStringExtra(EXTRA_ROTATION_PATRON)
+        rotationSubnet = intent.getStringExtra(EXTRA_ROTATION_SUBNET)
+        rotationNewId = intent.getBooleanExtra(EXTRA_ROTATION_NEW_ID, false)
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll = ScrollView(this).apply {
             addView(body)
@@ -213,6 +230,20 @@ class MeetActivity : Activity() {
         // the gutter ruling asks for and this does not do.
         Screen.insetting(root)
         setContentView(root)
+        // **Direct rotation QR launch** [author, 2026-12-03]: when opened from
+        // 2D Subnet Options' rotation picker, skip the generic entry screen
+        // and immediately present the QR proposing the rotation adoption.
+        if (rotationPatron != null && rotationSubnet != null) {
+            Ceremony.meet()?.let { existing ->
+                if (existing.step() == Meet.Step.INTENT || existing.step() == Meet.Step.DONE || existing.step() == Meet.Step.STOPPED) {
+                    Ceremony.stopMeet("rotation")
+                }
+            }
+            if (Ceremony.meet() == null) {
+                Gateway.declareNumber(by, ownNumber())
+                Ceremony.startMeet(by, Meet.Kind(Meet.Adopt.ME_UNDER_THEM), Meet.Role.INITIATOR)
+            }
+        }
     }
 
     override fun onStart() {
@@ -263,7 +294,15 @@ class MeetActivity : Activity() {
         optical = m.step() == Meet.Step.OPTICAL
         title(
             when (m.step()) {
-                Meet.Step.INTENT -> "Meet ${m.counterpartyName}"
+                Meet.Step.INTENT -> {
+                    val rp = rotationPatron
+                    val rs = rotationSubnet
+                    if (rp != null && rs != null && m.role == Meet.Role.INITIATOR) {
+                        Chrome.rotationPrompt(rp, rs)
+                    } else {
+                        "Meet ${m.counterpartyName}"
+                    }
+                }
                 Meet.Step.BRIEF -> "Before you begin"
                 Meet.Step.OPTICAL -> "Exchanging (1/2)"
                 Meet.Step.WINDOW -> "In the window (2/2)"
@@ -1233,6 +1272,15 @@ class MeetActivity : Activity() {
                 } else {
                     para("The adoption is recorded: $t")
                     para("Where you sit now: ${a.position()}")
+                    // **Key material page held until after a successful rotation meeting**
+                    // [author, 2026-12-03]: when rotating into a newly created identity,
+                    // reveal the held seed phrase & public key material now that adoption holds.
+                    if (rotationNewId && FirstRunActivity.owedPhrase != null) {
+                        button("View your new identity & seed phrase") {
+                            startActivity(android.content.Intent(this, FirstRunActivity::class.java))
+                            finish()
+                        }
+                    }
                     if (a.patron) {
                         val s = m.scope()
                         if (s == Meet.Scope.OWN) nameSubnet(t)

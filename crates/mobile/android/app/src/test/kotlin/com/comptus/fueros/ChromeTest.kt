@@ -366,4 +366,18 @@ class ChromeTest {
         assertTrue(Chrome.memberSortKey(true, -1) < Chrome.memberSortKey(true, 1))
         assertTrue(Chrome.memberSortKey(true, 1) < Chrome.memberSortKey(false, 0))
     }
+
+    @Test
+    fun authority_client_line_and_rotation_prompt_match_author_copy() {
+        val dec02 = 1_796_212_800L // 2026-12-02 12:00:00 UTC
+        val line = Chrome.clientSinceLine("Alice", "Allotments", dec02)
+        assertTrue(line.startsWith("You are a client of Alice in Allotments since "))
+        assertTrue(Regex("""[A-Z][a-z]{2} \d{2}, \d{4}$""").containsMatchIn(line))
+        assertEquals("You are a client of Alice in Allotments", Chrome.clientSinceLine("Alice", "Allotments", 0L))
+        assertEquals(
+            "Have Alice scan to begin a rotation meeting.\n" +
+                "ONLY Alice can perform an identity rotation for you in Allotments.",
+            Chrome.rotationPrompt("Alice", "Allotments"),
+        )
+    }
 }

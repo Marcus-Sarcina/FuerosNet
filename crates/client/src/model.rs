@@ -179,6 +179,7 @@ impl Client {
                 series: r.series(),
                 anchor: r.position.anchor,
                 nibbles: r.position.nibbles,
+                adopted_at: r.chain.adoption.time,
             })
             .collect()
     }

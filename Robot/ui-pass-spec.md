@@ -120,20 +120,31 @@ where both Android and Desktop use it).
   - Below the launchers, a **centred thin horizontal line** spanning **80% of the width of the content area**, coloured to match the **gold of the FN crown logo** (`fn_crown.png`).
 - **Board section:**
   - **No `"Board"` heading.**
-  - **Action row:** styled like a launcher card above (`sunken` fill, `1 dp` `rule` border, `10 dp` corners), label **`New thread`**, **no subtitle**; tap → opens `BoardActivity` (compose new thread).
+  - **Action row (`[author, 2026-12-03]`):** styled like a launcher card above (`sunken` fill, `1 dp` `rule` border, `10 dp` corners), **shorter height** (single line plus compact padding), **remove the square `+` button device** and replace with a **bold colour-coded right carat (`>`)** in the owning identity's colour at the **same font size as the button text**, label **`New thread`**, **no subtitle**; tap → opens `BoardActivity` (compose new thread).
   - **Thread list:** keep existing row format (`<thread title>` or `"A thread begun out of your reach"` + ` (<N> unread)` when unread > 0; subtitle `began by <alias>, <N> post(s), <time> ago`; muted `"Nothing posted yet that reaches you here."` when empty); tap → opens `BoardActivity` on that thread.
 - **Blocking overlay (node moved):**
   - Unchanged: non-cancelable `AlertDialog` with relocation question and `Accept` / `Do not connect` buttons.
 
-### 2D. Subnet Options (`Chrome.Place.SubnetOptions`) `[author, 2026-12-02]`
+### 2D. Subnet Options (`Chrome.Place.SubnetOptions`) `[author, 2026-12-02; refined 2026-12-03]`
 
 - **Header bar:** `‹` back arrow + subnet name.
-- **Per-subnet profile (`Your profile here`):**
-  - Per-subnet alias editor (publishes `KIND_OWN` profile to the subnet's serving node via `publish_profile`, preserving any chosen picture).
-  - Per-subnet profile picture selector (opens system image picker, centre-crops square and compresses JPEG ≤ 64 KiB, publishes `KIND_OWN` profile with `image_format = 2`, with preview and clear button).
-- **Authority & Key Rotation:**
-  - `Authority — who you are under, and what leaving costs` → `LeavingActivity`.
-  - `Rotate your key` → `RotationActivity` (re-anchoring key rotation at a meeting with the patron).
+- **Avatar & Alias (`[author, 2026-12-03]`):**
+  - Heading: **`Your avatar in <subnet alias>`** (replaces `"Your profile here"`).
+  - Avatar preview image: **double diameter (`104 dp`)**, beside picture picker (`Choose picture` / `Change picture` + `Clear`, square-cropped JPEG ≤ 64 KiB published via `publish_profile` kind 0).
+  - Alias row: **`Your alias in <subnet alias>`** (replaces `"Your alias here"`), publishes `KIND_OWN` profile preserving any chosen picture.
+- **Section — `Authority` (`[author, 2026-12-03]`, replaces `"Authority & key"`):**
+  - **Patronage block:**
+    - Label `[author, 2026-12-03]`: `You are a client of <patron's alias> in <subnet alias> since <date of adoption 'Mon dd, yyyy'>`
+    - No subtitle; single-row button: **`Leave this subnet`** → opens `LeavingActivity`.
+  - **Key rotation block:**
+    - Label `[author, 2026-12-03]`: `Rotate the ID you use in <subnet alias>`
+    - Subtitle `[author, 2026-12-03]`: `Meet with <patron's alias> to be re-adopted under a different ID. Your data and connections will be preserved.`
+    - Single-row button: **`Meet with <patron's alias>`**
+    - Tap → opens selection menu of existing held identities (excluding the current identity for this subnet) plus `Create a new identity`.
+    - If a new identity is selected, hold the key material / seed phrase page until **after a successful rotation meeting**.
+    - For all selections, display the QR proposing the rotation transaction directly in `MeetActivity` with title `[author, 2026-12-03]`:
+      > Have `<patron's alias>` scan to begin a rotation meeting.
+      > ONLY `<patron's alias>` can perform an identity rotation for you in `<subnet alias>`.
 - **Members & downline:**
   - Downline summary (`Shell.downline`) plus structured member list for this subnet (direct downline, upline/patrons, and known horizon members with avatars, standing offsets, and tap-to-DM / long-press options).
 - **Root-only block:** rename subnet (`publish_profile` kind 1).

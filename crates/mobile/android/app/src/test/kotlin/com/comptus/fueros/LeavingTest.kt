@@ -49,7 +49,7 @@ class LeavingTest {
         reason = if (hostLeaves) LossReason.HOST_LEAVES else LossReason.OWNER_LEAVES,
     )
 
-    private fun line(series: UInt) = Line(patronKey.unhex(), series, patronKey.unhex(), 0u)
+    private fun line(series: UInt) = Line(patronKey.unhex(), series, patronKey.unhex(), 0u, 0u)
 
     // ---- the empty list, which is two different answers ----------------
 

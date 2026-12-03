@@ -286,7 +286,10 @@ class ShellActivity : Activity() {
         drawRail(rows)
         Thread({
             val mine = Gateway.ownAlias(Identities.focused())
-            val unnamed = mine.second.isNotEmpty() && Gateway.defaultAlias(Identities.focused()) == null
+            val unnamed = mine.second.isNotEmpty() &&
+                Gateway.defaultAlias(Identities.focused()) == null &&
+                FirstRunActivity.owedPhrase == null &&
+                Ceremony.meet() == null
             runOnUiThread {
                 if (isFinishing) return@runOnUiThread
                 if (unnamed) {
@@ -607,7 +610,7 @@ class ShellActivity : Activity() {
         val newThreadCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(16), dp(12))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable().apply {
                 setColor(c.sunken)
                 setStroke(dp(1), c.rule)
@@ -616,19 +619,18 @@ class ShellActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { setMargins(dp(12), dp(4), dp(12), dp(8)) }
+            ).apply { setMargins(dp(12), dp(2), dp(12), dp(6)) }
             isClickable = true
             isFocusable = true
             setOnClickListener { open(null) }
             addView(
                 TextView(this@ShellActivity).apply {
-                    text = "+"
-                    textSize = 18f
+                    text = ">"
+                    textSize = 16f
                     typeface = Type.bold
-                    setTextColor(Palette.RAIL_INK)
-                    gravity = Gravity.CENTER
-                    background = Crowns.rounded(Identities.colourOf(colours, o.by), dp(10))
-                    layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+                    setTextColor(Identities.colourOf(colours, o.by))
+                    setPadding(0, 0, dp(8), 0)
+                    maxLines = 1
                 },
             )
             addView(
@@ -637,7 +639,7 @@ class ShellActivity : Activity() {
                     textSize = 16f
                     typeface = Type.bold
                     setTextColor(c.ink)
-                    setPadding(dp(12), 0, 0, 0)
+                    maxLines = 1
                 },
             )
         }
@@ -1669,6 +1671,76 @@ class ShellActivity : Activity() {
         }, "fueros-subnet-pic").start()
     }
 
+    /**
+     * **2D Rotation identity selector** [author, 2026-12-03]: lists every
+     * held identity excluding the current identity for this subnet (`currentBy`)
+     * plus `Create a new identity`. If a new identity is chosen, its seed
+     * phrase & key material page is held until after the rotation meeting
+     * succeeds; for all selections, launches [MeetActivity] straight onto the
+     * rotation proposal QR screen.
+     */
+    private fun chooseRotationIdentity(
+        currentBy: String,
+        patronAlias: String,
+        subnetAlias: String,
+    ) {
+        val others = Identities.identities(this).filter { it.id != currentBy }
+        val rows = (others.map { Identities.label(it) } + "Create a new identity").toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Rotate ID in $subnetAlias")
+            .setItems(rows) { _, which ->
+                if (which < others.size) {
+                    val target = others[which]
+                    if (!Identities.prepareExistingRotation(this, target.id, currentBy)) {
+                        Gateway.front.note("· could not prepare that identity for rotation")
+                        return@setItems
+                    }
+                    startActivity(
+                        Intent(this, MeetActivity::class.java)
+                            .putExtra("by", target.id)
+                            .putExtra(MeetActivity.EXTRA_ROTATION_PATRON, patronAlias)
+                            .putExtra(MeetActivity.EXTRA_ROTATION_SUBNET, subnetAlias)
+                            .putExtra(MeetActivity.EXTRA_ROTATION_NEW_ID, false),
+                    )
+                } else {
+                    val wordlist = runCatching {
+                        assets.open("bip39/english.txt").bufferedReader().useLines { Identity.wordlist(it) }
+                    }.getOrDefault(emptyList())
+                    if (wordlist.size != Identity.LIST) {
+                        Gateway.front.note("· wordlist unavailable; cannot create a new identity")
+                        return@setItems
+                    }
+                    val prior = Identities.heldSeedsForRotation(this, currentBy)
+                    if (prior == null) {
+                        Gateway.front.note("· this device holds no seeds for the current identity")
+                        return@setItems
+                    }
+                    val master = ByteArray(Identity.ENTROPY_BYTES).also {
+                        java.security.SecureRandom().nextBytes(it)
+                    }
+                    val phrase = Identity.phrase(master, wordlist)
+                    val fresh = Identity.seeds(master)
+                    master.fill(0)
+                    // Hold the phrase until after the rotation meeting succeeds
+                    FirstRunActivity.owedPhrase = phrase
+                    val newId = Identities.beginRotationFor(this, fresh, prior)
+                    if (newId == null) {
+                        FirstRunActivity.owedPhrase = null
+                        Gateway.front.note("· this device's storage refused the new rotation identity")
+                        return@setItems
+                    }
+                    startActivity(
+                        Intent(this, MeetActivity::class.java)
+                            .putExtra("by", newId)
+                            .putExtra(MeetActivity.EXTRA_ROTATION_PATRON, patronAlias)
+                            .putExtra(MeetActivity.EXTRA_ROTATION_SUBNET, subnetAlias)
+                            .putExtra(MeetActivity.EXTRA_ROTATION_NEW_ID, true),
+                    )
+                }
+            }
+            .show()
+    }
+
     /** Section heading used on 2D Subnet Options. */
     private fun sectionHeading(text: String): View = TextView(this).apply {
         this.text = text
@@ -1753,12 +1825,17 @@ class ShellActivity : Activity() {
                 val by = holder?.by ?: Identities.focused()
                 val scope = holder?.row
                 val s = scope?.rank
+                val subnetName = scope?.alias?.takeIf { it.isNotBlank() } ?: "subnet ${where.id.take(8)}…"
+                val patronHex = scope?.patron?.hex()
+                val patronName = patronHex?.let { ph ->
+                    Gateway.aliasOfHeld(by, ph) ?: Model.aliases[ph] ?: ph.take(8)
+                }
                 column.addView(
                     bar(subnetHeaderTitle(holder, where.id), back = Chrome.Place.Subnet(where.id)),
                 )
 
-                // 1. Per-subnet profile (alias & picture) [author, 2026-12-02]
-                column.addView(sectionHeading("Your profile here"))
+                // 1. Per-subnet avatar & alias [author, 2026-12-03]
+                column.addView(sectionHeading("Your avatar in $subnetName"))
                 val defAlias = Gateway.defaultAlias(by)
                 val ownAlias = scope?.ownAlias?.takeIf { it.isNotBlank() }
                 val effectiveName = ownAlias ?: defAlias ?: by.take(8)
@@ -1777,56 +1854,122 @@ class ShellActivity : Activity() {
                             background = Crowns.picture(picBitmap)
                         } else {
                             text = effectiveName.trim().take(1).uppercase()
-                            textSize = 20f
+                            textSize = 36f
                             typeface = Type.bold
                             setTextColor(Palette.RAIL_INK)
                             gravity = Gravity.CENTER
                             background = Crowns.disc(Identities.colourOf(colours, by))
                         }
-                        layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
-                            .apply { setMargins(0, 0, dp(14), 0) }
-                        contentDescription = "Your profile picture in this subnet"
+                        layoutParams = LinearLayout.LayoutParams(dp(104), dp(104))
+                            .apply { setMargins(0, 0, dp(16), 0) }
+                        contentDescription = "Your avatar in $subnetName"
                     },
                 )
-                picRow.addView(
-                    Button(this).apply {
-                        text = if (picBitmap == null) "Choose picture" else "Change picture"
-                        setOnClickListener { pickSubnetProfileImage(by, where.id) }
-                    },
-                )
-                if (picBitmap != null) {
-                    picRow.addView(
-                        Button(this).apply {
-                            text = "Clear"
-                            layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                            ).apply { setMargins(dp(8), 0, 0, 0) }
-                            setOnClickListener { clearSubnetProfileImage(by, where.id, ownAlias) }
+                val picButtons = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(
+                        Button(this@ShellActivity).apply {
+                            text = if (picBitmap == null) "Choose picture" else "Change picture"
+                            setOnClickListener { pickSubnetProfileImage(by, where.id) }
                         },
                     )
+                    if (picBitmap != null) {
+                        addView(
+                            Button(this@ShellActivity).apply {
+                                text = "Clear"
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                ).apply { setMargins(0, dp(6), 0, 0) }
+                                setOnClickListener { clearSubnetProfileImage(by, where.id, ownAlias) }
+                            },
+                        )
+                    }
                 }
+                picRow.addView(picButtons)
                 column.addView(picRow)
                 column.addView(
-                    row("Your alias here", aliasSummary) {
+                    row("Your alias in $subnetName", aliasSummary) {
                         editSubnetOwnAlias(by, where.id, ownAlias)
                     },
                 )
 
-                // 2. Authority & Key Rotation [author, 2026-12-02]
-                column.addView(sectionHeading("Authority & key"))
-                column.addView(
-                    row(
-                        "Authority — who you are under, and what leaving costs",
-                        "every line this key holds, not this subnet's alone; tap one for the cost of ending it",
-                    ) { startActivity(Intent(this, LeavingActivity::class.java).putExtra("by", by)) },
-                )
-                column.addView(
-                    row(
-                        "Rotate your key",
-                        "change the key this subnet knows you by, at a meeting with your patron",
-                    ) { startActivity(Intent(this, RotationActivity::class.java).putExtra("by", by)) },
-                )
+                // 2. Authority & Rotation [author, 2026-12-03]
+                column.addView(sectionHeading("Authority"))
+                if (patronHex != null && patronName != null) {
+                    val line = Gateway.lines(by).firstOrNull {
+                        it.anchor.hex() == where.id && it.patron.hex() == patronHex
+                    } ?: Gateway.lines(by).firstOrNull { it.patron.hex() == patronHex }
+                    val adoptedAtSec = line?.adoptedAt?.toLong() ?: 0L
+
+                    val leaveBlock = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(16), dp(10), dp(16), dp(10))
+                        addView(
+                            TextView(this@ShellActivity).apply {
+                                // AUTHOR COPY [author, 2026-12-03]
+                                text = Chrome.clientSinceLine(patronName, subnetName, adoptedAtSec)
+                                textSize = 15f
+                                setTextColor(c.ink)
+                                setPadding(0, 0, 0, dp(8))
+                            },
+                        )
+                        addView(
+                            Button(this@ShellActivity).apply {
+                                // AUTHOR COPY [author, 2026-12-03]
+                                text = "Leave this subnet"
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                )
+                                setOnClickListener {
+                                    startActivity(Intent(this@ShellActivity, LeavingActivity::class.java).putExtra("by", by))
+                                }
+                            },
+                        )
+                    }
+                    column.addView(leaveBlock)
+
+                    val rotateBlock = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(16), dp(12), dp(16), dp(10))
+                        addView(
+                            TextView(this@ShellActivity).apply {
+                                // AUTHOR COPY [author, 2026-12-03]
+                                text = "Rotate the ID you use in $subnetName"
+                                textSize = 15f
+                                typeface = Type.bold
+                                setTextColor(c.ink)
+                            },
+                        )
+                        addView(
+                            TextView(this@ShellActivity).apply {
+                                // AUTHOR COPY [author, 2026-12-03]
+                                text = "Meet with $patronName to be re-adopted under a different ID. " +
+                                    "Your data and connections will be preserved."
+                                textSize = 13f
+                                setTextColor(c.sub)
+                                setPadding(0, dp(4), 0, dp(8))
+                            },
+                        )
+                        addView(
+                            Button(this@ShellActivity).apply {
+                                // AUTHOR COPY [author, 2026-12-03]
+                                text = "Meet with $patronName"
+                                layoutParams = LinearLayout.LayoutParams(
+                                    LinearLayout.LayoutParams.MATCH_PARENT,
+                                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                                )
+                                setOnClickListener {
+                                    chooseRotationIdentity(by, patronName, subnetName)
+                                }
+                            },
+                        )
+                    }
+                    column.addView(rotateBlock)
+                } else {
+                    column.addView(owed("You are the root of $subnetName."))
+                }
 
                 // 3. Members & downline list [author, 2026-12-02]
                 column.addView(sectionHeading("Members & downline"))

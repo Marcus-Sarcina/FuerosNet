@@ -2143,6 +2143,7 @@ mod tests {
             series: 2,
             anchor: [0; 32],
             nibbles: 0,
+            adopted_at: 0,
         };
         let a = page(
             &s,
