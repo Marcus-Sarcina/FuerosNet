@@ -13,6 +13,8 @@ pub enum ScanKind {
     Offering,
     /// A `fueros://attach?...` node/subnet invitation link.
     Invitation,
+    /// A `fueros://resource?v=1&...` internal link to a resource asset.
+    Resource,
     /// A CBOR `DeviceOffer` (`[1, bstr(32), bstr(32), tstr]`,
     /// `wire-format.md` §14.3.3) shown by a desktop waiting to pair with
     /// the ceremony device.
@@ -96,6 +98,11 @@ pub fn classify_text(text: String) -> ScanKind {
     }
     if low.starts_with("fueros://attach") {
         return ScanKind::Invitation;
+    }
+    if low.starts_with("fueros://resource?")
+        && crate::rich::parse_resource_link(t.to_string()).is_some()
+    {
+        return ScanKind::Resource;
     }
     if let Some(raw) = decode_hex(t) {
         return classify_cbor(&raw);

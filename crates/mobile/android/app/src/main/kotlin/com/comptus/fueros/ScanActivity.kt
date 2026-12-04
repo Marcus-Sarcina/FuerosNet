@@ -242,6 +242,21 @@ class ScanActivity : Activity() {
                     }
                 }.start()
             }
+            ScanKind.RESOURCE -> {
+                val parsed = uniffi.rhtn_shell.richParseResourceLink(String(raw, Charsets.UTF_8).trim())
+                if (parsed != null) {
+                    dispatched = true
+                    camera?.close()
+                    RichMedia.openResourceLink(this, by, parsed)
+                    finish()
+                } else {
+                    dispatched = true
+                    camera?.close()
+                    camera = null
+                    status.text = copy.unknownNotice
+                    offerScanAgain()
+                }
+            }
             ScanKind.UNKNOWN -> {
                 dispatched = true
                 camera?.close()

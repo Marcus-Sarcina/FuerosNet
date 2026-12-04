@@ -601,6 +601,8 @@ impl Surface {
             "upgrade" => self.node_upgrade(body),
             "runner-refresh" => self.runner_refresh(body),
             "move" => self.node_move(body),
+            "emoji-add" => self.emoji_add(body),
+            "emoji-remove" => self.emoji_remove(body),
             other => (
                 404,
                 format!(
@@ -1469,6 +1471,52 @@ impl Surface {
              takes what it says\n",
             if on { "on" } else { "off" }
         ))
+    }
+
+    /// Add or replace a node-hosted custom WebP emoji/sticker (`emoji-add`).
+    fn emoji_add(&self, body: &[u8]) -> (u16, String) {
+        let Ok(node) = self.acting() else {
+            return (409, "this node is not serving yet\n".into());
+        };
+        let fields = form(body);
+        let name = fields
+            .iter()
+            .find(|(k, _)| k == "name")
+            .map(|(_, v)| v.trim())
+            .unwrap_or("");
+        let b64 = fields
+            .iter()
+            .find(|(k, _)| k == "webp_base64")
+            .map(|(_, v)| v.trim())
+            .unwrap_or("");
+        let Some(webp) = decode_base64_flex(b64) else {
+            return (400, "webp_base64 is not valid base64\n".into());
+        };
+        match node.view.lock().unwrap().emoji.put(name, webp) {
+            Ok(meta) => seen(format!(
+                "stored custom emoji :{}: ({} bytes)\n",
+                meta.name, meta.size
+            )),
+            Err(why) => (400, format!("{why}\n")),
+        }
+    }
+
+    /// Remove a node-hosted custom WebP emoji/sticker (`emoji-remove`).
+    fn emoji_remove(&self, body: &[u8]) -> (u16, String) {
+        let Ok(node) = self.acting() else {
+            return (409, "this node is not serving yet\n".into());
+        };
+        let fields = form(body);
+        let name = fields
+            .iter()
+            .find(|(k, _)| k == "name")
+            .map(|(_, v)| v.trim())
+            .unwrap_or("");
+        match node.view.lock().unwrap().emoji.remove(name) {
+            Ok(true) => seen(format!("removed custom emoji :{name}:\n")),
+            Ok(false) => (404, format!("no custom emoji :{name}: on this node\n")),
+            Err(why) => (400, format!("{why}\n")),
+        }
     }
 
     /// **Change one resource's grants**, persist them, and expand.
@@ -2628,6 +2676,41 @@ fn form(body: &[u8]) -> Vec<(String, String)> {
             None => (unescape(p), String::new()),
         })
         .collect()
+}
+
+/// Decode standard or URL-safe base64 (ignoring ASCII whitespace, optional `=` padding).
+fn decode_base64_flex(input: &str) -> Option<Vec<u8>> {
+    let mut vals = Vec::with_capacity(input.len());
+    for b in input.bytes() {
+        match b {
+            b'A'..=b'Z' => vals.push(b - b'A'),
+            b'a'..=b'z' => vals.push(b - b'a' + 26),
+            b'0'..=b'9' => vals.push(b - b'0' + 52),
+            b'+' | b'-' => vals.push(62),
+            b'/' | b'_' => vals.push(63),
+            b'=' | b' ' | b'\n' | b'\r' | b'\t' => {}
+            _ => return None,
+        }
+    }
+    let mut out = Vec::with_capacity(vals.len() * 3 / 4);
+    let mut i = 0;
+    while i + 4 <= vals.len() {
+        let (a, b, c, d) = (vals[i], vals[i + 1], vals[i + 2], vals[i + 3]);
+        out.push((a << 2) | (b >> 4));
+        out.push((b << 4) | (c >> 2));
+        out.push((c << 6) | d);
+        i += 4;
+    }
+    match vals.len() - i {
+        0 => {}
+        2 => out.push((vals[i] << 2) | (vals[i + 1] >> 4)),
+        3 => {
+            out.push((vals[i] << 2) | (vals[i + 1] >> 4));
+            out.push((vals[i + 1] << 4) | (vals[i + 2] >> 2));
+        }
+        _ => return None,
+    }
+    Some(out)
 }
 
 /// **Which grant an act names** [author, 2026-11-28]: the one that reads

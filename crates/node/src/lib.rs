@@ -32,6 +32,8 @@ pub mod diag;
 
 /// A secret on the disk, written owner-only and whole or not at all.
 pub mod durable;
+/// Node-hosted custom emoji and stickers (small WebP ≤ 64 KiB, Request Type 18).
+pub mod emoji;
 /// The directive plane between the instances this node hosts
 /// (`resource-design/federation-model.md` §2, §5, §6), stubbed at the
 /// node: envelopes, their semantics, and the reserved paths they cross.

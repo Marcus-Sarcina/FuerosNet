@@ -252,6 +252,43 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
         )
         .advanced(),
         act(
+            "emoji-add",
+            "Add a custom emoji or sticker",
+            "Store a small WebP (at most 64 KiB) under a shortcode on this node for chats and boards.",
+            About::Node,
+            Brings::Nothing,
+            vec![
+                p(
+                    "name",
+                    "shortcode: 2-32 lowercase letters, digits, _ or -",
+                    Kind::Text {
+                        max: rhtn_codec::bounds::EMOJI_NAME_BYTES,
+                    },
+                ),
+                p(
+                    "webp_base64",
+                    "base64-encoded WebP image (small WebP emoji/sticker)",
+                    Kind::Text {
+                        max: rhtn_node::resources::MAX_TEXT,
+                    },
+                ),
+            ],
+        ),
+        act(
+            "emoji-remove",
+            "Remove a custom emoji or sticker",
+            "Delete a node-hosted custom emoji or sticker by its shortcode.",
+            About::Node,
+            Brings::Nothing,
+            vec![p(
+                "name",
+                "shortcode to remove",
+                Kind::Text {
+                    max: rhtn_codec::bounds::EMOJI_NAME_BYTES,
+                },
+            )],
+        ),
+        act(
             "stop",
             "Stop this node",
             "Writing back what is held and losing nothing in flight: the same path a SIGTERM \

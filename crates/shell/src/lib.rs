@@ -36,5 +36,6 @@ pub mod frame;
 pub mod offering;
 pub mod phrase;
 pub mod relocate;
+pub mod rich;
 pub mod scan;
 pub mod sizing;

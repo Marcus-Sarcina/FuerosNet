@@ -233,3 +233,14 @@ pub const KIND_LATE_RESPONSE: u64 = rhtn_client::payload::KIND_LATE_RESPONSE;
 pub fn kind_application() -> u64 {
     KIND_APPLICATION
 }
+
+/// Metadata for one node-hosted custom WebP emoji/sticker returned by `emoji_list`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NodeEmoji {
+    /// Shortcode (`[a-z0-9_-]{2..32}`).
+    pub name: String,
+    /// 32-byte SHA-256 digest of the WebP image bytes.
+    pub sha256: Vec<u8>,
+    /// Byte length of the WebP image.
+    pub size: u64,
+}

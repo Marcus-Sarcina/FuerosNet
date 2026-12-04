@@ -36,6 +36,13 @@ pub const PROFILE_ALIAS_BYTES: usize = 64;
 /// A profile's image (§7.11): a small picture, near a node-key fetch in
 /// cost, and what §3.3's horizon of 221 multiplies.
 pub const PROFILE_IMAGE_BYTES: usize = 65_536;
+/// A node-hosted custom emoji/sticker WebP image: capped at 64 KiB matching
+/// profile images.
+pub const EMOJI_IMAGE_BYTES: usize = 65_536;
+/// A node-hosted custom emoji/sticker shortcode length in bytes (`[a-z0-9_-]{2..32}`).
+pub const EMOJI_NAME_BYTES: usize = 32;
+/// Maximum custom emoji/stickers listed in one `EmojiReply`.
+pub const EMOJI_LIST_ENTRIES: usize = 256;
 /// Back-pointers per signer in a merge (§1.3).  Longer than one means the
 /// transaction reunites that many branch heads (§3.1).
 pub const MERGE_BACK_POINTERS_PER_SIGNER: usize = 8;

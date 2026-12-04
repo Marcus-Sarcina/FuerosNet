@@ -503,6 +503,8 @@ impl Service {
         // as they are taken (`wire-format.md` §7.11)
         let profiles = rhtn_node::profiles::ProfileStore::at(&cfg.keys)
             .map_err(|e| Startup::State(format!("{}: {e}", cfg.keys.display())))?;
+        let emoji = rhtn_node::emoji::EmojiStore::at(&cfg.keys)
+            .map_err(|e| Startup::State(format!("{}: {e}", cfg.keys.display())))?;
         // and the wake endpoints beside both, with the keys the clients
         // lent for them: written as they are registered and unlinked as
         // they are withdrawn, so a restart still rings a client who is
@@ -553,6 +555,7 @@ impl Service {
         }
         view.node_keys = node_keys;
         view.profiles = profiles;
+        view.emoji = emoji;
         view.wake = wake;
         // this key's own signed history, kept apart from the seen-set: the
         // horizon bounds one and nothing bounds the other [author,

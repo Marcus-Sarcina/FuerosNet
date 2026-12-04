@@ -29,6 +29,8 @@ pub mod chain;
 /// Currency attestations and the fork a conflicting pair reports (design
 /// §9.0.2).
 pub mod currency;
+/// Node-hosted custom emoji/stickers (Request Type 18).
+pub mod emoji;
 /// A node's signed endpoint record (`wire-format.md` §7.6).
 pub mod endpoint;
 /// A standalone signed locator (`wire-format.md` §2.3).

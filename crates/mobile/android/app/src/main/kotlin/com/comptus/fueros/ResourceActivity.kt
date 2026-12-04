@@ -100,12 +100,52 @@ class ResourceActivity : Activity() {
         // where the screen was opened from a pasted keyhash with no entry,
         // and then the identity that acts asks.
 
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(Screen.gutter(context), 20, Screen.gutter(context), 2)
+        }
         val title = TextView(this).apply {
             textSize = 19f
             typeface = Type.bold
             text = name.ifBlank { "A resource" }
-            setPadding(Screen.gutter(context), 20, Screen.gutter(context), 2)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val copyLink = Button(this).apply {
+            text = "Copy link"
+            textSize = 12f
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener {
+                val link = uniffi.rhtn_shell.richBuildResourceLink(
+                    uniffi.rhtn_shell.ResourceLink(
+                        node = node,
+                        resource = resource,
+                        path = path,
+                        subnet = null,
+                        label = name.takeIf { it.isNotBlank() },
+                        mime = last?.media,
+                    ),
+                )
+                if (link != null) {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Fueros resource link", link))
+                    android.widget.Toast.makeText(
+                        this@ResourceActivity,
+                        "Copied Fueros resource link.",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    android.widget.Toast.makeText(
+                        this@ResourceActivity,
+                        "Cannot build link for this resource.",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+        headerRow.addView(title)
+        headerRow.addView(copyLink)
         val from = TextView(this).apply {
             textSize = 12f
             typeface = Type.mono
@@ -129,7 +169,7 @@ class ResourceActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(title)
+            addView(headerRow)
             addView(from)
             addView(says)
             addView(held)

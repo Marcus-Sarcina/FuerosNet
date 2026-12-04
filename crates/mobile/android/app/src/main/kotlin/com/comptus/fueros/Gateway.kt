@@ -1124,6 +1124,53 @@ object Gateway {
         return call("numberHeld", { null }) { p.number(who.unhex()) }
     }
 
+    /** List custom WebP emoji & stickers hosted on `nodeHex` (or the primary serving node). */
+    fun emojiList(by: String, nodeHex: String? = null): List<uniffi.rhtn_ffi.NodeEmoji> {
+        val p = loaded[by] ?: return emptyList()
+        val target = nodeHex?.takeIf { it.isHash32() }?.unhex()
+        return call("emojiList", { emptyList() }) { p.emojiList(target) }
+    }
+
+    /** Fetch the WebP bytes of one node-hosted custom emoji/sticker by shortcode. */
+    fun emojiFetch(by: String, nodeHex: String? = null, name: String): ByteArray? {
+        val p = loaded[by] ?: return null
+        val target = nodeHex?.takeIf { it.isHash32() }?.unhex()
+        return call("emojiFetch", { null }) { p.emojiFetch(target, name) }
+    }
+
+    /** Register a local file offered to `peerHex` for direct P2P download under `transferId`. */
+    fun registerFileOffer(by: String, peerHex: String, transferId: String, path: String): Boolean {
+        val p = loaded[by] ?: return false
+        if (!peerHex.isHash32()) return false
+        return call("registerFileOffer", { false }) {
+            p.registerFileOffer(peerHex.unhex(), transferId, path)
+            true
+        }
+    }
+
+    /** Download a file directly peer-to-peer from `peerHex` over a direct QUIC connection. */
+    fun downloadDirectFile(
+        by: String,
+        peerHex: String,
+        transferId: String,
+        saveTo: String,
+        expectedSha256Hex: String,
+    ): Result<Long> {
+        val p = loaded[by] ?: return Result.failure(IllegalStateException("identity not running"))
+        if (!peerHex.isHash32() || !expectedSha256Hex.isHash32()) {
+            return Result.failure(IllegalArgumentException("invalid peer or hash"))
+        }
+        var err: String? = null
+        val bytes = call("downloadDirectFile", { e -> err = e.reason; null }) {
+            p.downloadDirectFile(peerHex.unhex(), transferId, saveTo, expectedSha256Hex.unhex()).toLong()
+        }
+        return if (bytes != null) {
+            Result.success(bytes)
+        } else {
+            Result.failure(IllegalStateException(err ?: "direct transfer failed"))
+        }
+    }
+
     /**
      * **The invitations this patron owes**, for a node answering at `at`:
      * where to send each and the link to send. Reading is also what drops

@@ -450,6 +450,23 @@ impl Direct for SwappableDirect {
             }
         })
     }
+    fn fetch_file(
+        &self,
+        peer: Keyhash,
+        transfer_id: String,
+        save_to: std::path::PathBuf,
+        expected_sha256: [u8; 32],
+    ) -> DirectFut<'_, Result<u64, String>> {
+        Box::pin(async move {
+            match self.get() {
+                Some(d) => {
+                    d.fetch_file(peer, transfer_id, save_to, expected_sha256)
+                        .await
+                }
+                None => Err("direct socket is not bound".into()),
+            }
+        })
+    }
 }
 
 pub(crate) struct Net {
@@ -509,6 +526,8 @@ pub(crate) struct Net {
     /// pool it keeps is bounded in time regardless.
     beyonder: Arc<Beyonder>,
     beyond: Arc<Beyond>,
+    /// Local files offered for direct peer-to-peer download, keyed by `(authorized_peer, transfer_id)`.
+    file_offers: Arc<Mutex<std::collections::HashMap<(Keyhash, String), std::path::PathBuf>>>,
 }
 
 /// How long one dial may take before the next endpoint is tried: the
@@ -597,6 +616,7 @@ impl Net {
             nonce,
             beyonder,
             beyond,
+            file_offers: Arc::new(Mutex::new(std::collections::HashMap::new())),
         })
     }
 
@@ -616,6 +636,92 @@ impl Net {
 
     pub(crate) fn direct_to(&self, peer: &Keyhash) -> bool {
         self.reachable.holds(peer)
+    }
+
+    /// Register a local file offered to `peer` under `transfer_id` for direct P2P download.
+    pub(crate) fn register_file_offer(
+        &self,
+        peer: Keyhash,
+        transfer_id: String,
+        path: std::path::PathBuf,
+    ) {
+        self.file_offers
+            .lock()
+            .unwrap()
+            .insert((peer, transfer_id), path);
+    }
+
+    /// Download an offered file directly peer-to-peer from `peer` over a direct QUIC stream.
+    pub(crate) fn download_direct_file(
+        &self,
+        handle: &Handle,
+        peer: Keyhash,
+        transfer_id: String,
+        save_to: std::path::PathBuf,
+        expected_sha256: [u8; 32],
+    ) -> Result<u64, Refused> {
+        let rt = self.rt();
+        let direct = self.direct.clone();
+        let courier = self.courier.lock().unwrap().clone();
+        let h = handle.clone();
+        rt.block_on(async move {
+            if !direct.reachable().holds(&peer)
+                && let Some(c) = courier
+            {
+                let hint = h
+                    .with(move |cl| cl.store.direct_hints.get(&peer).cloned())
+                    .await;
+                if let Some(bytes) = hint {
+                    let _ = c.open_offered(peer, &bytes).await;
+                }
+                if !direct.reachable().holds(&peer) {
+                    c.offer(peer).await;
+                    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                    while !direct.reachable().holds(&peer) && tokio::time::Instant::now() < deadline
+                    {
+                        tokio::time::sleep(Duration::from_millis(150)).await;
+                    }
+                }
+            }
+            direct
+                .fetch_file(peer, transfer_id, save_to, expected_sha256)
+                .await
+                .map_err(Refused::new)
+        })
+    }
+
+    /// Query a serving node for its custom WebP emoji list (`name = None`) or one WebP (`Some`).
+    pub(crate) fn emoji_request(
+        &self,
+        node: Option<Keyhash>,
+        name: Option<String>,
+    ) -> Result<rhtn_archive::emoji::EmojiReply, Refused> {
+        let rt = self.rt();
+        let session = {
+            let list = self.attachments.lock().unwrap();
+            let chosen = match node {
+                Some(n) => list.iter().find(|(k, _)| *k == n).or_else(|| list.first()),
+                None => list.first(),
+            };
+            chosen.and_then(|(_, a)| a.current.lock().unwrap().clone())
+        }
+        .ok_or_else(|| Refused::new("not attached to a serving node"))?;
+        let nonce = (self.nonce)();
+        let body = rhtn_archive::emoji::EmojiRequest { nonce, name }.encode();
+        rt.block_on(async move {
+            let raw = tokio::time::timeout(
+                Duration::from_secs(8),
+                session.request(rhtn_archive::emoji::REQUEST_EMOJI, &body),
+            )
+            .await
+            .map_err(|_| Refused::new("node did not answer custom emoji request in time"))?
+            .map_err(|e| Refused::new(format!("node refused custom emoji request: {e:?}")))?;
+            let reply = rhtn_archive::emoji::EmojiReply::decode(&raw).map_err(Refused::new)?;
+            if reply.nonce != nonce {
+                return Err(Refused::new("custom emoji reply nonce mismatch"));
+            }
+            Ok(reply)
+        })
     }
 
     /// Sweep the serving node's catalog (`light-client-requirements.md`
@@ -866,6 +972,7 @@ impl Net {
             let control = {
                 let h1 = handle_for_task.clone();
                 let h2 = handle_for_task.clone();
+                let offers = self.file_offers.clone();
                 rhtn_adaptors::direct::Control {
                     introduce: Arc::new(move || {
                         let h = h1.clone();
@@ -881,6 +988,9 @@ impl Net {
                             .await
                         })
                     }),
+                    file_serve: Some(Arc::new(move |peer, tid| {
+                        offers.lock().unwrap().get(&(peer, tid)).cloned()
+                    })),
                 }
             };
             // the interface the default route leaves by: a host candidate a

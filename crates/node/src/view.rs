@@ -78,6 +78,8 @@ pub struct NodeView {
     pub node_keys: crate::node_keys::NodeKeyService,
     /// The profiles this node holds and serves (`wire-format.md` §7.11).
     pub profiles: crate::profiles::ProfileStore,
+    /// Node-hosted custom WebP emoji and stickers (Request Type 18).
+    pub emoji: crate::emoji::EmojiStore,
     /// The wake endpoints this node holds for the clients it serves
     /// (design §14.1.5).
     pub wake: crate::wake::WakeRegister,
@@ -197,6 +199,7 @@ impl NodeView {
             staples: BTreeMap::new(),
             node_keys: crate::node_keys::NodeKeyService::default(),
             profiles: crate::profiles::ProfileStore::default(),
+            emoji: crate::emoji::EmojiStore::default(),
             wake: crate::wake::WakeRegister::new(),
             rings: std::sync::Mutex::new(Vec::new()),
             bell: Arc::new(tokio::sync::Notify::new()),

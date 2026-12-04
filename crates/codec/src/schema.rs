@@ -63,6 +63,10 @@ pub enum T {
     /// number and a post, ascending by number, each post 1 to
     /// [`BOARD_POST_BYTES`](crate::bounds::BOARD_POST_BYTES) bytes.
     BoardPosts,
+    /// An emoji reply's metadata entries: at most
+    /// [`EMOJI_LIST_ENTRIES`](crate::bounds::EMOJI_LIST_ENTRIES) triples of
+    /// `[name, sha256(32), size]`.
+    EmojiItems,
     /// A catalog page's items (§6.9), at most
     /// [`CATALOG_REPLY_ENTRIES`](crate::bounds::CATALOG_REPLY_ENTRIES), each
     /// a `PageItem` map.
@@ -207,6 +211,10 @@ pub enum Family {
     BoardRequest,
     /// The answer to a [`BoardRequest`](Family::BoardRequest).
     BoardReply,
+    /// Request frame 18: listing or fetching node-hosted custom WebP emoji/stickers.
+    EmojiRequest,
+    /// The answer to an [`EmojiRequest`](Family::EmojiRequest).
+    EmojiReply,
 }
 
 use T::*;
@@ -253,6 +261,13 @@ const BOARD_REPLY: Fields = &[
     (2, true, BoardPosts),
     (3, true, Uint),
     (4, true, Bool),
+];
+const EMOJI_REQUEST: Fields = &[(1, true, Nonce16), (2, false, Tstr(EMOJI_NAME_BYTES))];
+const EMOJI_REPLY: Fields = &[
+    (1, true, Nonce16),
+    (2, false, EmojiItems),
+    (3, false, BstrMax(EMOJI_IMAGE_BYTES)),
+    (4, false, Uint),
 ];
 const HEARTBEAT: Fields = &[(1, true, Uint), (2, true, Uint)];
 const SIBLING_UPDATE: Fields = &[(1, false, SiblingRefs)];
@@ -489,6 +504,8 @@ pub fn fields(f: Family) -> Option<Fields> {
         BoardPost => BOARD_POST,
         BoardRequest => BOARD_REQUEST,
         BoardReply => BOARD_REPLY,
+        EmojiRequest => EMOJI_REQUEST,
+        EmojiReply => EMOJI_REPLY,
         ResolveRequest => RESOLVE_REQUEST,
         ArchiveRequest => ARCHIVE_REQUEST,
         CatalogQuery => CATALOG_QUERY,
@@ -867,6 +884,31 @@ pub fn check_type(b: &[u8], at: usize, t: T) -> Result<(), Error> {
                     return Err(Error("board posts ascend by number"));
                 }
                 last = Some(*number);
+            }
+        }
+        EmojiItems => {
+            let items = array_item_ranges(b, at).ok_or(Error("emoji items not array"))?;
+            if items.len() > EMOJI_LIST_ENTRIES {
+                return Err(Error("emoji reply over 256 items"));
+            }
+            for r in items {
+                let it = parse_all(&b[r.clone()])?;
+                let Item::Array(ref triple) = it else {
+                    return Err(Error("an emoji item is a triple"));
+                };
+                let [Item::Text(name), Item::Bytes(sha), Item::Uint(size)] = triple.as_slice()
+                else {
+                    return Err(Error("an emoji item is [name, sha256, size]"));
+                };
+                if name.len() < 2 || name.len() > EMOJI_NAME_BYTES {
+                    return Err(Error("emoji name length"));
+                }
+                if sha.len() != 32 {
+                    return Err(Error("emoji sha256 length"));
+                }
+                if *size == 0 || *size as usize > EMOJI_IMAGE_BYTES {
+                    return Err(Error("emoji size out of range"));
+                }
             }
         }
         PageItems => {

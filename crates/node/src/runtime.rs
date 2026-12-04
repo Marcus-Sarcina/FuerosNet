@@ -806,6 +806,14 @@ impl LiveNode {
                         let view = v.lock().unwrap();
                         view.answer_board(&peer, &body)
                     }
+                    Family::EmojiRequest => {
+                        let view = v.lock().unwrap();
+                        let me = view.me();
+                        if peer != me && !view.table.horizon(&me, 2).contains(&peer) {
+                            return None;
+                        }
+                        view.emoji.answer(&body)
+                    }
                     Family::ResourceRequest => {
                         // never in early data: the transport defers every
                         // request stream past the handshake; one request

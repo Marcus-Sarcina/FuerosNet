@@ -92,6 +92,7 @@ pub fn family_of(stream: Stream, frame_type: u64) -> Option<Family> {
         (Stream::Request, 15) => HorizonAssertion,
         (Stream::Request, 16) => CatalogPageRequest,
         (Stream::Request, 17) => BoardRequest,
+        (Stream::Request, 18) => EmojiRequest,
         _ => return None,
     })
 }

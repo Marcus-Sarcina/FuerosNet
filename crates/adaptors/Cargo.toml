@@ -16,6 +16,7 @@ rhtn-archive = { path = "../archive" }
 rhtn-client = { path = "../client", default-features = false }
 rhtn-node = { path = "../node" }
 rhtn-transport = { path = "../transport" }
+sha2 = { workspace = true }
 # the diagnostics hooks; the leaf crate's flavour compiles them in or out
 tracing = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }

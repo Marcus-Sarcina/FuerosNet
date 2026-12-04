@@ -72,12 +72,18 @@ pub struct Control {
     /// An introduction a dialler presented: whether the dialler is a
     /// party this client now holds.
     pub introduced: Introduced,
+    /// Optional local file-transfer provider for peer-to-peer downloads over
+    /// the direct QUIC path: given `(authenticated_peer, transfer_id)`, returns
+    /// the local file path if authorized for that peer.
+    pub file_serve: Option<FileServe>,
 }
 
 /// See [`Control::introduce`].
 pub type Introduce = Arc<dyn Fn() -> Fut<'static, Option<Vec<u8>>> + Send + Sync>;
 /// See [`Control::introduced`].
 pub type Introduced = Arc<dyn Fn(Keyhash, Vec<u8>) -> Fut<'static, bool> + Send + Sync>;
+/// See [`Control::file_serve`].
+pub type FileServe = Arc<dyn Fn(Keyhash, String) -> Option<std::path::PathBuf> + Send + Sync>;
 
 impl Control {
     /// Introduces nobody and takes no introduction: the direct path as it
@@ -86,6 +92,7 @@ impl Control {
         Control {
             introduce: Arc::new(|| Box::pin(async { None })),
             introduced: Arc::new(|_, _| Box::pin(async { false })),
+            file_serve: None,
         }
     }
 }
@@ -93,6 +100,10 @@ impl Control {
 /// The first byte of a control stream: the dialler's introduction
 /// (`wire-format.md` §9.1).
 pub const CONTROL_INTRODUCTION: u8 = 2;
+/// The first byte of a direct P2P file-fetch control stream.
+pub const CONTROL_FILE_FETCH: u8 = 3;
+/// Maximum bytes streamed in one direct P2P file download (256 MiB).
+pub const MAX_DIRECT_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// How long an acceptor waits for the introduction of a dialler it
 /// cannot bind otherwise.
 const CONTROL_WAIT: Duration = Duration::from_secs(3);
@@ -111,6 +122,17 @@ pub trait Direct: Send + Sync {
     /// Deliver on the path held; false leaves the message with the caller,
     /// and the seal for the recipient's node is next.
     fn deliver(&self, peer: Keyhash, bytes: Vec<u8>) -> Fut<'_, bool>;
+    /// Download a file directly peer-to-peer from `peer` over an open direct
+    /// QUIC connection, streaming into `save_to` and verifying `expected_sha256`.
+    fn fetch_file(
+        &self,
+        _peer: Keyhash,
+        _transfer_id: String,
+        _save_to: std::path::PathBuf,
+        _expected_sha256: [u8; 32],
+    ) -> Fut<'_, Result<u64, String>> {
+        Box::pin(async { Err("direct file transfer unavailable".into()) })
+    }
 }
 
 /// No direct path to anyone.
@@ -385,9 +407,25 @@ impl LightDirect {
                 let Ok(bytes) = recv.read_to_end(CONTROL_BYTES).await else {
                     continue;
                 };
-                if let Some((&CONTROL_INTRODUCTION, body)) = bytes.split_first() {
-                    let _ = (ctl.0.control.introduced)(peer, body.to_vec()).await;
-                    let _ = send.write_all(&[1]).await;
+                match bytes.split_first() {
+                    Some((&CONTROL_INTRODUCTION, body)) => {
+                        let _ = (ctl.0.control.introduced)(peer, body.to_vec()).await;
+                        let _ = send.write_all(&[1]).await;
+                    }
+                    Some((&CONTROL_FILE_FETCH, id_bytes)) => {
+                        let served = if let Ok(tid) = std::str::from_utf8(id_bytes)
+                            && let Some(ref serve) = ctl.0.control.file_serve
+                            && let Some(path) = serve(peer, tid.to_string())
+                        {
+                            stream_file_response(&mut send, &path).await
+                        } else {
+                            false
+                        };
+                        if !served {
+                            let _ = send.write_all(&[0]).await;
+                        }
+                    }
+                    _ => {}
                 }
                 let _ = send.finish();
             }
@@ -551,6 +589,134 @@ impl Direct for LightDirect {
             }
             retry_ok
         })
+    }
+
+    fn fetch_file(
+        &self,
+        peer: Keyhash,
+        transfer_id: String,
+        save_to: std::path::PathBuf,
+        expected_sha256: [u8; 32],
+    ) -> Fut<'_, Result<u64, String>> {
+        Box::pin(async move {
+            let existing = self.0.conns.lock().unwrap().get(&peer).cloned();
+            let conn = match existing {
+                Some(c) => c,
+                None => {
+                    let cached_addr = self.0.addrs.lock().unwrap().get(&peer).copied();
+                    let Some(addr) = cached_addr else {
+                        return Err("no direct connection to sender's device".into());
+                    };
+                    let cand = rhtn_transport::traversal::Candidate {
+                        kind: rhtn_transport::traversal::CandidateKind::Host,
+                        addr,
+                    };
+                    if !self.open(peer, vec![cand]).await {
+                        return Err("sender's device is unreachable on a direct connection".into());
+                    }
+                    self.0
+                        .conns
+                        .lock()
+                        .unwrap()
+                        .get(&peer)
+                        .cloned()
+                        .ok_or_else(|| "direct connection closed".to_string())?
+                }
+            };
+            let (mut send, mut recv) = conn
+                .open_bi()
+                .await
+                .map_err(|e| format!("direct stream failed: {e}"))?;
+            let mut req = Vec::with_capacity(1 + transfer_id.len());
+            req.push(CONTROL_FILE_FETCH);
+            req.extend_from_slice(transfer_id.as_bytes());
+            send.write_all(&req)
+                .await
+                .map_err(|e| format!("request send failed: {e}"))?;
+            send.finish()
+                .map_err(|e| format!("request finish failed: {e}"))?;
+
+            let mut status = [0u8; 1];
+            tokio::time::timeout(Duration::from_secs(10), recv.read_exact(&mut status))
+                .await
+                .map_err(|_| "sender did not respond in time".to_string())?
+                .map_err(|e| format!("failed reading response header: {e}"))?;
+            if status[0] != 1 {
+                return Err("sender no longer offers that file or refused access".into());
+            }
+
+            if let Some(parent) = save_to.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let tmp = save_to.with_extension("part");
+            let mut file = std::fs::File::create(&tmp)
+                .map_err(|e| format!("could not create destination file: {e}"))?;
+            let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+            let mut total: u64 = 0;
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                match recv.read(&mut buf).await {
+                    Ok(Some(n)) => {
+                        total = total.saturating_add(n as u64);
+                        if total > MAX_DIRECT_FILE_BYTES {
+                            drop(file);
+                            let _ = std::fs::remove_file(&tmp);
+                            return Err("file exceeds 256 MiB direct transfer ceiling".into());
+                        }
+                        if let Err(e) = std::io::Write::write_all(&mut file, &buf[..n]) {
+                            drop(file);
+                            let _ = std::fs::remove_file(&tmp);
+                            return Err(format!("disk write error: {e}"));
+                        }
+                        sha2::Digest::update(&mut hasher, &buf[..n]);
+                    }
+                    Ok(None) => break,
+                    Err(e) => {
+                        drop(file);
+                        let _ = std::fs::remove_file(&tmp);
+                        return Err(format!("transfer interrupted: {e}"));
+                    }
+                }
+            }
+            drop(file);
+            let actual: [u8; 32] = sha2::Digest::finalize(hasher).into();
+            if actual != expected_sha256 {
+                let _ = std::fs::remove_file(&tmp);
+                return Err("downloaded file failed SHA-256 integrity check".into());
+            }
+            std::fs::rename(&tmp, &save_to)
+                .map_err(|e| format!("could not finalize saved file: {e}"))?;
+            Ok(total)
+        })
+    }
+}
+
+/// Stream a local file over a bidirectional direct QUIC send stream:
+/// leading `1` byte followed by raw file bytes in 64 KiB chunks.
+async fn stream_file_response(send: &mut quinn::SendStream, path: &std::path::Path) -> bool {
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(meta) = f.metadata() else {
+        return false;
+    };
+    if meta.len() > MAX_DIRECT_FILE_BYTES {
+        return false;
+    }
+    if send.write_all(&[1]).await.is_err() {
+        return false;
+    }
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match std::io::Read::read(&mut f, &mut buf) {
+            Ok(0) => return true,
+            Ok(n) => {
+                if send.write_all(&buf[..n]).await.is_err() {
+                    return false;
+                }
+            }
+            Err(_) => return false,
+        }
     }
 }
 

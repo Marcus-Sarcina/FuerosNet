@@ -402,6 +402,82 @@ impl Participant {
         })
     }
 
+    /// List custom WebP emoji and stickers hosted on `node` (or the primary serving node).
+    pub fn emoji_list(&self, node: Option<Id>) -> Result<Vec<crate::types::NodeEmoji>, Refused> {
+        self.call("emoji_list", || {
+            let target = match node {
+                Some(ref id) => {
+                    Some(keyhash(id).ok_or_else(|| Refused::new("a node is 32 bytes"))?)
+                }
+                None => None,
+            };
+            let reply = self.net.emoji_request(target, None)?;
+            Ok(reply
+                .list
+                .into_iter()
+                .map(|m| crate::types::NodeEmoji {
+                    name: m.name,
+                    sha256: m.sha256.to_vec(),
+                    size: m.size,
+                })
+                .collect())
+        })
+    }
+
+    /// Fetch the WebP bytes of one node-hosted custom emoji/sticker by shortcode.
+    pub fn emoji_fetch(&self, node: Option<Id>, name: String) -> Result<Vec<u8>, Refused> {
+        self.call("emoji_fetch", || {
+            let target = match node {
+                Some(ref id) => {
+                    Some(keyhash(id).ok_or_else(|| Refused::new("a node is 32 bytes"))?)
+                }
+                None => None,
+            };
+            let reply = self.net.emoji_request(target, Some(name))?;
+            reply
+                .webp
+                .ok_or_else(|| Refused::new("custom emoji not found on node"))
+        })
+    }
+
+    /// Register a local file offered to `peer` under `transfer_id` for direct P2P download.
+    pub fn register_file_offer(
+        &self,
+        peer: Id,
+        transfer_id: String,
+        path: String,
+    ) -> Result<(), Refused> {
+        self.call("register_file_offer", || {
+            let p = keyhash(&peer).ok_or_else(|| Refused::new("a peer is 32 bytes"))?;
+            self.net
+                .register_file_offer(p, transfer_id, std::path::PathBuf::from(path));
+            Ok(())
+        })
+    }
+
+    /// Download a file offered by `peer` directly point-to-point over a direct QUIC stream.
+    pub fn download_direct_file(
+        &self,
+        peer: Id,
+        transfer_id: String,
+        save_to: String,
+        expected_sha256: Vec<u8>,
+    ) -> Result<u64, Refused> {
+        self.call("download_direct_file", || {
+            let p = keyhash(&peer).ok_or_else(|| Refused::new("a peer is 32 bytes"))?;
+            let sha: [u8; 32] = expected_sha256
+                .try_into()
+                .map_err(|_| Refused::new("expected_sha256 must be 32 bytes"))?;
+            self.net.download_direct_file(
+                &self.handle,
+                p,
+                transfer_id,
+                std::path::PathBuf::from(save_to),
+                sha,
+            )
+        })
+    }
+
     /// The alias a subnet's profile carries, where this client holds one
     /// (`wire-format.md` §7.11 kind 1).
     #[must_use]

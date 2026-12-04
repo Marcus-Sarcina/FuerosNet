@@ -734,6 +734,7 @@ fn light_with(
                     }
                 })
             }),
+            file_serve: None,
         }
     };
     let direct = LightDirect::bind(
