@@ -92,9 +92,7 @@ class OfferingActivity : Activity() {
             setPadding(g, g, g, g)
             addView(narration)
         }
-        val root = ScrollView(this).apply { addView(body) }
-        Screen.insetting(root)
-        setContentView(root)
+        setContentView(Screen.pinnedPage(this, "Install a package", body))
 
         // **a deep link opens this screen cold too** [2026-11-04]: nothing
         // but the launcher brings the kernel up, and this screen needs one

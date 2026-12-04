@@ -54,6 +54,8 @@ class OperatorActivity : Activity() {
     private lateinit var maintenanceToggle: Button
     private var pageAt: String? = null
     private var chosen: Meet.Scope? = null
+    /** When opened for a single operated node from 2E, show only management & destroy controls for it. */
+    private var manageAt: String? = null
 
     /**
      * **The token minted for an instance at its launch**, kept only
@@ -101,25 +103,28 @@ class OperatorActivity : Activity() {
 
     private fun forget(at: String) = OperatorStore.forget(this, by, at)
 
-    private companion object {
+    companion object {
+        /** Optional extra naming a single node (`at`) to open in management-and-destroy-only mode. */
+        const val EXTRA_NODE_AT = "node_at"
+
         /** The one request code this screen opens another app under. */
-        const val COMPOSE_REQUEST = 7447
+        private const val COMPOSE_REQUEST = 7447
 
         /**
          * What joins an instance's label to how its launch stands, where
          * its node has not served yet: the label before it is the
          * instance's own once it does.
          */
-        const val NOT_STARTED = " — "
+        private const val NOT_STARTED = " — "
 
         /** How a launch that has not served is labelled (`rhtn_launch::silence`). */
-        val STALLED = listOf("launched, its node did not start", "launched, not answering")
+        private val STALLED = listOf("launched, its node did not start", "launched, not answering")
 
         /** Whether `label` is an instance's whose node has not served yet. */
-        fun stalled(label: String): Boolean = STALLED.any { label.endsWith(NOT_STARTED + it) }
+        private fun stalled(label: String): Boolean = STALLED.any { label.endsWith(NOT_STARTED + it) }
 
         /** What an instance serving no subnet is listed as. */
-        const val NO_SUBNET = "a node serving no subnet"
+        private const val NO_SUBNET = "a node serving no subnet"
     }
 
     /**
@@ -204,7 +209,8 @@ class OperatorActivity : Activity() {
 
     private fun drawInstances() {
         roll.removeAllViews()
-        val held = instances()
+        val allHeld = instances()
+        val held = manageAt?.let { target -> allHeld.filter { it.at == target } } ?: allHeld
         // **what its instances are owed is not a thing a screen remembers
         // to do** [2026-11-04; 2026-11-28]: the run renewed, the horizon
         // told and the records re-signed where the address moved all run
@@ -227,7 +233,11 @@ class OperatorActivity : Activity() {
                 TextView(this).apply {
                     textSize = 13f
                     setTextColor(Palette.now.sub)
-                    text = "none yet — a node serves one subnet, and this is where every one you run is administered"
+                    text = if (manageAt != null) {
+                        "This node is no longer registered on this device."
+                    } else {
+                        "none yet — a node serves one subnet, and this is where every one you run is administered"
+                    }
                 },
             )
             return
@@ -464,6 +474,7 @@ class OperatorActivity : Activity() {
             finish()
             return
         }
+        manageAt = intent.getStringExtra(EXTRA_NODE_AT)?.takeIf { it.isNotBlank() }
 
         val at = field("the node's machine — its address")
         val token = field("its enrollment token — 64 hex digits")
@@ -634,58 +645,56 @@ class OperatorActivity : Activity() {
             }
         }
 
+        val singleNode = manageAt != null
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Screen.gutter(context), 48, Screen.gutter(context), 48)
-            addView(
-                TextView(this@OperatorActivity).apply {
-                    textSize = 28f
-                    typeface = Type.bold
-                    text = "Operator"
-                },
-            )
-            addView(
-                TextView(this@OperatorActivity).apply {
-                    textSize = 13f
-                    setTextColor(Palette.now.sub)
-                    setPadding(0, 8, 0, 32)
-                    text = "A node holds no seed. It mints a transport key and waits for a " +
-                        "run you sign over it — and for the endpoint record and anchor entry it " +
-                        "cannot sign for itself. Nothing is signed until the proof checks that " +
-                        "the key is that node's."
-                },
-            )
+            setPadding(Screen.gutter(context), 24, Screen.gutter(context), 48)
+            if (!singleNode) {
+                addView(
+                    TextView(this@OperatorActivity).apply {
+                        textSize = 13f
+                        setTextColor(Palette.now.sub)
+                        setPadding(0, 0, 0, 24)
+                        text = "A node holds no seed. It mints a transport key and waits for a " +
+                            "run you sign over it — and for the endpoint record and anchor entry it " +
+                            "cannot sign for itself. Nothing is signed until the proof checks that " +
+                            "the key is that node's."
+                    },
+                )
+            }
             addView(
                 TextView(this@OperatorActivity).apply {
                     setPadding(0, 8, 0, 8)
                     textSize = 12f
                     typeface = Type.bold
                     setTextColor(Palette.now.sub)
-                    text = "Nodes you run"
+                    text = if (singleNode) "Selected node" else "Nodes you run"
                 },
             )
             roll = LinearLayout(this@OperatorActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(roll)
-            addView(
-                TextView(this@OperatorActivity).apply {
-                    setPadding(0, 32, 0, 8)
-                    textSize = 12f
-                    typeface = Type.bold
-                    setTextColor(Palette.now.sub)
-                    text = "Which of your subnets the node serves"
-                },
-            )
-            addView(choice)
-            addView(
-                TextView(this@OperatorActivity).apply {
-                    setPadding(0, 32, 0, 8)
-                    textSize = 12f
-                    typeface = Type.bold
-                    setTextColor(Palette.now.sub)
-                    text = "Launch one at a provider"
-                },
-            )
-            addView(launchSection(credentials, at, token, endpoint))
+            if (!singleNode) {
+                addView(
+                    TextView(this@OperatorActivity).apply {
+                        setPadding(0, 32, 0, 8)
+                        textSize = 12f
+                        typeface = Type.bold
+                        setTextColor(Palette.now.sub)
+                        text = "Which of your subnets the node serves"
+                    },
+                )
+                addView(choice)
+                addView(
+                    TextView(this@OperatorActivity).apply {
+                        setPadding(0, 32, 0, 8)
+                        textSize = 12f
+                        typeface = Type.bold
+                        setTextColor(Palette.now.sub)
+                        text = "Launch one at a provider"
+                    },
+                )
+                addView(launchSection(credentials, at, token, endpoint))
+            }
             addView(
                 TextView(this@OperatorActivity).apply {
                     setPadding(0, 32, 0, 8)
@@ -705,21 +714,23 @@ class OperatorActivity : Activity() {
             maintenanceBox = LinearLayout(this@OperatorActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = View.GONE
+                if (!singleNode) {
+                    addView(
+                        TextView(this@OperatorActivity).apply {
+                            setPadding(0, 16, 0, 8)
+                            textSize = 12f
+                            typeface = Type.bold
+                            setTextColor(Palette.now.sub)
+                            text = "Enroll one by hand"
+                        },
+                    )
+                    listOf(at, token, credentials, endpoint).forEach { addView(it) }
+                    addView(go)
+                    addView(open)
+                }
                 addView(
                     TextView(this@OperatorActivity).apply {
-                        setPadding(0, 16, 0, 8)
-                        textSize = 12f
-                        typeface = Type.bold
-                        setTextColor(Palette.now.sub)
-                        text = "Enroll one by hand"
-                    },
-                )
-                listOf(at, token, credentials, endpoint).forEach { addView(it) }
-                addView(go)
-                addView(open)
-                addView(
-                    TextView(this@OperatorActivity).apply {
-                        setPadding(0, 32, 0, 8)
+                        setPadding(0, 24, 0, 8)
                         textSize = 12f
                         typeface = Type.bold
                         setTextColor(Palette.now.sub)
@@ -740,11 +751,15 @@ class OperatorActivity : Activity() {
                 addView(controlKey)
             }
             maintenanceToggle = Button(this@OperatorActivity).apply {
-                text = "Maintenance ▸"
+                text = if (singleNode) "SSH key ▸" else "Maintenance ▸"
                 setOnClickListener {
                     val opening = maintenanceBox.visibility != View.VISIBLE
                     maintenanceBox.visibility = if (opening) View.VISIBLE else View.GONE
-                    text = if (opening) "Maintenance ▾" else "Maintenance ▸"
+                    text = if (singleNode) {
+                        if (opening) "SSH key ▾" else "SSH key ▸"
+                    } else {
+                        if (opening) "Maintenance ▾" else "Maintenance ▸"
+                    }
                 }
             }
             addView(maintenanceToggle)
@@ -761,13 +776,12 @@ class OperatorActivity : Activity() {
             addView(narration)
             drawInstances()
         }
-        // **the bars are the frame's, not the scrolling content's**
-        // ([`Screen`]): an inset applied inside a `ScrollView`
-        // scrolls away, which is how the foot of this screen came to
-        // sit under the navigation bar
-        val frame = ScrollView(this).apply { addView(body) }
-        Screen.insetting(frame)
-        setContentView(frame)
+        val headerTitle = if (singleNode) {
+            "Manage node (${hostOf(manageAt!!).ifEmpty { manageAt!! }})"
+        } else {
+            "Operator"
+        }
+        setContentView(Screen.pinnedPage(this, headerTitle, body))
     }
 
     /**

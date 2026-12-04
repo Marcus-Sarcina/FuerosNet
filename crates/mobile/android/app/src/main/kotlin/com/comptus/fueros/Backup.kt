@@ -49,6 +49,17 @@ object Backup {
     }
 
     /**
+     * **Backup recency summary on User Options** [author, 2026-12-03]:
+     * `"You have no prior backups"` when none exists or the file is unreachable,
+     * otherwise `"Your most recent backup was taken <n> day(s) ago"`.
+     */
+    fun statusSummary(lastBackupMs: Long?, nowMs: Long, present: Boolean): String {
+        if (lastBackupMs == null || !present) return "You have no prior backups"
+        val days = ((nowMs - lastBackupMs).coerceAtLeast(0L)) / (24L * 60 * 60 * 1000)
+        return "Your most recent backup was taken $days day${if (days == 1L) "" else "s"} ago"
+    }
+
+    /**
      * **What the prompt says**, from [Disclosure] rather than from here:
      * the words are the author's and fixed by the kind of thing being
      * disclosed, and this is the screen that shows them.

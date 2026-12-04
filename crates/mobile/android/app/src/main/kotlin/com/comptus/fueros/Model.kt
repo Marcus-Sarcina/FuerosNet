@@ -65,6 +65,9 @@ object Model {
      */
     @Volatile var servingNodes: Map<Pair<String, String>, String> = emptyMap(); private set
 
+    /** Full serving-node details `(address, node keyhash)` per `(identity, subnet)`. */
+    @Volatile var servingInfo: Map<Pair<String, String>, OperatorStore.Carried> = emptyMap(); private set
+
     private val lock = Any()
     private val watchers = mutableListOf<Watcher>()
 
@@ -102,11 +105,16 @@ object Model {
         if (Noun.SUBNETS in nouns || Noun.PROFILES in nouns) subnets = Gateway.subnetsHeld()
         if (Noun.SUBNETS in nouns || Noun.PROFILES in nouns || Noun.CONNECTION in nouns || Noun.RESOURCES in nouns) {
             val map = HashMap<Pair<String, String>, String>()
+            val info = HashMap<Pair<String, String>, OperatorStore.Carried>()
             for (o in subnets) {
                 val sid = o.row.id.hex()
-                Gateway.servingIn(o.by, sid)?.node?.let { map[o.by to sid] = it }
+                Gateway.servingIn(o.by, sid)?.let { carried ->
+                    map[o.by to sid] = carried.node
+                    info[o.by to sid] = carried
+                }
             }
             servingNodes = map
+            servingInfo = info
         }
         if (Noun.LINES in nouns) lines = Gateway.linesHeld()
         if (Noun.INSTANCES in nouns) instances = Gateway.instances(Identities.focused())

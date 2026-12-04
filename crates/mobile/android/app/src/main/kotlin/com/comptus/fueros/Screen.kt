@@ -1,7 +1,13 @@
 package com.comptus.fueros
 
+import android.app.Activity
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 
 /**
  * **What every screen does about the system bars, in one place**
@@ -81,5 +87,87 @@ object Screen {
         // listener installed after the first pass would otherwise wait for
         // a rotation to take effect
         frame.requestApplyInsets()
+    }
+
+    /**
+     * **Pinned header bar for options and sub-pages** [author, 2026-12-03]:
+     * fixed at the top of the screen so it never scrolls with the content,
+     * styled in the same russet colour as the left gutter ([Palette.RAIL])
+     * with [Palette.RAIL_INK] text and `‹` back arrow.
+     */
+    fun pinnedHeader(
+        context: android.content.Context,
+        title: String,
+        onBack: (() -> Unit)? = null,
+    ): LinearLayout {
+        val d = context.resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Palette.RAIL)
+            elevation = dp(2).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+            if (onBack != null) {
+                setPadding(dp(8), dp(12), dp(16), dp(12))
+                addView(
+                    TextView(context).apply {
+                        text = "‹"
+                        textSize = 26f
+                        setTextColor(Palette.RAIL_INK)
+                        setPadding(dp(8), 0, dp(14), dp(2))
+                        contentDescription = "Back"
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { onBack() }
+                    },
+                )
+            } else {
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+            }
+            addView(
+                TextView(context).apply {
+                    text = title
+                    textSize = 19f
+                    typeface = Type.bold
+                    setTextColor(Palette.RAIL_INK)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                },
+            )
+        }
+    }
+
+    /**
+     * Wrap a scrolling content view beneath a pinned [pinnedHeader] bar,
+     * keeping the header fixed at the top while [body] scrolls underneath.
+     */
+    fun pinnedPage(
+        activity: Activity,
+        title: String,
+        body: View,
+        scrollable: Boolean = true,
+        onBack: () -> Unit = { activity.finish() },
+    ): LinearLayout {
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Palette.now.ground)
+            addView(pinnedHeader(activity, title, onBack))
+            val contentView: View = if (scrollable) {
+                ScrollView(activity).apply { addView(body) }
+            } else {
+                body
+            }
+            addView(
+                contentView,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
+            )
+        }
+        insetting(root)
+        return root
     }
 }

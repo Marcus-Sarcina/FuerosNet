@@ -56,12 +56,20 @@ class InsetSweepTest {
         val without = activities(module())
             // one that sets no view draws nothing to hold clear (an
             // invitation is taken in behind a window that goes at once)
-            .filter { it.readText().let { t -> t.contains("setContentView") && !t.contains("Screen.insetting(") } }
+            .filter {
+                it.readText().let { t ->
+                    t.contains("setContentView") &&
+                        !t.contains("Screen.insetting(") &&
+                        !t.contains("Screen.pinnedPage(")
+                }
+            }
             .map { it.name }
         assertTrue(
             "these draw a screen and never hold it clear of the system bars: $without",
             without.isEmpty(),
         )
+        val screen = File(module(), "app/src/main/kotlin/com/comptus/fueros/Screen.kt").readText()
+        assertTrue("Screen.pinnedPage must inset its frame", screen.contains("insetting(root)"))
     }
 
     /** And the mechanism itself lives in one place: a second hand-rolled

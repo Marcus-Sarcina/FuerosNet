@@ -74,8 +74,7 @@ class LeavingActivity : Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Screen.gutter(context), 32, Screen.gutter(context), 48)
-            addView(title("Authority"))
+            setPadding(Screen.gutter(context), 24, Screen.gutter(context), 48)
             addView(note(WHY))
             addView(heading("Who you are under"))
             addView(roll)
@@ -85,9 +84,7 @@ class LeavingActivity : Activity() {
             addView(leave)
             addView(said)
         }
-        val frame = ScrollView(this).apply { addView(content) }
-        Screen.insetting(frame)
-        setContentView(frame)
+        setContentView(Screen.pinnedPage(this, "Authority", content))
     }
 
     override fun onStart() {

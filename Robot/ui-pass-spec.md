@@ -149,3 +149,39 @@ where both Android and Desktop use it).
   - Downline summary (`Shell.downline`) plus structured member list for this subnet (direct downline, upline/patrons, and known horizon members with avatars, standing offsets, and tap-to-DM / long-press options).
 - **Root-only block:** rename subnet (`publish_profile` kind 1).
 - **Operator-only row:** `Your node here` → `OperatorActivity`.
+
+### 2E. User Options (`Chrome.Place.Options`) `[author, 2026-12-03]`
+
+- **Pinned header bar (global options/sub-page convention):**
+  - Pinned to the top of the screen so it never scrolls with content.
+  - Background colour matches the left gutter (`Palette.RAIL`) with `Palette.RAIL_INK` `‹` back arrow + title (`User Options` on 2E).
+  - Carried over to all options & sub-pages (`2D Subnet Options`, `OperatorActivity`, `AttachActivity`, `BackupActivity`, `PairingActivity`, `DesktopActivity`, `LeavingActivity`, `RotationActivity`, `WipeActivity`, `OfferingActivity`, `NodePageActivity`).
+- **Display name for the current active identity:**
+  - Subtitle: `<default alias>` (or `Not set`); tap → `AlertDialog` titled `Display name` with single-line `EditText` (hint `a name`), `Save` / `Cancel`.
+- **Color palette:**
+  - Subtitle `[author, 2026-12-03]`: *"This color indicates subnets, chats, and actions which will be taken as `<active user alias>` as opposed to any others you may be using on this device."*
+  - Inline radio buttons: `Standard`, `Colorblind-friendly`.
+- **Color:**
+  - Subtitle: `<active color name>`.
+  - Inline **6×4 swatch grid** showing all 24 hues of the active palette, with the active colour highlighted; tap changes the selection immediately.
+- **Backup:**
+  - Subtitle: `"You have no prior backups"` or `"Your most recent backup was taken <n> day(s) ago"`.
+  - Button: **`Make a backup`** → opens `BackupActivity`.
+- **Scan a code:** removed from 2E (covered by the persistent bottom-right QR orb).
+- **Serving node:**
+  - One colour-outlined block per subnet membership of the active identity; maximum **3 visible blocks** before becoming a vertically scrollable window with fade-edge scroll hinting.
+  - Monospace `12 sp`, live-updated: `<ip> serving <Subnet alias> operated by <operator alias>` / `Attach.statusLine(...)`.
+  - Tap → opens `AttachActivity` for the focused identity.
+- **Nodes you run as `<active identity alias>`:**
+  - One colour-outlined block per node operated as the active identity; maximum **3 visible blocks** before becoming a vertically scrollable window with fade-edge scroll hinting.
+  - Monospace `12 sp`, live-updated: `<ip> serving <Subnet alias> operated by you as <active identity>` / `Attach.statusLine(...)`.
+  - Tap → opens `OperatorActivity` for the selected node in **single-node management & destroy mode** (no launching / manual enrollment sections).
+  - **Additional block at the end of the list:** `"Enroll an existing unattached node or launch a fresh node at a provider"` → opens full `OperatorActivity` for the focused identity.
+- **Pair a new device to this identity:**
+  - Subtitle: `"Attach this identity to a new mobile or desktop client and sync that device to this device's data."`
+  - Tap → opens unified `PairingActivity` supporting both mobile-to-mobile and desktop pairing in the same interface (separate desktop row removed).
+- **Board storage:**
+  - Subtitle: `"<pool size> on this phone for each subnet's board, oldest posts are deleted first"` (default `50 MB`); tap → `AlertDialog` titled `Board storage, each subnet` (`10 MB`, `50 MB`, `200 MB`, `1 GB`).
+- **Remove this identity:**
+  - Muted red background (`Palette.DANGER_GROUND`) with **FN Gold (`Palette.CROWN_GOLD`) dexter pinstripes** (top-left to bottom-right diagonal pinstripes), no subtitle.
+  - Tap → identity selection & confirmation dialog (`removeIdentity()`).

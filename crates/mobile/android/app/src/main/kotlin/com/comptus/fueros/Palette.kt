@@ -129,8 +129,11 @@ object Palette {
      *  full crown where they are its root. */
     const val GOLD = Tokens.Rail.GOLD
 
-    /** The FN crown logo gold (`#C37C00`), for the subnet view section divider. */
+    /** The FN crown logo gold (`#C37C00`), for the subnet view section divider and warning pinstripes. */
     const val CROWN_GOLD = Tokens.Rail.CROWN_GOLD
+
+    /** Muted red ground for destructive identity removal cards (carries [RAIL_INK] > 7.5:1). */
+    const val DANGER_GROUND = 0xFF6E2424.toInt()
 
     /** A silver circlet: a subnet where they have a subordinate. */
     const val SILVER = Tokens.Rail.SILVER

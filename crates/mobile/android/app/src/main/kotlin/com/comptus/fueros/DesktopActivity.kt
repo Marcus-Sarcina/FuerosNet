@@ -89,9 +89,7 @@ class DesktopActivity : Activity() {
             addView(previewHost)
             addView(buttons)
         }
-        val root = ScrollView(this).apply { addView(body) }
-        Screen.insetting(root)
-        setContentView(root)
+        setContentView(Screen.pinnedPage(this, "Pair a desktop", body))
         Diag.event("desktop.opened")
         val preScanned = intent.getByteArrayExtra("code")
         if (preScanned != null && preScanned.isNotEmpty()) {

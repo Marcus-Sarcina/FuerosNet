@@ -67,9 +67,7 @@ class BackupActivity : Activity() {
             setPadding(g, g, g, g)
             addView(narration)
         }
-        val root = ScrollView(this).apply { addView(body) }
-        Screen.insetting(root)
-        setContentView(root)
+        setContentView(Screen.pinnedPage(this, "Backup", body))
         draw()
     }
 

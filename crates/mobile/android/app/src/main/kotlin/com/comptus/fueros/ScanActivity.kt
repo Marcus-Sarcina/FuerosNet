@@ -207,7 +207,7 @@ class ScanActivity : Activity() {
                 dispatched = true
                 camera?.close()
                 startActivity(
-                    Intent(this, DesktopActivity::class.java)
+                    Intent(this, PairingActivity::class.java)
                         .putExtra("by", by)
                         .putExtra("code", raw),
                 )

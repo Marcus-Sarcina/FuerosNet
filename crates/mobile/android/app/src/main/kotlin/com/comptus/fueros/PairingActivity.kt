@@ -15,9 +15,13 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import uniffi.rhtn_ffi.DatasetTaken
+import uniffi.rhtn_ffi.DeviceLink
 import uniffi.rhtn_ffi.Participant
 
 /**
@@ -38,11 +42,18 @@ import uniffi.rhtn_ffi.Participant
  * a dialog on the device it concerns, through [Consent].
  */
 class PairingActivity : Activity() {
+    /** Unified pairing mode: choose target, mobile-to-mobile (BLE), or desktop (LAN TCP). */
+    private enum class Mode { CHOOSE, MOBILE, DESKTOP }
+
     /** The identity this screen acts for, named by whoever opened it. */
     private lateinit var by: String
     private val lock = Any()
+    @Volatile private var mode = Mode.CHOOSE
     @Volatile private var step = Pairing.Step.ROLE
     @Volatile private var role: Pairing.Role? = null
+    @Volatile private var desktopStep = Desktop.Step.CODE
+    @Volatile private var desktopHanded: Boolean? = null
+    @Volatile private var socket: Socket? = null
     @Volatile private var reason: String? = null
     @Volatile private var outcome: DatasetTaken? = null
     @Volatile private var exchange: OpticalExchange? = null
@@ -116,10 +127,13 @@ class PairingActivity : Activity() {
             addView(code)
             addView(buttons)
         }
-        val root = ScrollView(this).apply { addView(body) }
-        Screen.insetting(root)
-        setContentView(root)
+        setContentView(Screen.pinnedPage(this, "Pair a device", body))
         Diag.event("pairing.opened")
+        val preScanned = intent.getByteArrayExtra("code")
+        if (preScanned != null && preScanned.isNotEmpty()) {
+            mode = Mode.DESKTOP
+            work.execute { desktopCodeRead(preScanned) }
+        }
         draw()
     }
 
@@ -133,6 +147,7 @@ class PairingActivity : Activity() {
         stopTurning()
         camera?.close()
         radio?.close()
+        runCatching { socket?.close() }
         work.shutdownNow()
     }
 
@@ -145,57 +160,130 @@ class PairingActivity : Activity() {
 
     private fun draw() {
         runOnUiThread {
-            narration.text = Pairing.narration(step, role)
-            status.text = when (step) {
-                Pairing.Step.STOPPED -> reason ?: ""
-                Pairing.Step.DONE -> outcome?.let { Pairing.taken(it.records, it.contacts, it.other, it.refused) } ?: ""
-                Pairing.Step.CODES, Pairing.Step.LINK -> exchange?.let {
-                    "showing ${it.showing() + 1}/${it.count}; read ${it.received()} of the other device's ${it.theirCount()}"
-                } ?: ""
-                else -> ""
-            }
             buttons.removeAllViews()
-            val showing = step == Pairing.Step.CODES || step == Pairing.Step.LINK
-            previewHost.visibility = if (step == Pairing.Step.CODES) View.VISIBLE else View.GONE
-            code.visibility = if (showing && exchange != null) View.VISIBLE else View.GONE
-            when (step) {
-                Pairing.Step.ROLE -> {
+            when (mode) {
+                Mode.CHOOSE -> {
+                    narration.text =
+                        "Attach this identity to a new mobile or desktop client and sync that " +
+                            "device to this device's data. Choose what you are pairing."
+                    status.text = ""
+                    previewHost.visibility = View.GONE
+                    code.visibility = View.GONE
                     buttons.addView(Button(this).apply {
-                        text = "This device hands over"
-                        setOnClickListener { choose(Pairing.Role.HAND) }
+                        text = "Pair a desktop client"
+                        setOnClickListener {
+                            mode = Mode.DESKTOP
+                            desktopStep = Desktop.Step.CODE
+                            val g = Screen.gutter(this@PairingActivity)
+                            val full = resources.displayMetrics.widthPixels - 2 * g
+                            preview?.layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                full * 3 / 4,
+                            )
+                            Diag.event("pairing.mode", "mode" to "desktop")
+                            draw()
+                        }
                     })
                     buttons.addView(Button(this).apply {
-                        text = "This device takes"
-                        setOnClickListener { choose(Pairing.Role.TAKE) }
+                        text = "Hand over to another mobile device"
+                        setOnClickListener {
+                            mode = Mode.MOBILE
+                            choose(Pairing.Role.HAND)
+                        }
+                    })
+                    buttons.addView(Button(this).apply {
+                        text = "Take from another mobile device"
+                        setOnClickListener {
+                            mode = Mode.MOBILE
+                            choose(Pairing.Role.TAKE)
+                        }
                     })
                 }
-                Pairing.Step.CODES -> {
-                    if (!held(Manifest.permission.CAMERA)) {
-                        buttons.addView(Button(this).apply {
-                            text = "Allow the camera"
-                            setOnClickListener { requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_ASK) }
-                        })
-                    } else {
-                        scan()
+                Mode.DESKTOP -> {
+                    narration.text = Desktop.narration(desktopStep)
+                    status.text = when (desktopStep) {
+                        Desktop.Step.STOPPED -> reason ?: ""
+                        Desktop.Step.DONE -> when (desktopHanded) {
+                            true -> "It holds the run and everything this phone holds."
+                            else -> "It holds the run. Nothing else was handed over."
+                        }
+                        else -> ""
                     }
-                    exchange?.let { showCode(it) }
-                }
-                Pairing.Step.LINK -> {
-                    if (RADIO.any { !held(it) }) {
-                        buttons.addView(Button(this).apply {
-                            text = "Allow the radio"
-                            setOnClickListener { requestPermissions(RADIO, RADIO_ASK) }
-                        })
+                    previewHost.visibility = if (desktopStep == Desktop.Step.CODE) View.VISIBLE else View.GONE
+                    code.visibility = View.GONE
+                    when (desktopStep) {
+                        Desktop.Step.CODE -> {
+                            if (!held(Manifest.permission.CAMERA)) {
+                                buttons.addView(Button(this).apply {
+                                    text = "Allow the camera"
+                                    setOnClickListener { requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_ASK) }
+                                })
+                            } else {
+                                scanDesktop()
+                            }
+                        }
+                        Desktop.Step.DONE, Desktop.Step.STOPPED -> {
+                            buttons.addView(Button(this).apply {
+                                text = "Close"
+                                setOnClickListener { finish() }
+                            })
+                        }
+                        else -> {}
                     }
-                    exchange?.let { showCode(it) }
                 }
-                Pairing.Step.DONE, Pairing.Step.STOPPED -> {
-                    buttons.addView(Button(this).apply {
-                        text = "Close"
-                        setOnClickListener { finish() }
-                    })
+                Mode.MOBILE -> {
+                    narration.text = Pairing.narration(step, role)
+                    status.text = when (step) {
+                        Pairing.Step.STOPPED -> reason ?: ""
+                        Pairing.Step.DONE -> outcome?.let { Pairing.taken(it.records, it.contacts, it.other, it.refused) } ?: ""
+                        Pairing.Step.CODES, Pairing.Step.LINK -> exchange?.let {
+                            "showing ${it.showing() + 1}/${it.count}; read ${it.received()} of the other device's ${it.theirCount()}"
+                        } ?: ""
+                        else -> ""
+                    }
+                    val showing = step == Pairing.Step.CODES || step == Pairing.Step.LINK
+                    previewHost.visibility = if (step == Pairing.Step.CODES) View.VISIBLE else View.GONE
+                    code.visibility = if (showing && exchange != null) View.VISIBLE else View.GONE
+                    when (step) {
+                        Pairing.Step.ROLE -> {
+                            buttons.addView(Button(this).apply {
+                                text = "This device hands over"
+                                setOnClickListener { choose(Pairing.Role.HAND) }
+                            })
+                            buttons.addView(Button(this).apply {
+                                text = "This device takes"
+                                setOnClickListener { choose(Pairing.Role.TAKE) }
+                            })
+                        }
+                        Pairing.Step.CODES -> {
+                            if (!held(Manifest.permission.CAMERA)) {
+                                buttons.addView(Button(this).apply {
+                                    text = "Allow the camera"
+                                    setOnClickListener { requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_ASK) }
+                                })
+                            } else {
+                                scan()
+                            }
+                            exchange?.let { showCode(it) }
+                        }
+                        Pairing.Step.LINK -> {
+                            if (RADIO.any { !held(it) }) {
+                                buttons.addView(Button(this).apply {
+                                    text = "Allow the radio"
+                                    setOnClickListener { requestPermissions(RADIO, RADIO_ASK) }
+                                })
+                            }
+                            exchange?.let { showCode(it) }
+                        }
+                        Pairing.Step.DONE, Pairing.Step.STOPPED -> {
+                            buttons.addView(Button(this).apply {
+                                text = "Close"
+                                setOnClickListener { finish() }
+                            })
+                        }
+                        else -> {}
+                    }
                 }
-                else -> {}
             }
         }
     }
@@ -371,8 +459,13 @@ class PairingActivity : Activity() {
 
     private fun stop(why: String) {
         synchronized(lock) {
-            if (step == Pairing.Step.STOPPED) return
-            step = Pairing.Step.STOPPED
+            if (mode == Mode.DESKTOP) {
+                if (desktopStep == Desktop.Step.STOPPED) return
+                desktopStep = Desktop.Step.STOPPED
+            } else {
+                if (step == Pairing.Step.STOPPED) return
+                step = Pairing.Step.STOPPED
+            }
             reason = why
         }
         Diag.warn("pairing.stopped", "why" to why)
@@ -381,6 +474,109 @@ class PairingActivity : Activity() {
             camera?.close()
             camera = null
         }
+        runCatching { socket?.close() }
+        draw()
+    }
+
+    // ---- desktop pairing flow (unified in the same interface) ----------
+
+    private fun scanDesktop() {
+        val surface = previewSurface ?: return
+        val cam = camera ?: QrCamera(this).also { camera = it }
+        val onFailed: (String) -> Unit = { why -> stop("the camera: $why") }
+        cam.readOne(QrCamera.Facing.REAR, surface, "desktop", onFailed) { bytes ->
+            work.execute { desktopCodeRead(bytes) }
+        }?.let { why -> status.post { status.text = why } }
+    }
+
+    private fun desktopCodeRead(codeBytes: ByteArray) {
+        if (desktopStep != Desktop.Step.CODE) return
+        val p = participant() ?: return
+        val link = Gateway.call("DeviceLink.read", { e -> stop("not a desktop's code: ${e.reason}"); null }) {
+            DeviceLink.read(codeBytes)
+        } ?: return
+        val (host, port) = Desktop.hostPort(link.reach()) ?: run {
+            stop("the code names no address: ${link.reach()}")
+            return
+        }
+        runOnUiThread { camera?.close(); camera = null }
+        advanceDesktop(Desktop.Step.CREDENTIAL)
+        val s = Socket()
+        socket = s
+        try {
+            s.connect(InetSocketAddress(host, port), Desktop.STEP_MS)
+            s.soTimeout = Desktop.STEP_MS
+            val input = DataInputStream(s.getInputStream().buffered())
+            val out = DataOutputStream(s.getOutputStream().buffered())
+            runDesktop(p, link, input, out)
+        } catch (e: java.io.IOException) {
+            stop("the connection to the desktop: ${e.message}")
+        } finally {
+            runCatching { s.close() }
+        }
+    }
+
+    private fun runDesktop(p: Participant, link: DeviceLink, input: DataInputStream, out: DataOutputStream) {
+        val notBefore = (System.currentTimeMillis() / 1000 - Desktop.LEAD_S).toULong()
+        val colours = Identities.identityColours(this)
+        val colour = { id: String ->
+            Identities.colourName(Identities.colourOf(colours, id)).takeIf { n -> Palette.IDENTITY.any { it.first == n } }
+        }
+        val rest = Gateway.loaded.filterKeys { it != by }.toList()
+        val start = Gateway.call("deviceStart", { e -> stop("no run was signed: ${e.reason}"); null }) {
+            p.deviceStart(link, notBefore, Desktop.RUN.toUInt(), colour(by))
+        } ?: return
+        if (!handDesktop(p, link, start, notBefore, input, out)) return
+        for ((id, q) in rest) {
+            val next = Gateway.call("deviceNext", { e -> stop("the next identity: ${e.reason}"); null }) {
+                q.deviceNext(link, colour(id))
+            } ?: return
+            if (!handDesktop(q, link, next, notBefore, input, out)) return
+        }
+        advanceDesktop(Desktop.Step.DONE)
+    }
+
+    private fun handDesktop(
+        p: Participant,
+        link: DeviceLink,
+        first: ByteArray,
+        notBefore: ULong,
+        input: DataInputStream,
+        out: DataOutputStream,
+    ): Boolean {
+        advanceDesktop(Desktop.Step.CREDENTIAL)
+        Desktop.write(out, first)
+        val intro = Desktop.read(input)
+        val credential = Gateway.call("deviceCredential", { e -> stop("the desktop's introduction was refused: ${e.reason}"); null }) {
+            p.deviceCredential(link, intro, notBefore, Desktop.RUN.toUInt())
+        } ?: return false
+        Desktop.write(out, credential)
+        Diag.event("desktop.credential", "windows" to Desktop.RUN)
+
+        advanceDesktop(Desktop.Step.DATASET)
+        val mine = Gateway.call("datasetContribution", { e -> stop("no contribution: ${e.reason}"); null }) {
+            p.datasetContribution()
+        } ?: return false
+        val theirs = Gateway.call("DeviceLink.open", { e -> stop("the desktop's contribution: ${e.reason}"); null }) {
+            link.open(Desktop.read(input))
+        } ?: return false
+        Gateway.call("takeDatasetContribution", { e -> stop("the desktop's contribution was refused: ${e.reason}"); null }) {
+            p.takeDatasetContribution(theirs)
+        } ?: return false
+        Desktop.write(out, link.seal(mine))
+        val sealed = Gateway.call("datasetCarriage", { _ -> null }) { p.datasetCarriage() }
+        Desktop.write(out, link.seal(sealed ?: ByteArray(0)))
+        if (sealed != null) Diag.event("desktop.handed", "bytes" to sealed.size)
+        desktopHanded = (desktopHanded ?: true) && sealed != null
+        return true
+    }
+
+    private fun advanceDesktop(to: Desktop.Step) {
+        synchronized(lock) {
+            if (desktopStep == Desktop.Step.STOPPED) return
+            desktopStep = to
+        }
+        Diag.event("desktop.step", "step" to to.name)
         draw()
     }
 }

@@ -453,7 +453,8 @@ class IdentitiesTest {
         // **and the removal is on the Options screen**, two steps deep
         assertTrue(
             "no control takes one identity off this device",
-            shell.contains("row(\"Remove an identity\"") &&
+            shell.contains("text = \"Remove this identity\"") &&
+                shell.contains("removeIdentity()") &&
                 shell.contains("Identities.removable(held, chosen.id)") &&
                 shell.contains("Identities.removeIdentity(this, chosen.id)"),
         )

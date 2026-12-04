@@ -80,18 +80,17 @@ class NodePageActivity : Activity() {
             textSize = 12f
             typeface = Type.mono
             setTextColor(Palette.now.sub)
-            setPadding(24, 24, 24, 8)
+            setPadding(24, 12, 24, 8)
             text = "$at — the node's own page, in a frame with no reach into this device"
         }
-        val root = LinearLayout(this).apply {
+        val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar)
             addView(frame(origin))
         }
         // the page the node serves scrolls inside the web view, and the
         // bars are this frame's to keep clear of ([`Screen`])
-        Screen.insetting(root)
-        setContentView(root)
+        setContentView(Screen.pinnedPage(this, at, inner, scrollable = false))
     }
 
     @SuppressLint("SetJavaScriptEnabled")

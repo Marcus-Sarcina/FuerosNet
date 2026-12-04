@@ -35,9 +35,7 @@ class WipeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(g, g, g, g)
         }
-        val root = ScrollView(this).apply { addView(body) }
-        Screen.insetting(root)
-        setContentView(root)
+        setContentView(Screen.pinnedPage(this, "Wipe this device", body))
         ask()
     }
 

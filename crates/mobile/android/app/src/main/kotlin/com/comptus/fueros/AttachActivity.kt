@@ -76,8 +76,7 @@ class AttachActivity : Activity() {
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(Screen.gutter(context), 32, Screen.gutter(context), 48)
-            addView(title("Serving node"))
+            setPadding(Screen.gutter(context), 24, Screen.gutter(context), 48)
             addView(statusLine)
             addView(note(WHY))
             addView(heading("Nodes this device knows of"))
@@ -86,9 +85,7 @@ class AttachActivity : Activity() {
             addView(buttons)
             addView(said)
         }
-        val frame = ScrollView(this).apply { addView(body) }
-        Screen.insetting(frame)
-        setContentView(frame)
+        setContentView(Screen.pinnedPage(this, "Serving node", body))
     }
 
     override fun onStart() {

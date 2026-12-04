@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -22,6 +23,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.StyleSpan
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -29,8 +31,11 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import uniffi.rhtn_shell.hostOf
 import uniffi.rhtn_shell.relocationAnswers
 import uniffi.rhtn_shell.relocationBlocks
 import uniffi.rhtn_shell.relocationOwner
@@ -92,8 +97,8 @@ class ShellActivity : Activity() {
     // through whichever one is active ([Identities.Owned])
     private var scopes: List<Identities.Owned<uniffi.rhtn_model.Subnet>> = emptyList()
 
-    /** The Options row that reads the connection, while Options is shown. */
-    private var connection: TextView? = null
+    /** Live-updated `(prefixLine, TextView)` entries on Options, while Options is shown. */
+    private val connections = mutableListOf<Pair<String, TextView>>()
 
     /**
      * **The rail and the foot follow the model's copy of the nouns**
@@ -142,7 +147,8 @@ class ShellActivity : Activity() {
             val unseen = Gateway.front.unseen()
             val digest = feedDigest()
             runOnUiThread {
-                connection?.text = Attach.statusLine(line)
+                val live = Attach.statusLine(line)
+                connections.forEach { (prefix, tv) -> tv.text = "$prefix\n$live" }
                 if (unseen != drawnDirect) drawRail(scopes)
                 if (place is Chrome.Place.Home && digest != drawnFeedDigest) {
                     drawnFeedDigest = digest
@@ -264,7 +270,7 @@ class ShellActivity : Activity() {
         Gateway.bind(sink)
         Model.watch(watcher)
         drawFromModel()
-        if (place is Chrome.Place.Home) show(place)
+        if (place is Chrome.Place.Home || place is Chrome.Place.Options || place is Chrome.Place.SubnetOptions) show(place)
         // **ask for what each contact and each subnet published**
         // (`light-client-requirements.md` §4.3): this is the screen that
         // shows names, so it is where the asking belongs; what comes back
@@ -321,7 +327,7 @@ class ShellActivity : Activity() {
         rail.visibility = if (on) View.VISIBLE else View.GONE
         footBar.visibility = if (on) View.VISIBLE else View.GONE
         qrOrb.visibility = if (on) View.VISIBLE else View.GONE
-        connection = null
+        connections.clear()
         content.removeAllViews()
         content.addView(view(where))
     }
@@ -1750,74 +1756,433 @@ class ShellActivity : Activity() {
         setPadding(dp(16), dp(18), dp(16), dp(4))
     }
 
+    /**
+     * One framed node block with a narrow color-coded outline in the focused identity's
+     * color, carrying a monospace live-updated subtitle (2E Serving node & Nodes you run).
+     */
+    private fun nodeBlock(
+        strokeColor: Int,
+        text: String,
+        mono: Boolean = true,
+        registerPrefix: String? = null,
+        onClick: () -> Unit,
+    ): View {
+        val c = Palette.now
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(c.sunken)
+                setStroke(dp(2), strokeColor)
+                cornerRadius = dp(10).toFloat()
+            }
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(dp(16), dp(4), dp(16), dp(4)) }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = if (mono) 12f else 13f
+            if (mono) typeface = Type.mono
+            setTextColor(c.ink)
+        }
+        card.addView(tv)
+        if (registerPrefix != null) {
+            connections += registerPrefix to tv
+        }
+        return card
+    }
+
+    /**
+     * Wraps a list of node blocks; caps height to at most 3 visible blocks with
+     * fade-edge vertical scrolling when more than 3 blocks are present [author, 2026-12-03].
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun nodeBlockWindow(blocks: List<View>): View {
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            blocks.forEach { addView(it) }
+        }
+        if (blocks.size <= 3) return list
+        val scroll = ScrollView(this).apply {
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
+            isVerticalScrollBarEnabled = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(234),
+            )
+            addView(list)
+            setOnTouchListener { v, ev ->
+                if (ev.action == MotionEvent.ACTION_DOWN || ev.action == MotionEvent.ACTION_MOVE) {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                } else if (ev.action == MotionEvent.ACTION_UP || ev.action == MotionEvent.ACTION_CANCEL) {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
+        }
+        list.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (list.childCount < 3) return
+                val thirdBottom = list.getChildAt(2).bottom + dp(8)
+                if (thirdBottom > 0) {
+                    scroll.layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        thirdBottom,
+                    )
+                    list.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                }
+            }
+        })
+        return scroll
+    }
+
+    /**
+     * **2E — User Options** [author, 2026-12-03]: pinned header bar in the left-gutter
+     * colour (`Palette.RAIL`) over a scrolling list of identity, palette/6×4 color grid,
+     * backup, serving node(s), operated node(s), unified mobile/desktop pairing, board
+     * storage, and muted-red/gold-pinstripe identity removal.
+     */
+    private fun optionsView(): View {
+        val c = Palette.now
+        val focused = Identities.focused()
+        val myColor = focusColour()
+        val defaultAlias = Gateway.defaultAlias(focused)
+        val activeAlias = defaultAlias?.takeIf { it.isNotBlank() } ?: focused.take(8)
+        val liveStatus = Attach.statusLine(Gateway.front.status())
+
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(24))
+        }
+
+        // 1. Display name for the current active identity
+        column.addView(
+            row("Display name for the current active identity", defaultAlias ?: "Not set") {
+                editDisplayName()
+            },
+        )
+
+        // 2. Color palette (inline radio buttons)
+        val paletteBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(10))
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = "Color palette"
+                    textSize = 16f
+                    setTextColor(c.ink)
+                },
+            )
+            addView(
+                TextView(this@ShellActivity).apply {
+                    // AUTHOR COPY [author, 2026-12-03]
+                    text = "This color indicates subnets, chats, and actions which will be taken as " +
+                        "$activeAlias as opposed to any others you may be using on this device."
+                    textSize = 12f
+                    setTextColor(c.sub)
+                    setPadding(0, dp(4), 0, dp(8))
+                },
+            )
+        }
+        val paletteGroup = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            Palette.Scheme.entries.forEachIndexed { idx, scheme ->
+                val rb = RadioButton(this@ShellActivity).apply {
+                    id = 1000 + idx
+                    text = scheme.label
+                    textSize = 14f
+                    setTextColor(c.ink)
+                    isChecked = (scheme == Palette.scheme)
+                    setOnClickListener {
+                        if (Palette.scheme != scheme) {
+                            Palette.save(this@ShellActivity, scheme)
+                            drawFromModel()
+                            show(place)
+                        }
+                    }
+                }
+                addView(rb)
+            }
+        }
+        paletteBlock.addView(paletteGroup)
+        column.addView(paletteBlock)
+
+        // 3. Color (inline 6x4 swatch grid for active palette)
+        val colorBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(14))
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = "Color"
+                    textSize = 16f
+                    setTextColor(c.ink)
+                },
+            )
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = Identities.colourName(myColor)
+                    textSize = 12f
+                    setTextColor(c.sub)
+                    setPadding(0, dp(3), 0, dp(10))
+                },
+            )
+        }
+        val swatches = Palette.IDENTITY
+        val cols = 6
+        val rows = (swatches.size + cols - 1) / cols
+        for (r in 0 until rows) {
+            val rowLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { setMargins(0, dp(4), 0, dp(4)) }
+            }
+            for (col in 0 until cols) {
+                val idx = r * cols + col
+                val cell = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+                }
+                if (idx < swatches.size) {
+                    val (name, swatchColor) = swatches[idx]
+                    val selected = swatchColor == myColor
+                    val dot = TextView(this).apply {
+                        text = if (selected) "✓" else ""
+                        textSize = 16f
+                        typeface = Type.bold
+                        setTextColor(Palette.RAIL_INK)
+                        gravity = Gravity.CENTER
+                        background = Crowns.colorSwatch(swatchColor, selected, c.ink, dp(2))
+                        contentDescription = name
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            Identities.setIdentityColour(this@ShellActivity, focused, swatchColor)
+                            drawFromModel()
+                            show(place)
+                        }
+                    }
+                    cell.addView(dot, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER))
+                }
+                rowLayout.addView(cell)
+            }
+            colorBlock.addView(rowLayout)
+        }
+        column.addView(colorBlock)
+
+        // 4. Backup
+        val backupPrefs = getSharedPreferences("backup", MODE_PRIVATE)
+        val backupKept = backupPrefs.getString("where", null)
+        val backupWhenMs = backupPrefs.getLong("when_ms", 0L).takeIf { it > 0L }
+        val backupPresent = backupKept != null && runCatching {
+            contentResolver.openInputStream(android.net.Uri.parse(backupKept))?.use { true } ?: false
+        }.getOrDefault(false)
+        val backupBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = "Backup"
+                    textSize = 16f
+                    setTextColor(c.ink)
+                },
+            )
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = Backup.statusSummary(backupWhenMs, System.currentTimeMillis(), backupPresent)
+                    textSize = 12f
+                    setTextColor(c.sub)
+                    setPadding(0, dp(3), 0, dp(8))
+                },
+            )
+            addView(
+                Button(this@ShellActivity).apply {
+                    text = "Make a backup"
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    )
+                    setOnClickListener {
+                        startActivity(Intent(this@ShellActivity, BackupActivity::class.java).putExtra("by", focused))
+                    }
+                },
+            )
+        }
+        column.addView(backupBlock)
+
+        // 5. Serving node (one color-outlined block per subnet membership, max 3 visible before fade scroll)
+        column.addView(sectionHeading("Serving node"))
+        val mySubnets = scopes.filter { it.by == focused }
+        val operated = OperatorStore.instances(this, focused)
+        val servingBlocks = mutableListOf<View>()
+        if (mySubnets.isEmpty()) {
+            val prefix = "Not attached to any subnet"
+            servingBlocks += nodeBlock(
+                strokeColor = myColor,
+                text = "$prefix\n$liveStatus",
+                mono = true,
+                registerPrefix = prefix,
+            ) {
+                startActivity(Intent(this, AttachActivity::class.java).putExtra("by", focused))
+            }
+        } else {
+            for (o in mySubnets) {
+                val sid = o.row.id.hex()
+                val subnetAlias = o.row.alias?.takeIf { it.isNotBlank() } ?: "subnet ${sid.take(8)}…"
+                val carried = Model.servingInfo[focused to sid]
+                val ownInst = operated.firstOrNull {
+                    !it.unassigned && (it.subnet == sid || (it.subnet == null && o.row.rank.root))
+                }
+                val ip = carried?.at?.let { hostOf(it).ifEmpty { it } }
+                    ?: ownInst?.at?.let { hostOf(it).ifEmpty { it } }
+                    ?: "Unattached"
+                val opAlias = when {
+                    carried?.node == focused -> activeAlias
+                    carried != null -> Gateway.aliasOfHeld(focused, carried.node)
+                        ?: Model.aliases[carried.node]
+                        ?: carried.node.take(8)
+                    o.row.patron != null -> {
+                        val ph = o.row.patron!!.hex()
+                        Gateway.aliasOfHeld(focused, ph) ?: Model.aliases[ph] ?: ph.take(8)
+                    }
+                    o.row.rank.root -> activeAlias
+                    else -> "unknown"
+                }
+                val prefix = "$ip serving $subnetAlias operated by $opAlias"
+                servingBlocks += nodeBlock(
+                    strokeColor = myColor,
+                    text = "$prefix\n$liveStatus",
+                    mono = true,
+                    registerPrefix = prefix,
+                ) {
+                    startActivity(Intent(this, AttachActivity::class.java).putExtra("by", focused))
+                }
+            }
+        }
+        column.addView(nodeBlockWindow(servingBlocks))
+
+        // 6. Nodes you run as <active identity alias>
+        column.addView(sectionHeading("Nodes you run as $activeAlias"))
+        val operatedBlocks = operated.map { inst ->
+            val ip = hostOf(inst.at).ifEmpty { inst.at }
+            val subnetAlias = when {
+                inst.unassigned -> "no subnet"
+                inst.subnet != null -> mySubnets.firstOrNull { it.row.id.hex() == inst.subnet }
+                    ?.row?.alias?.takeIf { it.isNotBlank() }
+                    ?: inst.label.ifBlank { "subnet ${inst.subnet.take(8)}…" }
+                else -> inst.label.ifBlank { "unnamed subnet" }
+            }
+            val prefix = "$ip serving $subnetAlias operated by you as $activeAlias"
+            nodeBlock(
+                strokeColor = myColor,
+                text = "$prefix\n$liveStatus",
+                mono = true,
+                registerPrefix = prefix,
+            ) {
+                startActivity(
+                    Intent(this, OperatorActivity::class.java)
+                        .putExtra("by", focused)
+                        .putExtra(OperatorActivity.EXTRA_NODE_AT, inst.at),
+                )
+            }
+        }
+        if (operatedBlocks.isNotEmpty()) {
+            column.addView(nodeBlockWindow(operatedBlocks))
+        }
+        // Additional block at the end of the list to enroll or launch a node
+        column.addView(
+            nodeBlock(
+                strokeColor = myColor,
+                text = "Enroll an existing unattached node or launch a fresh node at a provider",
+                mono = false,
+            ) {
+                startActivity(Intent(this, OperatorActivity::class.java).putExtra("by", focused))
+            },
+        )
+
+        // 7. Pair a new device to this identity (unified mobile + desktop)
+        column.addView(
+            row(
+                "Pair a new device to this identity",
+                "Attach this identity to a new mobile or desktop client and sync that device to this device's data.",
+            ) {
+                startActivity(Intent(this, PairingActivity::class.java).putExtra("by", focused))
+            },
+        )
+
+        // 8. Board storage
+        column.addView(
+            row(
+                "Board storage",
+                "${Identities.poolName(focusPool())} on this phone for each subnet's board, oldest posts are deleted first",
+            ) {
+                choosePool()
+            },
+        )
+
+        // 9. Remove this identity (muted red with FN Gold dexter pinstripe)
+        val removeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Crowns.dangerPinstripe(
+                ground = Palette.DANGER_GROUND,
+                stripe = Palette.CROWN_GOLD,
+                radiusPx = dp(10),
+                strokePx = dp(2),
+                spacingPx = dp(14),
+            )
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { setMargins(dp(16), dp(18), dp(16), dp(12)) }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { removeIdentity() }
+            addView(
+                TextView(this@ShellActivity).apply {
+                    text = "Remove this identity"
+                    textSize = 16f
+                    typeface = Type.bold
+                    setTextColor(Palette.RAIL_INK)
+                },
+            )
+        }
+        column.addView(removeCard)
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            addView(Screen.pinnedHeader(this@ShellActivity, "User Options") { if (!back()) go(Chrome.Place.Home) })
+            addView(
+                ScrollView(this@ShellActivity).apply { addView(column) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
+            )
+        }
+    }
+
     private fun view(where: Chrome.Place): View {
         if (where is Chrome.Place.Home) return homeView()
         if (where is Chrome.Place.Subnet) return subnetView(where)
+        if (where is Chrome.Place.Options) return optionsView()
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var pinnedTitle: String? = null
+        var pinnedBack: Chrome.Place? = null
         when (where) {
-            is Chrome.Place.Home, is Chrome.Place.Subnet -> { /* handled above */ }
+            is Chrome.Place.Home, is Chrome.Place.Subnet, is Chrome.Place.Options -> { /* handled above */ }
             is Chrome.Place.Direct -> {
                 // not reached: the rail's orb opens the conversations
                 // screen until the Direct view is built
-            }
-            is Chrome.Place.Options -> {
-                column.addView(bar("User Options", back = Chrome.Place.Home))
-                column.addView(
-                    row("Display name", Gateway.defaultAlias(Identities.focused()) ?: "Not set") {
-                        editDisplayName()
-                    },
-                )
-                column.addView(
-                    row("Color palette", Palette.scheme.label) { choosePalette() },
-                )
-                column.addView(
-                    row("Color", Identities.colourName(focusColour())) { chooseColour() },
-                )
-                column.addView(
-                    row("Backup", "save an encrypted backup of your history and records") {
-                        startActivity(Intent(this, BackupActivity::class.java).putExtra("by", Identities.focused()))
-                    },
-                )
-                column.addView(
-                    row("Scan a code", "package offering, node invitation, desktop pairing, or meeting") {
-                        startActivity(Intent(this, ScanActivity::class.java).putExtra("by", Identities.focused()))
-                    },
-                )
-                val line = TextView(this).apply {
-                    textSize = 12f
-                    typeface = Type.mono
-                    setTextColor(Palette.now.sub)
-                    text = Attach.statusLine(Gateway.front.status())
-                }
-                connection = line
-                column.addView(
-                    row("Serving node", null, line) {
-                        startActivity(Intent(this, AttachActivity::class.java).putExtra("by", Identities.focused()))
-                    },
-                )
-                column.addView(
-                    row("Nodes you run", "enroll one, launch one at a provider, its pages, its run") {
-                        startActivity(Intent(this, OperatorActivity::class.java).putExtra("by", Identities.focused()))
-                    },
-                )
-                column.addView(
-                    row("Another device of this identity", "bring it to everything this one holds, side by side") {
-                        startActivity(Intent(this, PairingActivity::class.java).putExtra("by", Identities.focused()))
-                    },
-                )
-                column.addView(
-                    row("A desktop of this identity", "pair it from the code it shows; it reads everything and signs nothing but a board post") {
-                        startActivity(Intent(this, DesktopActivity::class.java).putExtra("by", Identities.focused()))
-                    },
-                )
-                column.addView(
-                    row("Board storage", "${Identities.poolName(focusPool())} on this phone for each subnet's board, oldest posts out first") {
-                        choosePool()
-                    },
-                )
-                column.addView(
-                    row("Remove an identity", null) { removeIdentity() },
-                )
             }
             is Chrome.Place.SubnetOptions -> {
                 val c = Palette.now
@@ -1830,9 +2195,8 @@ class ShellActivity : Activity() {
                 val patronName = patronHex?.let { ph ->
                     Gateway.aliasOfHeld(by, ph) ?: Model.aliases[ph] ?: ph.take(8)
                 }
-                column.addView(
-                    bar(subnetHeaderTitle(holder, where.id), back = Chrome.Place.Subnet(where.id)),
-                )
+                pinnedTitle = subnetHeaderTitle(holder, where.id)
+                pinnedBack = Chrome.Place.Subnet(where.id)
 
                 // 1. Per-subnet avatar & alias [author, 2026-12-03]
                 column.addView(sectionHeading("Your avatar in $subnetName"))
@@ -2062,7 +2426,18 @@ class ShellActivity : Activity() {
             is Chrome.Place.Resource -> column.addView(owed("A resource's page, in its frame."))
             is Chrome.Place.Meet -> column.addView(owed("Meeting somebody."))
         }
-        return ScrollView(this).apply { addView(column) }
+        val scroll = ScrollView(this).apply { addView(column) }
+        val title = pinnedTitle ?: return scroll
+        val fallback = pinnedBack ?: Chrome.Place.Home
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            )
+            addView(Screen.pinnedHeader(this@ShellActivity, title) { if (!back()) go(fallback) })
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
     }
 
     /**
@@ -2439,6 +2814,96 @@ object Crowns {
                 b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
                 radius.toFloat(), radius.toFloat(), paint,
             )
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("the platform's own abstract member")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * **Inline 6×4 palette swatch** [author, 2026-12-03]: filled circle in the
+     * hue, surrounded by an outer contrast ring when selected.
+     */
+    fun colorSwatch(fillColour: Int, selected: Boolean, ringColour: Int, ringPx: Int): Drawable = object : Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColour
+        }
+        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = ringColour
+            strokeWidth = ringPx.toFloat()
+        }
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val half = minOf(b.width(), b.height()) / 2f
+            if (selected) {
+                val outerR = half - ringPx / 2f
+                val innerR = half - ringPx * 2.4f
+                canvas.drawCircle(cx, cy, innerR.coerceAtLeast(1f), fill)
+                canvas.drawCircle(cx, cy, outerR.coerceAtLeast(1f), ring)
+            } else {
+                canvas.drawCircle(cx, cy, (half - ringPx).coerceAtLeast(1f), fill)
+            }
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(f: android.graphics.ColorFilter?) {}
+        @Deprecated("the platform's own abstract member")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /**
+     * **Muted red background with FN Gold dexter pinstripes** [author, 2026-12-03]:
+     * thin parallel diagonal pinstripes running top-left to bottom-right (bend dexter)
+     * clipped to rounded corners, with a crisp FN Gold hairline border.
+     */
+    fun dangerPinstripe(
+        ground: Int,
+        stripe: Int,
+        radiusPx: Int,
+        strokePx: Int,
+        spacingPx: Int,
+    ): Drawable = object : Drawable() {
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = ground
+        }
+        private val pin = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = (stripe and 0x00FFFFFF) or 0x77000000
+            strokeWidth = strokePx * 0.85f
+        }
+        private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = stripe
+            strokeWidth = strokePx.toFloat()
+        }
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val rect = RectF(
+                b.left + strokePx / 2f,
+                b.top + strokePx / 2f,
+                b.right - strokePx / 2f,
+                b.bottom - strokePx / 2f,
+            )
+            val clip = Path().apply {
+                addRoundRect(rect, radiusPx.toFloat(), radiusPx.toFloat(), Path.Direction.CW)
+            }
+            val saved = canvas.save()
+            canvas.clipPath(clip)
+            canvas.drawRoundRect(rect, radiusPx.toFloat(), radiusPx.toFloat(), bg)
+            val h = rect.height()
+            val step = spacingPx.coerceAtLeast(4).toFloat()
+            var x = rect.left - h
+            while (x < rect.right + step) {
+                canvas.drawLine(x, rect.top, x + h, rect.bottom, pin)
+                x += step
+            }
+            canvas.restoreToCount(saved)
+            canvas.drawRoundRect(rect, radiusPx.toFloat(), radiusPx.toFloat(), border)
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(f: android.graphics.ColorFilter?) {}

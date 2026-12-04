@@ -141,6 +141,17 @@ class BackupTest {
     }
 
     @Test
+    fun options_backup_summary_reports_none_or_days_since_last_backup() {
+        val day = 24L * 60 * 60 * 1000
+        val taken = 1_700_000_000_000L
+        assertEquals("You have no prior backups", Backup.statusSummary(null, taken, present = false))
+        assertEquals("You have no prior backups", Backup.statusSummary(taken, taken + day, present = false))
+        assertEquals("Your most recent backup was taken 0 days ago", Backup.statusSummary(taken, taken + 1000, present = true))
+        assertEquals("Your most recent backup was taken 1 day ago", Backup.statusSummary(taken, taken + day, present = true))
+        assertEquals("Your most recent backup was taken 5 days ago", Backup.statusSummary(taken, taken + 5 * day, present = true))
+    }
+
+    @Test
     fun the_file_is_named_for_the_day_it_was_written() {
         // a person with several backups should be able to tell which is
         // which without opening any of them
