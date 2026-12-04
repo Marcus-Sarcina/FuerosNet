@@ -380,4 +380,24 @@ class ChromeTest {
             Chrome.rotationPrompt("Alice", "Allotments"),
         )
     }
+
+    @Test
+    fun chat_timestamps_and_date_dividers_group_by_calendar_day() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val now = 1_796_390_400L // 2026-12-04 13:20:00 UTC
+        val earlierToday = now - 3_600L
+        val yesterday = now - 86_400L
+        val lastMonth = now - 30L * 86_400L
+        val lastYear = now - 400L * 86_400L
+
+        assertEquals(0, Chrome.dayKey(0L, utc))
+        assertEquals("", Chrome.timeLabel(0L, utc))
+        assertEquals(Chrome.dayKey(now, utc), Chrome.dayKey(earlierToday, utc))
+        assertTrue(Chrome.dayKey(yesterday, utc) != Chrome.dayKey(now, utc))
+        assertEquals("Today", Chrome.dateDividerLabel(earlierToday, now, utc))
+        assertEquals("Yesterday", Chrome.dateDividerLabel(yesterday, now, utc))
+        assertEquals("Nov 4", Chrome.dateDividerLabel(lastMonth, now, utc))
+        assertEquals("Oct 30, 2025", Chrome.dateDividerLabel(lastYear, now, utc))
+        assertEquals("1:20 PM", Chrome.timeLabel(now, utc))
+    }
 }

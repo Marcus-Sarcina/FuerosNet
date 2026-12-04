@@ -102,6 +102,8 @@ pub enum ThreadRecord {
         delivery: Delivery,
         /// Why, where it was refused.
         reason: Option<String>,
+        /// Unix seconds when the message was sent or received (0 when absent on legacy records).
+        at: i64,
     },
     /// A delivery change to a message written earlier.
     Settled {
@@ -125,6 +127,8 @@ pub struct ThreadMessage {
     pub delivery: Delivery,
     /// Why, where it was refused.
     pub reason: Option<String>,
+    /// Unix seconds when the message was sent or received (0 when absent on legacy records).
+    pub at: i64,
 }
 
 /// **A page read backwards**: the messages in file order, where the page
@@ -186,13 +190,26 @@ pub(crate) fn encode(r: &ThreadRecord) -> String {
             text,
             delivery,
             reason,
-        } => format!(
-            "{{\"mine\":{mine},\"who\":{},\"text\":{},\"delivery\":{},\"reason\":{}}}",
-            quote(who),
-            quote(text),
-            quote(delivery.name()),
-            quoted(reason),
-        ),
+            at,
+        } => {
+            if *at > 0 {
+                format!(
+                    "{{\"mine\":{mine},\"who\":{},\"text\":{},\"delivery\":{},\"reason\":{},\"at\":{at}}}",
+                    quote(who),
+                    quote(text),
+                    quote(delivery.name()),
+                    quoted(reason),
+                )
+            } else {
+                format!(
+                    "{{\"mine\":{mine},\"who\":{},\"text\":{},\"delivery\":{},\"reason\":{}}}",
+                    quote(who),
+                    quote(text),
+                    quote(delivery.name()),
+                    quoted(reason),
+                )
+            }
+        }
         ThreadRecord::Settled { settled } => format!(
             "{{\"settle\":{},\"delivery\":{},\"reason\":{}}}",
             settled.id,
@@ -227,6 +244,10 @@ pub(crate) fn decode(line: &str) -> Option<ThreadRecord> {
             text: text(o.get("text")).unwrap_or_default(),
             delivery,
             reason,
+            at: o
+                .get("at")
+                .and_then(|t| t.as_i64().or_else(|| t.as_f64().map(|f| f as i64)))
+                .unwrap_or(0),
         },
     })
 }
@@ -432,6 +453,7 @@ impl Threads<'_> {
                     text,
                     delivery,
                     reason,
+                    at: msg_at,
                 }) => {
                     let settled = settles.remove(&start);
                     // a change that gives no reason leaves the message's own
@@ -446,6 +468,7 @@ impl Threads<'_> {
                         text,
                         delivery,
                         reason,
+                        at: msg_at,
                     });
                 }
             }
@@ -641,6 +664,7 @@ mod tests {
             text: text.into(),
             delivery,
             reason: None,
+            at: 0,
         }
     }
 
@@ -716,6 +740,7 @@ mod tests {
                     text: "one".into(),
                     delivery: Delivery::Unsent,
                     reason: Some("no route".into()),
+                    at: 0,
                 },
             )
             .unwrap();
@@ -828,9 +853,20 @@ mod tests {
                 who: "Sam".into(),
                 text: "yo".into(),
                 delivery: Delivery::Sent,
-                reason: None
+                reason: None,
+                at: 0,
             })
         );
+        // timestamps round-trip when present
+        let timed = ThreadRecord::Said {
+            mine: true,
+            who: "me".into(),
+            text: "now".into(),
+            delivery: Delivery::Sent,
+            reason: None,
+            at: 1_796_300_000,
+        };
+        assert_eq!(decode(&encode(&timed)), Some(timed));
         // a delivery nobody names is no record, and neither is what is not JSON
         assert_eq!(decode(r#"{"mine":true,"delivery":"LOST"}"#), None);
         assert_eq!(decode("not this"), None);

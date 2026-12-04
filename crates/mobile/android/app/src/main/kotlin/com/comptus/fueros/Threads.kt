@@ -26,7 +26,14 @@ class Threads(private val p: Participant) {
 
     /** One record of a thread: a message, or a delivery change to one. */
     sealed class Record {
-        data class Said(val mine: Boolean, val who: String, val text: String, val delivery: Front.Delivery, val reason: String?) : Record()
+        data class Said(
+            val mine: Boolean,
+            val who: String,
+            val text: String,
+            val delivery: Front.Delivery,
+            val reason: String?,
+            val atSec: Long = 0L,
+        ) : Record()
         data class Settled(val id: Long, val delivery: Front.Delivery, val reason: String?) : Record()
     }
 
@@ -68,7 +75,7 @@ class Threads(private val p: Participant) {
     fun append(peer: String, record: Record): Long? = p.threadAppend(
         peer,
         when (record) {
-            is Record.Said -> ThreadRecord.Said(record.mine, record.who, record.text, kernel(record.delivery), record.reason)
+            is Record.Said -> ThreadRecord.Said(record.mine, record.who, record.text, kernel(record.delivery), record.reason, record.atSec)
             is Record.Settled -> ThreadRecord.Settled(ThreadSettled(record.id, kernel(record.delivery), record.reason))
         },
     )
@@ -86,7 +93,7 @@ class Threads(private val p: Participant) {
             pending.values.map { ThreadSettled(it.id, kernel(it.delivery), it.reason) },
         )
         return Page(
-            page.messages.map { Front.Message(it.id, it.mine, it.who, it.text, shell(it.delivery), it.reason) },
+            page.messages.map { Front.Message(it.id, it.mine, it.who, it.text, shell(it.delivery), it.reason, it.at) },
             page.before,
             page.pending.associate { it.id to Record.Settled(it.id, shell(it.delivery), it.reason) },
             page.broken,

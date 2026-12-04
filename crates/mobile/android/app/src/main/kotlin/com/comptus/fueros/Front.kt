@@ -52,6 +52,8 @@ class Front {
         val delivery: Delivery,
         /** Why it was refused, where it was. */
         val reason: String?,
+        /** Unix seconds when the message was sent or received (0 for legacy messages without a timestamp). */
+        val atSec: Long = 0L,
     )
 
     /** One conversation, as a screen shows it. */
@@ -263,6 +265,9 @@ class Front {
             if (c.loaded) return
             c.loaded = true
             c.messages.addAll(0, page.messages)
+            if (c.lastAtSec == 0L) {
+                c.lastAtSec = page.messages.lastOrNull { it.atSec > 0L }?.atSec ?: 0L
+            }
             c.before = page.before
             c.pending.clear()
             c.pending.putAll(page.pending)
@@ -406,9 +411,10 @@ class Front {
             val listed = had == null || c.name != name
             c.name = name
             c.unverified = unverified
-            val id = written(c, Threads.Record.Said(false, name, text, Delivery.SENT, null))
-            c.messages.add(Message(id, false, name, text, Delivery.SENT, null))
-            c.lastAtSec = System.currentTimeMillis() / 1000
+            val nowSec = System.currentTimeMillis() / 1000
+            val id = written(c, Threads.Record.Said(false, name, text, Delivery.SENT, null, nowSec))
+            c.messages.add(Message(id, false, name, text, Delivery.SENT, null, nowSec))
+            c.lastAtSec = nowSec
             if (listed) indexer?.invoke(by)
             val seen = showing == k
             if (!seen) {
@@ -426,9 +432,10 @@ class Front {
             val k = key(by, peerKey)
             val had = convos[k]
             val c = convos.getOrPut(k) { Convo(by, peerKey, peerKey) }
-            val id = written(c, Threads.Record.Said(true, "me", text, Delivery.SENDING, null))
-            c.messages.add(Message(id, true, "me", text, Delivery.SENDING, null))
-            c.lastAtSec = System.currentTimeMillis() / 1000
+            val nowSec = System.currentTimeMillis() / 1000
+            val id = written(c, Threads.Record.Said(true, "me", text, Delivery.SENDING, null, nowSec))
+            c.messages.add(Message(id, true, "me", text, Delivery.SENDING, null, nowSec))
+            c.lastAtSec = nowSec
             if (had == null) indexer?.invoke(by)
             changed()
             return id

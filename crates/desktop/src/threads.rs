@@ -346,6 +346,9 @@ impl Threads {
                 text,
                 delivery,
                 reason,
+                at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0)),
             },
             Record::Settled {
                 id,
@@ -477,6 +480,7 @@ mod tests {
                 text,
                 delivery,
                 reason,
+                at,
             } = record
             else {
                 return Some(-1);
@@ -491,6 +495,7 @@ mod tests {
                 text,
                 delivery,
                 reason,
+                at,
             });
             Some(id)
         }

@@ -351,6 +351,54 @@ object Chrome {
     }
 
     /**
+     * Calendar day key (`yyyyMMdd`) in [tz] for grouping scrollback date dividers
+     * on 3B Direct Message threads; returns `0` when [unixSec] is absent (`<= 0`).
+     */
+    fun dayKey(unixSec: Long, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Int {
+        if (unixSec <= 0L) return 0
+        val cal = java.util.Calendar.getInstance(tz).apply { timeInMillis = unixSec * 1000L }
+        return cal.get(java.util.Calendar.YEAR) * 10_000 +
+            (cal.get(java.util.Calendar.MONTH) + 1) * 100 +
+            cal.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    /**
+     * **3B scrollback date divider label** [author, 2026-12-04]: `"Today"`, `"Yesterday"`,
+     * `"MMM d"` within the current year, or `"MMM d, yyyy"` in an earlier year.
+     */
+    fun dateDividerLabel(
+        unixSec: Long,
+        nowSec: Long,
+        tz: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): String {
+        val target = java.util.Calendar.getInstance(tz).apply { timeInMillis = unixSec * 1000L }
+        val today = java.util.Calendar.getInstance(tz).apply { timeInMillis = nowSec * 1000L }
+        val yesterday = (today.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+        fun sameDay(a: java.util.Calendar, b: java.util.Calendar) =
+            a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) &&
+                a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+        if (sameDay(target, today)) return "Today"
+        if (sameDay(target, yesterday)) return "Yesterday"
+        val pattern = if (target.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR)) {
+            "MMM d"
+        } else {
+            "MMM d, yyyy"
+        }
+        return java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply { timeZone = tz }
+            .format(target.time)
+    }
+
+    /**
+     * **3B per-message clock timestamp** [author, 2026-12-04]: local `h:mm a`
+     * (e.g. `1:14 AM`), or empty string for legacy messages without a timestamp.
+     */
+    fun timeLabel(unixSec: Long, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        if (unixSec <= 0L) return ""
+        return java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).apply { timeZone = tz }
+            .format(java.util.Date(unixSec * 1000L))
+    }
+
+    /**
      * **2D Authority patronage label** [author, 2026-12-03]:
      * `"You are a client of <patron's alias> in <subnet alias> since <Mon dd, yyyy>"`
      * (omitting the date clause only if `adoptedAtSec <= 0`).

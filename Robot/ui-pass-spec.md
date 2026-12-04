@@ -185,3 +185,17 @@ where both Android and Desktop use it).
 - **Remove this identity:**
   - Muted red background (`Palette.DANGER_GROUND`) with **FN Gold (`Palette.CROWN_GOLD`) dexter pinstripes** (top-left to bottom-right diagonal pinstripes), no subtitle.
   - Tap → identity selection & confirmation dialog (`removeIdentity()`).
+
+---
+
+## Screen 3 — Messaging & Boards
+
+### 3A. Direct Messages List (`ConversationsActivity.kt`) `[author, 2026-12-04]`
+- Approved as-is.
+
+### 3B. Direct Message Chat (`ConversationActivity.kt`) `[author, 2026-12-04]`
+- **Per-message timestamps:** persisted as Unix seconds (`at: i64`) in `rhtn-ffi::threads` (`ThreadRecord::Said` / `ThreadMessage`, backward-compatible with legacy records carrying `at = 0`). Shown as local `h:mm a` inside each bubble (`<time> · <delivery>` on outgoing bubbles, `<time>` on incoming bubbles; omitted on legacy `at == 0` messages).
+- **Date dividers in scrollback:** centered date label (`Today`, `Yesterday`, `MMM d`, or `MMM d, yyyy`) flanked by hairlines whenever the calendar day changes between messages.
+
+### 3C. Subnet Board Thread & Compose (`BoardActivity.kt`) `[author, 2026-12-04]`
+- Approved as-is.

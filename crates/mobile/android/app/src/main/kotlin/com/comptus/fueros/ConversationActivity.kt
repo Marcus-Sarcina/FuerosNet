@@ -210,14 +210,49 @@ class ConversationActivity : Activity() {
                 },
             )
         }
-        t.messages.forEach { m -> messages.addView(bubble(m)) }
+        val nowSec = System.currentTimeMillis() / 1000
+        var lastDay = 0
+        t.messages.forEach { m ->
+            val day = Chrome.dayKey(m.atSec)
+            if (day != 0 && day != lastDay) {
+                messages.addView(dateDivider(Chrome.dateDividerLabel(m.atSec, nowSec)))
+                lastDay = day
+            }
+            messages.addView(bubble(m))
+        }
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+    }
+
+    /** Centered scrollback date divider flanked by subtle hairlines [author, 2026-12-04]. */
+    private fun dateDivider(label: String): View {
+        val c = Palette.now
+        fun rule(): View = View(this).apply {
+            setBackgroundColor(c.rule)
+            layoutParams = LinearLayout.LayoutParams(0, px(1), 1f)
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, px(12), 0, px(8))
+            addView(rule())
+            addView(
+                TextView(this@ConversationActivity).apply {
+                    text = label
+                    textSize = 12f
+                    typeface = Type.bold
+                    setTextColor(c.muted)
+                    setPadding(px(10), 0, px(10), 0)
+                },
+            )
+            addView(rule())
+        }
     }
 
     /** One message: this person's to the right, the other party's to the left. */
     private fun bubble(m: Front.Message): View {
         val (b, p) = Pair(by!!, peerKey!!)
         val c = Palette.now
+        val clock = Chrome.timeLabel(m.atSec)
         val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(12), px(8), px(12), px(8))
@@ -237,12 +272,19 @@ class ConversationActivity : Activity() {
                     setTextColor(c.ink)
                 },
             )
-            if (m.mine) {
+            val meta = if (m.mine) {
+                if (clock.isNotEmpty()) "$clock · ${mark(m)}" else mark(m)
+            } else {
+                clock
+            }
+            if (meta.isNotEmpty()) {
                 addView(
                     TextView(this@ConversationActivity).apply {
-                        text = mark(m)
-                        textSize = 12f
+                        text = meta
+                        textSize = 11f
                         setTextColor(c.muted)
+                        gravity = if (m.mine) Gravity.END else Gravity.START
+                        setPadding(0, px(2), 0, 0)
                     },
                 )
             }

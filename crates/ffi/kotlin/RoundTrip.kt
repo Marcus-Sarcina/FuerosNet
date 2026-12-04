@@ -80,7 +80,7 @@ fun main() {
     // APP-015): appended sealed through this shell's storage, read back a
     // page at a time, and nothing said is in the bytes this shell holds
     val peer = carol.id.joinToString("") { "%02x".format(it) }
-    val first = a.threadAppend(peer, ThreadRecord.Said(true, "me", "kept by the kernel", Delivery.SENDING, null))
+    val first = a.threadAppend(peer, ThreadRecord.Said(true, "me", "kept by the kernel", Delivery.SENDING, null, 1_796_300_000L))
     check(first == 0L) { "a thread's first record lies at its start, got $first" }
     a.threadAppend(peer, ThreadRecord.Settled(ThreadSettled(0L, Delivery.SENT, null)))
     check(a.threadWriteIndex(listOf(ThreadEntry(peer, "carol", false)))) { "the index lands" }
