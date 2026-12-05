@@ -8,7 +8,7 @@ stale.
 
 ---
 
-**Notation, and where each name is defined.** Global rules in §1 refer to
+Notation, and where each name is defined. Global rules in §1 refer to
 structures defined later; this table is the bridge, not a schema.
 
 | Name | Defined | Name | Defined |
@@ -30,14 +30,10 @@ map key ordering, integer encoding, and float representation; the residual
 float semantics RFC 8949 leaves to protocols are moot here: no schema in this
 document admits a float.
 
-**Signatures use real COSE (RFC 9052).**, *not* a custom map that merely
-resembles it.
-
-**A custom map that resembles COSE is not COSE**, and the divergence is invisible
-until someone tries to implement against a real library. **Use `COSE_Sign` for
-multi-signer objects and
-`COSE_Sign1` for single-signer ones**, with signed input being the RFC 9052
-`Sig_structure`.
+**Signatures use real COSE (RFC 9052)**, not a custom map that merely resembles
+it — subtle divergences stay invisible until an implementation hits a real COSE
+library. Use `COSE_Sign` for multi-signer objects and `COSE_Sign1` for
+single-signer ones, signing the RFC 9052 `Sig_structure`.
 
 Three things this buys beyond interoperability:
 
@@ -49,12 +45,10 @@ Three things this buys beyond interoperability:
   §1.1-§1.4 for the required profile rules.
 - **A place to put the algorithm identifier.** RFC 9052 requires `alg` to be
   authenticated but permits it either in the protected header **or as externally
-  supplied data**, so "self-describing" is a profile choice rather than a COSE
+  supplied data**, so self-description is a profile choice rather than a COSE
   guarantee. **This profile requires `alg` in the protected header** of every
-  signature. The earlier custom `VerifierResponse` signature carried no algorithm
-  at all and was not independently implementable.
-- **A defined signing input**, which the custom scheme lacked for two of its
-  three contexts.
+  signature so every signed object is independently verifiable.
+- **A defined signing input** across all signature contexts.
 
 **Nested COSE objects are UNTAGGED.** RFC 9052 permits either, and libraries
 expose both serialisations, so a profile that does not choose gets two byte
@@ -72,7 +66,7 @@ signature field itself**, including unknown extension keys. **For a transaction 
 object is the body, never the envelope** (§3): version and type sit outside
 coverage, so adding a signer does not invalidate existing signatures. The per-object descriptions below name the
 fields defined *today*; they are not a closed list. §1's rule that unknown map keys
-survive re-serialisation exists precisely so an extension is covered rather than
+survive re-serialization exists precisely so an extension is covered rather than
 silently dropped, and reading "signs fields 1–2" as exhaustive would defeat it.
 
 **Wherever a signature is described as covering "fields X–Y", the signed payload
@@ -100,7 +94,7 @@ under `rhtn/1:consent`. The `rhtn/1:nonce-commit`, `rhtn/1:verifier-seed` and
 `rhtn/1:wnonce` hash tags were retired 2026-09-01 with deterministic selection
 and are not reused.*
 
-**Four hashes carry no tag, and their safety is structural rather than tagged**:
+Four hashes carry no tag, and their safety is structural rather than tagged:
 `txid` (a body map, whose first key is always 0), `keyhash` (the two-element
 `KeyMaterial` array), `query_id` (a six-entry map whose first key is 1), and
 the genesis value (exactly 32 raw bytes, shorter than any other preimage here).
@@ -108,7 +102,7 @@ Their preimage languages are pairwise disjoint from the first bytes, so no
 digest can be reinterpreted across roles without a SHA-256 collision. **The
 disjointness is an invariant, not an accident: any future hashed object MUST
 either be structurally disjoint from every language above, or carry its own
-`rhtn/1:` tag** [author, 2026-09-01].
+`rhtn/1:` tag**.
 
 | Role | `external_aad` |
 |---|---|
@@ -125,12 +119,12 @@ either be structurally disjoint from every language above, or carry its own
 | Encryption key (§2.5) | `rhtn/1:encryption-key` |
 | Profile (§7.11) | `rhtn/1:profile` |
 | Board post, as its writer signs it (§10.3.1) | `rhtn/1:board-post` |
-| Subtree acknowledgement (§7.5) | `rhtn/1:subtree-ack` |
+| Subtree acknowledgment (§7.5) | `rhtn/1:subtree-ack` |
 | Old-key successor statement (§4.1) | `rhtn/1:successor` |
 | Former-patron transfer statement (§4.1) | `rhtn/1:transfer` |
 | Transport delegation (§8.2) | `rhtn/1:delegation` |
 
-**Why it matters more than it did.** Exploiting cross-context confusion requires a
+Why it matters more than it did. Exploiting cross-context confusion requires a
 byte string valid in two roles, which the differing CBOR structures argue against without ruling out
 — and unproven non-confusability is precisely what domain separation exists to
 replace. **Seventeen roles carry a tag**, and the risk domain separation
@@ -142,9 +136,9 @@ context rather than content also makes the check free.
 
 **Deterministic rules, normative:**
 - Map keys in **protocol-defined** maps are unsigned integers, sorted ascending.
-  **Standardised structures are exempt from the key-space rule**: a `COSE_Key`
+  **Standardized structures are exempt from the key-space rule**: a `COSE_Key`
   carries negative labels by definition (§2.2). The exemption reaches the labels
-  and not determinism — RFC 9052 fixes no single serialisation, so the rules
+  and not determinism — RFC 9052 fixes no single serialization, so the rules
   below decide the rest. Integer keys keep records
   small and avoid string-ordering ambiguity.
 - Definite-length encoding only. No indefinite-length arrays, maps or strings.
@@ -152,7 +146,7 @@ context rather than content also makes the check free.
 - No duplicate map keys; a decoder MUST reject them rather than take the last.
 - Unknown map keys MUST be preserved when re-serializing for signature
   verification, and MUST NOT be silently dropped. **Their values are opaque
-  encoded slices, preserved and never interpreted** [author, 2026-09-01]:
+  encoded slices, preserved and never interpreted**:
   uninterpretable state kept for a reader that may understand it later. Any
   deterministically encoded CBOR item is admissible: the profile's encoding
   rules govern the slice's framing, and its meaning is nobody else's to
@@ -167,12 +161,12 @@ context rather than content also makes the check free.
   deterministic encoding is then satisfied by a body the sender never sent.
 - **Unsigned messages reject unknown map keys — every message outside a
   signature's coverage, in every family.** The preserve-unknown-keys rule below
-  exists so an extension survives re-serialisation for signature verification;
-  an unsigned message is never re-serialised for one, so there is nothing for
+  exists so an extension survives re-serialization for signature verification;
+  an unsigned message is never re-serialized for one, so there is nothing for
   preservation to protect, and accepting unknown keys on an unsigned message is
   accepting unbounded input from an unauthenticated peer.
 - **An OPTIONAL field whose value equals its stated default MUST be omitted,
-  never written out** [author, 2026-09-01] — the scalar analogue of the rule
+  never written out** — the scalar analogue of the rule
   below: a written-out default gives one logical object two encodings, and
   every distinctness rule would then have to answer whether `{ip}` and
   `{ip, port: default}` are one destination or two. Omission is the one
@@ -233,7 +227,7 @@ malformed, not merely unusual.
 | SiblingRef entries in `AttachAck` **or `SiblingUpdate`** | 9 (f − 1), the update replaces the same logical list |
 | Peering audit history | 8 |
 
-**None of these maxima is derived from a capacity study.** They are conservative
+None of these maxima is derived from a capacity study. They are conservative
 ceilings chosen to bound a decoder's exposure to a hostile peer, set well above any
 use anyone has articulated. That is the right basis for a DoS bound and the wrong
 basis for a capacity claim: **exceeding one of these means malformed, not
@@ -250,12 +244,12 @@ logical signer contributes one classical and one post-quantum entry (§3.5).
 that a record one bound permits the other rejects. Deriving it makes that
 structurally impossible rather than something to notice.
 
-**Signature arithmetic, so the figures above are checkable.** Ed25519 is 64 bytes
+Signature arithmetic, so the figures above are checkable. Ed25519 is 64 bytes
 (RFC 8032 §5.1.6), ML-DSA-65 is 3,309 (FIPS 204 Table 2). **One logical signer costs 3,373 bytes**, not 6,618: only one
 of its two entries is post-quantum (§3.5). An adoption's two signers are therefore
 ≈ 6.6 KB, and a ten-signer presence record ≈ 33 KB, both before the body.
 
-**The expected case is about half the maximum.** A presence record is expected to carry ~10
+The expected case is about half the maximum. A presence record is expected to carry ~10
 logical signers — two participants and ~8 witnesses, at 10 × (64 + 3,309) ≈ **33
 KB**, or ~35 KB with the body. The bound accommodates 18 envelope signers plus 32
 embedded verifier responses, ≈ **65 KB**. Bounds exist to
@@ -281,7 +275,7 @@ rather than down.
 keyhash   = bstr .size 32          ; SHA-256 of the deterministic CBOR encoding
                                    ; "ASCENDING keyhash" anywhere in this
                                    ;   document is LEXICOGRAPHIC order of the
-                                   ;   raw 32 bytes [2026-09-02] — identical to
+                                   ;   raw 32 bytes — identical to
                                    ;   big-endian numeric order; stated so no
                                    ;   little-endian reading survives
                                    ; of KeyMaterial (§2.2), the fixed-order
@@ -331,7 +325,7 @@ depth-11 path (sufficient for 6×10¹⁰ nodes) occupies 6 bytes.
 values, ten subordinates, one occupant each, so the index range and the fanout
 bound are never two bounds to reconcile.
 
-**A path may be empty** [author, 2026-09-01]: zero nibbles, the empty byte
+A path may be empty: zero nibbles, the empty byte
 string, count 0 — `{1: h'', 2: 0}` is its one encoding. It is the
 **self-anchor** case: a root has no ancestor to name, so it names itself, and
 the path from itself to itself has no hops.
@@ -348,7 +342,7 @@ nibble length is required because **paths are truncatable** (design §12.1): a d
 node receives only the prefix needed to route to the right region, and truncation
 must be expressible at nibble granularity rather than byte granularity.
 
-**A signed locator always carries the subject's complete path.**
+A signed locator always carries the subject's complete path.
 The signature covers the path: standalone via `SignedLocator`, in a transaction via
 the envelope, so no intermediary can truncate one without breaking it. Truncated
 prefixes exist only in **unsigned aggregate routing state** held by distant nodes,
@@ -377,17 +371,17 @@ Both variants verify identically, so this affects nothing on the wire, but test
 vectors must pick one, and reproducible signing makes a failing vector diagnosable
 rather than merely repeatable.
 
-**Ed25519's parameters come from RFC 9053**: `kty` = OKP (1), `crv` = Ed25519 (6),
+Ed25519's parameters come from RFC 9053: `kty` = OKP (1), `crv` = Ed25519 (6),
 public key in `x` (-2), **32 bytes** (RFC 8032 §5.1.5).
 
-**That only three labels may appear is this profile's rule, not the RFC's.**
+That only three labels may appear is this profile's rule, not the RFC's.
 RFC 9053 says which parameters an OKP key requires; COSE keys may also carry common
 parameters such as `kid`, `alg` and `key_ops`, and the standard does not forbid
 them. **`KeyMaterial` forbids them** — no `kid`, no `key_ops`, nothing beyond the
 three above, because the keyhash is taken over the encoding, so **any additional
 parameter yields a different identity for the same key.**
 
-**The ML-DSA component uses RFC 9964's AKP key type.** The RFC supplies the
+The ML-DSA component uses RFC 9964's AKP key type. The RFC supplies the
 parameters; **the restriction to exactly these three is this profile's rule**, for
 the same determinism reason as above. RFC 9964 requires `alg` and `pub` and forbids
 `priv` in a public key, and its own example carries a `kid`, which this profile does
@@ -404,7 +398,7 @@ key. **`kid` and every other optional or common parameter are excluded by this
 profile**, because any additional entry changes the encoding and therefore the
 identity.
 
-**Algorithm identifiers are encoded as COSE `int`.** The COSE registry is not
+Algorithm identifiers are encoded as COSE `int`. The COSE registry is not
 restricted to negative values, but **the algorithms this design requires happen to
 be negative** — EdDSA is −8, ML-DSA-44/65/87 are −48/−49/−50, so a `uint` field
 cannot encode them, and a `uint` field would make the mandated algorithms
@@ -436,7 +430,7 @@ Locator = {
                   ;   the locator of a root's first adoption, the record
                   ;   whose own txid names the subnet. A locator with a
                   ;   path of two or more nibbles and no field 4 is
-                  ;   MALFORMED [author, 2026-10-15]
+                  ;   MALFORMED
 }
 ```
 
@@ -461,7 +455,7 @@ designator — the uncountersigned rollup §4.6 closes with. **One series per pa
 shape — a node bound under two patrons keeps two, which is what stops its counts in one
 subnet disclosing its activity in another (design §19.4, P36).
 
-**Endpoints advance it because the malformed-on-equal rule requires them to.** §7.7.3 treats equal `seqno` with different contents as malformed rather
+Endpoints advance it because the malformed-on-equal rule requires them to. §7.7.3 treats equal `seqno` with different contents as malformed rather
 than a tie to break, on the ground that a subject advances its own counter, so **a
 subject that cannot advance has no way to publish a change at all.** An infra node
 that changes address without changing position would otherwise be stuck advertising
@@ -481,7 +475,7 @@ assumed to increment, and two records in different series cannot be ranked by an
 party holding only those records. Which series a node is currently on is **proved,
 not inferred** — by the chain of §4.6, presented on request.
 
-**The arbitrariness is the defence, and ordering would remove it.** A counter can be
+The arbitrariness is the defense, and ordering would remove it. A counter can be
 exhausted: one record at the top of the range leaves no successor, and §7.7.3 makes an
 equal `seqno` carrying different contents malformed rather than a tie, so a party
 holding the node's key could otherwise pin it permanently, and §2.3's own reasoning
@@ -517,7 +511,7 @@ A bare locator carries no
 signature of its own, because an unsigned locator lets any relay substitute
 itself as the node's mailbox (design §12.1).
 
-**An introduction is a locator handed with its key** [author, 2026-10-11].
+An introduction is a locator handed with its key.
 A `SignedLocator` names its subject by hash and verifies under nothing a
 stranger holds, and the one place a third party's locator travels, the
 ceremony's bundle (§5.4), hands it to a receiver who has never met the
@@ -546,11 +540,9 @@ Introduction = [
 
 ### 2.4 Card
 
-**A card is everything that reaches an address** (design §12.9) [author,
-2026-11-19]: what goes in a signature block or on a printed code, so that
+**A card is everything that reaches an address** (design §12.9): what goes in a signature block or on a printed code, so that
 anyone holding it and nothing else can send to the subject through that
-subnet. **One code carries the introduction and its anchor records** [author,
-2026-10-13]. An introduction gives a holder a key and a position, and a
+subnet. **One code carries the introduction and its anchor records**. An introduction gives a holder a key and a position, and a
 position is not an address: the locator names its anchor by hash, and
 neither that anchor's key material nor where it answers is anywhere in
 the object. Design §12.3 Case 1 has the holder "look up `anchor` in his
@@ -634,11 +626,11 @@ Envelope = {
 }
 ```
 
-**A finalised presence record also travels as payload**: the proposer sends
+A finalized presence record also travels as payload: the proposer sends
 the envelope to every signer as plaintext kind 18 (§7.10.1), which is how each
 signer comes to hold what it signed.
 
-**Signature coverage is the body map only.** Never the envelope, or signatures
+Signature coverage is the body map only. Never the envelope, or signatures
 would not survive the addition of a signer. The COSE payload is therefore the
 deterministic CBOR of field 3, and the signed input is the `Sig_structure` COSE
 builds around it.
@@ -654,8 +646,7 @@ builds around it.
                      ; transaction(s), length 1 normally, longer at a merge.
 ```
 
-**Signer order is the order the type's own schema introduces its required signers**,
-and it must be stated because *"the required signer set"* names an unordered thing.
+**Signer order is the order the type's own schema introduces its required signers:**
 
 | Type | Signer order |
 |---|---|
@@ -666,7 +657,7 @@ and it must be stated because *"the required signer set"* names an unordered thi
 | Presence (§4.5) | the two participants in field 3's order, then witnesses in field 4's order |
 | Series reissue (§4.6) | node (field 1), then patron (field 2) |
 
-**Getting this wrong is silent.** Every hash and signature still verifies while each
+Getting this wrong is silent. Every hash and signature still verifies while each
 predecessor is attributed to the wrong signer, so a mismatch surfaces only when
 someone walks a chain and finds it does not reach back.
 
@@ -678,7 +669,7 @@ therefore impossible; only truncation remains, and it cuts at the ends rather th
 the middle — an earlier head drops what is recent, a checkpoint drops what is early
 (design §10.1, §10.2).
 
-**This applies to every transaction type, not only presence records.** Adoption,
+This applies to every transaction type, not only presence records. Adoption,
 departure, disavowal and peering all advance their signers' chains.
 
 **A signer with no prior transaction uses the genesis value**, `SHA-256(the
@@ -689,7 +680,7 @@ checkable rather than assertable.
 **One back-pointer LIST per required signer**, since each signer has their own
 independent archive. An adoption advances both the node's archive and the patron's.
 
-**Length > 1 is a merge**. A signer whose archive has forked
+Length > 1 is a merge. A signer whose archive has forked
 — typically from concurrent use of two devices — reunites it by supplying **both**
 branch heads in the next ordinary transaction. **No merge transaction type
 exists**; a merge is an ordinary transaction with a longer back-pointer list.
@@ -709,7 +700,7 @@ and MUST verify every back-pointer present, not merely the first.
 
 ### 3.2 Structural rules for presence records
 
-Rules a validator checks from the record alone. All were previously unstated.
+Rules a validator checks from the record alone.
 
 - **The two participant identities MUST differ.**
 - **`finalized_at` MUST be ≥ `started_at`, and MUST NOT exceed it by more than 24
@@ -756,7 +747,7 @@ Rules a validator checks from the record alone. All were previously unstated.
   strangers with no standing with anyone — a candidate for nobody real.
 - **Formation records omit fields 4 and 5 entirely** rather than encoding empty
   arrays, per §1's rule. Absence means empty.
-- **Neither field 3 nor field 4 has a canonical order** [2026-09-30]. The
+- **Neither field 3 nor field 4 has a canonical order**. The
   order of the two participants, and of the witnesses, is the **proposer's**:
   one ceremony yields one proposed body, which the other participant signs or
   refuses (design §7.1), so no two parties encode the same record
@@ -798,7 +789,7 @@ Rules a validator checks from the record alone. All were previously unstated.
 
 ### 3.3 Timestamps and monotonicity
 
-**Timestamps are not checked against a local clock at structural verification.**
+Timestamps are not checked against a local clock at structural verification.
 No maximum age or future tolerance applies; a decoder has no authoritative clock
 to check against and inventing one would make validity depend on the reader.
 
@@ -818,7 +809,7 @@ predecessor in a merge list checked; and a presence record's `finalized_at`
 MUST be greater than or equal to its `started_at`. **A record violating any of
 these is malformed.**
 
-**The asymmetry is the point, for presence records.** A record must not have
+The asymmetry is the point, for presence records. A record must not have
 *begun* before its predecessor *finished*, which is what comparing `started_at`
 against `finalized_at` says. Comparing finish against finish would admit a
 ceremony that opened while the one it names was still running.
@@ -828,21 +819,21 @@ on time being monotonic along **every** verified chain — a rule binding presen
 records alone would let a non-presence transaction bridge backward through the
 chain and break both.
 
-**Without that bound, a ceremony could be placed before the subject's own
-history.** `started_at` is the proposer's value, and nothing about selection
+Without that bound, a ceremony could be placed before the subject's own
+history. `started_at` is the proposer's value, and nothing about selection
 now turns on it — *n* counts the introductions handed (§5.3), not the
 records of a window — but the order of a subject's own ceremonies does: a
 record claiming a start before its predecessor finalized would put the
 chain's own sequence in doubt, and every retention clock runs from the
 claimed day.
 
-**The back-pointer is what makes this checkable.** It is inside the signature and
+The back-pointer is what makes this checkable. It is inside the signature and
 names a record with its own `finalized_at`, so a subject cannot claim a ceremony
 earlier than their own last one. **The bound is against the signer's own history,
 not against anyone's clock**, which is the only monotonicity available in a system
 with no global time.
 
-**It is a floor, and not a rate limit.** Everything at or after the predecessor's
+It is a floor, and not a rate limit. Everything at or after the predecessor's
 effective time is admissible, including days in the future, so the bound closes
 backdating without licensing the claimed day: what limits an implausible
 `started_at` is a witness declining to attest a ceremony dated far from its own
@@ -852,14 +843,14 @@ about selection.)*
 
 ### 3.4 What structural verification decides, and what it does not
 
-**"Verify" means structurally valid, not effective.** A verifier confirms
+"Verify" means structurally valid, not effective. A verifier confirms
 encoding, signatures, and the structural rules stated here. Whether the adoption
 *takes effect* — the patron has capacity, no cycle results, the node's prior
 binding ended — depends on topology state a validator may not hold, and is a
 separate question answered by §7.7's resolution and the receiver's own view. An API
 returning one boolean for both is answering a question nobody asked.
 
-**A back-pointer whose record is unavailable is not a failure.** Verifying a chain
+A back-pointer whose record is unavailable is not a failure. Verifying a chain
 means each *presented* record is named by the requested frontier or by another
 presented record's back-pointers (§7.9); an
 unfetchable predecessor means the chain is **incomplete**, which is a fact for the
@@ -870,19 +861,19 @@ describes** — in an adoption, field 1, the adopted node (field 5).
 Otherwise a sender could present one identity's keyhash alongside another's
 key material, and a recipient pinning from the transaction would pin the wrong key.
 
-**A dereferenced proof-of-presence record needs none of §4.5.1's disclosable fields.**
+A dereferenced proof-of-presence record needs none of §4.5.1's disclosable fields.
 The check is that the record exists and names these two parties, both of which are
 body fields. A fully withheld record satisfies it.
 
-**Structural verification does not dereference `proof_of_presence`.** The field
+Structural verification does not dereference `proof_of_presence`. The field
 names a presence record by txid; confirming that record exists, and that it names
 this node and this patron, requires fetching it. **That is an evaluation step, not a
 structural one** — a validator holding only the transaction can check the reference
 is well-formed and nothing more, which is the same boundary §4.1's *valid versus
 effective* note draws.
 
-**A verifier lacking one signer's key material has neither verified nor rejected
-the object.** That is a third outcome, not a variant of failure: the encoding is
+A verifier lacking one signer's key material has neither verified nor rejected
+the object. That is a third outcome, not a variant of failure: the encoding is
 sound, the structural rules pass, and one signature could not be checked. **An API
 collapsing it into "invalid" reports a well-formed transaction as malformed** and
 invites a caller to discard something it should have fetched a key for. Name the
@@ -895,7 +886,7 @@ promising to verify an arbitrary transaction from bytes alone cannot be
 implemented**, and offering one hides the key-management requirement rather than
 removing it.
 
-**The two signatures need not be produced together.** The body is fixed before
+The two signatures need not be produced together. The body is fixed before
 either party signs — `txid` covers it, so signatures may be collected in any order,
 over any channel, with any delay. **Nothing in the envelope records how they were
 gathered**, and a verifier cannot tell a co-present exchange from one assembled over
@@ -919,7 +910,7 @@ logical signer contributes **two entries**.
   proof, an embedded `VerifierResponse`) as well as the envelope.
 - **A nonempty unprotected header is malformed, not ignored.** Tolerating one
   would give a single logical object two byte encodings; "ignored" appears elsewhere
-  in this document about *unknown map keys*, which are preserved and re-serialised,
+  in this document about *unknown map keys*, which are preserved and re-serialized,
   and that rule does not extend to COSE headers.
 - **`kid` is present exactly when the surrounding structure does not already name
   the signer.** Envelope `COSE_Signature` entries carry it, since a transaction
@@ -928,7 +919,7 @@ logical signer contributes **two entries**.
   field, a `Recovery` proof its prior key, so a `kid` would be a second copy that
   could disagree with the first.
 - **Nothing else appears in either header.** Any additional entry changes the
-  protected bytes and therefore the signature, so an unrecognised header entry is
+  protected bytes and therefore the signature, so an unrecognized header entry is
   a malformed object rather than a tolerable extension.
   Additional headers are rejected rather than ignored: the protected header is
   covered by the signature, so tolerating unknown entries there would let two
@@ -956,7 +947,7 @@ logical signer contributes **two entries**.
   deliberately no role field: redundant where inference works, forgeable where it
   does not.
 
-**Why not a composite algorithm identifier.** Concatenating both signatures under
+Why not a composite algorithm identifier. Concatenating both signatures under
 one private-use `alg` would keep the entry count at one per signer, but it would
 require inventing an algorithm the COSE registry does not define, and no standard
 tooling could verify it. Two standard entries stay within RFC 9052 and let each
@@ -994,7 +985,7 @@ the schema; there is nothing a type-6 envelope could be validated *as*, and an
 unassigned value is §1's unknown-enum case. The tombstone reserves the number; it
 does not readmit the bytes.
 
-**There is no registration transaction.** A resource registration is **not
+There is no registration transaction. A resource registration is **not
 shared network state**: it is a signed `CatalogEntry` handed to one hosting node and
 answered from that node's current table (§6.5, design §11.5). It advances no archive
 (design §10), reaches nobody else, and has nothing to chain to, so an envelope
@@ -1003,7 +994,7 @@ a post-quantum signature justified only by an archive it never enters.
 
 **A `CatalogEntry` is optional.** It makes a resource *addressable* — reachable
 point-to-point, or able to call out to nodes. A locally-hosted application needs
-none, being reached by asking its host directly. **The personalised catalog page a
+none, being reached by asking its host directly. **The personalized catalog page a
 node serves over a session is a different object entirely**, is not signed, does
 not propagate, and names the roles the viewer holds (design §11.5).
 
@@ -1064,7 +1055,7 @@ Subsumes key rotation.
                        ;   where the node joins as an individual, its own
                        ;   scopes standing as they were. The node's own
                        ;   claim, which the patron copies and the node
-                       ;   checks before signing [author, 2026-10-15]
+                       ;   checks before signing
 }
 
 Transfer = {
@@ -1090,7 +1081,7 @@ Recovery = {
 ```
 
 **The node and the patron MUST differ — a node cannot hold authority over
-itself, and the rule holds for every two-party type** [author, 2026-09-01]:
+itself, and the rule holds for every two-party type**:
 departure, disavowal, peering and series reissue reject the degenerate pair
 identically, as presence records already reject equal participants (§3.2). For adoption it is also the degenerate cycle: the proposed
 patron *is* the node, and the one cycle a validator can see from the record
@@ -1105,17 +1096,17 @@ indistinguishable from a fresh one, and no `Recovery` appears. **There are no
 variants of the block itself**: every claim of predecessor history carries both
 halves, the old key's signature and a prior counterparty's `match` (below).
 
-**Keystream seeds are local, private and never on the wire.** A participant's
+Keystream seeds are local, private and never on the wire. A participant's
 seed for a counterparty's captures lives in that participant's own record of the
 transaction (design §7.5.2); only the key derived from it for one ceremony
 crosses to the counterparty, on the local interface between the two devices
 (§14.3.2). **It is not a field here, and no conforming client writes one anywhere in a
-record — extension keys included, where no validator could recognise one** (§1
+record — extension keys included, where no validator could recognize one** (§1
 preserves unknown keys; Appendix A states the force of client rules). Nothing in
 the evidence a third party evaluates depends on it, and placing it in a signed
 object would hand every reader the key.
 
-**Consistency rules for a Recovery block.** Each closes a case where every
+Consistency rules for a Recovery block. Each closes a case where every
 signature verifies and the assembly still means something other than it claims:
 
 - **A verifier's authentication inside a `Recovery` block is HYBRID**, not
@@ -1133,7 +1124,7 @@ untagged detached `COSE_Sign` carrying one Ed25519 and one ML-DSA-65 entry (§4.
   is permanent. Cost follows: ~10 responses at 3,373 B is ~34 KB, one pair each.
 
 **`prior_key` MUST differ from field 1** — identical keys represent no rotation
-  at all [author, 2026-09-01]. A holder who kept
+  at all. A holder who kept
   their key and lost their archive needs no `Recovery`: refetch from a holder
   (§7.9), or adopt afresh on a new series and merge the old branch back when its
   head resurfaces (§3.1, design §10.3). A same-key `Recovery` would be vacuous
@@ -1147,7 +1138,7 @@ untagged detached `COSE_Sign` carrying one Ed25519 and one ML-DSA-65 entry (§4.
   verifier is attesting continuity *to* the new key; a response naming a third
   party attests something else.
 - **Every response's verifier MUST differ from its subject** — field 1 from
-  field 2 [author, 2026-09-08]. A successor cannot supply its own continuity
+  field 2. A successor cannot supply its own continuity
   attestation: §5 already holds that the party being established "is never a
   candidate for their own verification", and design §9.1 has the subject meet
   *someone they have met before*, which a key generated for this rotation is
@@ -1165,8 +1156,8 @@ untagged detached `COSE_Sign` carrying one Ed25519 and one ML-DSA-65 entry (§4.
   pre-commitment in that query is the rotation meeting's own: the meeting opens
   as a ceremony (design §7.5.2) and yields this block instead of a presence
   record.
-- **`selection_basis` MUST be 0 (met) in every response here** [2026-09-02]: a
-  a rotation's verifier is by definition a prior counterparty who recognises the
+- **`selection_basis` MUST be 0 (met) in every response here**: a
+  a rotation's verifier is by definition a prior counterparty who recognizes the
   subject (design §9.1). Values 1 and 2 are malformed inside a `Recovery`
   block.
 - **An old-key proof and verifier responses both appear, always.** They are
@@ -1174,7 +1165,7 @@ untagged detached `COSE_Sign` carrying one Ed25519 and one ML-DSA-65 entry (§4.
   **neither substitutes for the other**, which is why both are required rather than
   weighed against a threshold.
 
-**A rotation requires both, always: the old key and a present human.** Field 3
+A rotation requires both, always: the old key and a present human. Field 3
 carries the prior identity's own signature and field 2 carries **at least one
 `match`**, and neither substitutes for the other. **Key alone is not a rotation**,
 because a thief holds the key too and could rotate with it; **presence alone is not
@@ -1199,7 +1190,7 @@ arrays are never encoded. **Neither half is optional**: there is one procedure, 
 **Field 3 is a `COSE_Sign`**, not a `COSE_Sign1` — the old identity is hybrid, so it
 contributes two entries like any other logical signer (§3.5).
 
-**It signs a successor statement, not the Recovery map.** The payload is the deterministic CBOR of:
+It signs a successor statement, not the Recovery map. The payload is the deterministic CBOR of:
 
 ```
 SuccessorStatement = [
@@ -1213,7 +1204,7 @@ with `external_aad = "rhtn/1:successor"`.
 
 **Signing the Recovery map with field 3 omitted would be a replay primitive**, which
 is why it does not. That payload would say only *"a rotation happened"* and name no
-successor, so **one observed proof would authorise an unlimited number of competing
+successor, so **one observed proof would authorize an unlimited number of competing
 successors**: extract it, build a fresh adoption naming the same `prior_key` with an
 attacker-controlled new key and patron, insert the proof unchanged, and the envelope
 signatures authenticate the assembly while the old key's statement contains nothing
@@ -1226,7 +1217,7 @@ and reject on mismatch.** An unchecked binding is the same as no binding.
 statement names the fields it needs directly, which avoids the circularity without
 leaving the payload empty.
 
-**Transfer field 2 signs a transfer statement, and for the same reason.** The
+Transfer field 2 signs a transfer statement, and for the same reason. The
 payload is the deterministic CBOR of:
 
 ```
@@ -1239,16 +1230,16 @@ TransferStatement = [
 
 with `external_aad = "rhtn/1:transfer"`.
 
-**Omitting the destination would be the same replay primitive one field over.**
+Omitting the destination would be the same replay primitive one field over.
 A countersignature saying only *"I vouch for this node moving"* names no
-destination, so one observed signature would authorise an unlimited number of
+destination, so one observed signature would authorize an unlimited number of
 moves: extract it, build a fresh adoption naming the same node with an
 attacker-controlled patron, insert the countersignature unchanged, and every
 signature still verifies while the former patron's statement contains nothing
 to contradict it. Naming all three parties is what makes the vouching specific
 to *this* move.
 
-**A transfer discloses no meeting, because it references none.** Field 8 names
+A transfer discloses no meeting, because it references none. Field 8 names
 a presence record, and §4.5.2 sets out what each exchange handling one can see;
 field 9 names three keyhashes and a signature over them. So the two evidence
 routes differ in privacy as well as in what they attest — the transfer route
@@ -1266,7 +1257,7 @@ against field 1, `former_patron_key` against the `Transfer` map's own field 1,
 sentence as above, and for the same reason: an unchecked binding is the same as
 no binding.
 
-**The evidence fields — 6, 8 and 9, and exactly one is present.** design
+The evidence fields — 6, 8 and 9, and exactly one is present. design
 §6.1.1: an adoption rests on a proof of presence between the two parties
 (field 8, that record's `txid`), on the former patron's countersignature
 (field 9, a `Transfer` block), or on a rotation's own evidence (field 6, a
@@ -1286,7 +1277,7 @@ what lets it be a structural rule at all. A decoder does not ask whether the
 meeting happened, whether the countersigner really was the patron, or where
 either party sits in its own topology; it asks which field is present and
 whether the signature in it verifies. §6.8's rule holds: no node rejects an
-object its neighbour accepts.
+object its neighbor accepts.
 
 **Field 8 is for a *fresh* adoption** — the patron holds no prior PoP with this
 node. **Field 9 is for a node moving from a patron it already had**, which
@@ -1299,13 +1290,13 @@ holding the topology can confirm that field 9's signer really was this node's
 patron; one that cannot, weighs the edge lower for that reason. The decoder
 takes no view.
 
-**Field 7 is a single txid: the head of the archive prefix being presented.**
+Field 7 is a single txid: the head of the archive prefix being presented.
 Not a list, not a range, not a proof.
 
-**The chain already encodes everything else.** design §10 makes each transaction carry
+The chain already encodes everything else. design §10 makes each transaction carry
 its predecessors, so a patron given a head walks backward through the
 back-pointers, fetching as it goes (§7.9) and stopping when it has seen enough or
-stops recognising counterparties. Merges need no special handling, a record with
+stops recognizing counterparties. Merges need no special handling, a record with
 two back-pointers means both branches are reachable and both get walked.
 
 **Truncation needs no grammar.** A subject presenting less history presents an
@@ -1324,7 +1315,7 @@ extending credit decides how much evidence it wants.
 |---|---|
 | **List of txids** | Up to 8 KB of signed body that proves nothing, the patron must still fetch the records and follow back-pointers to confirm the list is a prefix rather than a selection. Duplicates the chain |
 | **Range (from A to B)** | In a DAG a range is *reachable from B but not from A*, which is **precisely excision**. design §10 exists to make that impossible; this would return it as a protocol feature |
-| **Merkle proof** | Largest body, highest complexity, and needs a tree imposed on a native DAG. It buys verification without fetching, but the patron **needs the contents anyway** to recognise counterparties, so it optimises a cost this use case does not have |
+| **Merkle proof** | Largest body, highest complexity, and needs a tree imposed on a native DAG. It buys verification without fetching, but the patron **needs the contents anyway** to recognize counterparties, so it optimizes a cost this use case does not have |
 
 References rather than contents remains right, and is consistent with attestation
 being pull (design §15): the patron fetches what it wants to verify rather than receiving a
@@ -1346,17 +1337,17 @@ bulk push.
 
 Single signature: the departing node.
 
-**Nothing ranks a departure by its counter** [author, 2026-09-15]. §2.3's
+Nothing ranks a departure by its counter. §2.3's
 counter sequences *locator updates*, so a distant holder can tell a later
 address from an earlier one; a departure is not an update to be ordered against
-anything. It is terminal, and **the signature is the whole of what puts it into
+anything. It is terminal, and **the signature is all that puts it into
 effect**. The two jobs the counter does elsewhere are done here by other fields:
 **the series names which binding ends**, so a departure carrying an old series
 leaves a later re-adoption under the same patron untouched, and a repeat is
 caught as a repeat by its `txid` (§10.1.2). A holder comparing counters would
 be gating the one act design §6.2 says may never be gated.
 
-**Required for a node to become a root.** Without it, a node that adopts
+Required for a node to become a root. Without it, a node that adopts
 elsewhere remains in the old subtree's view indefinitely, since adoption says
 nothing about existing bindings.
 
@@ -1405,7 +1396,7 @@ Single signature.
 the adoption that filled the slot and this record were written by the same
 party from one clock. It orders nothing another party signed.
 
-**There is no notice period.** A disavowal takes effect when signed — an
+There is no notice period. A disavowal takes effect when signed — an
 effective-at date could not work, since a disavowal is the issuer's own signed
 statement and nothing stops them signing it whenever they choose: the date would be
 a claim about the issuer's intentions rather than anything a recipient can check
@@ -1420,12 +1411,12 @@ reasonably weight the stated reason, but free-form text on a permanently publish
 record is a defamation surface with no recourse mechanism. Enumeration also keeps
 it machine-evaluable.
 
-**Disavowal reason codes are an exception to §1's unknown-enum rule.** An
+Disavowal reason codes are an exception to §1's unknown-enum rule. An
 unfamiliar code in 0–63 is **retained and evaluated by its band**, not rejected —
 the banding exists precisely so a policy can act correctly on a code it does not
-recognise. Rejecting the transaction would make every future code a flag day.
+recognize. Rejecting the transaction would make every future code a flag day.
 
-**The code space is 64 values, banded so that prejudice is structural.** Bit 5 carries the distinction: **codes 0–31 are without prejudice,
+The code space is 64 values, banded so that prejudice is structural. Bit 5 carries the distinction: **codes 0–31 are without prejudice,
 32–63 are with prejudice.** A policy can therefore evaluate an unfamiliar code
 correctly — `code >= 32` means the patron made an adverse judgment about the
 subordinate — without a lookup table and without a specification update. Most
@@ -1441,7 +1432,7 @@ about the node:
 | 2 | Pruned for space — inadequate room at the node's current position |
 | 3 | Merge trim, the node held membership in both of two merging subnets and must keep one |
 | 4 | Incompatible subnet membership, the node belongs to a subnet the patron deems incompatible |
-| 5 | Withdrawn [author, 2026-09-21]: cycle repair is a removal without a transaction (§10.2.4), not a disavowal. The number is not reused |
+| 5 | Withdrawn: cycle repair is a removal without a transaction (§10.2.4), not a disavowal. The number is not reused |
 | 6–30 | Unassigned |
 | 31 | Other, without prejudice |
 
@@ -1456,11 +1447,11 @@ about the node:
 | 35–62 | Unassigned |
 | 63 | Other, with prejudice |
 
-**Note code 4 sits without prejudice deliberately.** A patron judging another
+Note code 4 sits without prejudice deliberately. A patron judging another
 subnet incompatible is asserting something about *that subnet*, not about the
 subordinate, who may have joined it entirely reasonably.
 
-**The banding makes severity legible without making particulars so.** A code
+The banding makes severity legible without making particulars so. A code
 says which band a patron placed an ending in and nothing about the reasoning
 behind it. design §19.8 tested the composition that would undo that: a code
 read beside a known resource and a revocation date, and withdrew it: the only
@@ -1474,7 +1465,7 @@ party holding both halves is the disavowing patron, who already knows them.
   2: keyhash,          ; peer B
   3: NetworkPoint
      / Locator,        ; A: its network point where A runs an instance, its
-                       ;   locator (§2) otherwise [author, 2026-09-29]. A
+                       ;   locator (§2) otherwise. A
                        ;   SNAPSHOT at signing: the current value travels
                        ;   between the peers as §7.6's EndpointRecord or a
                        ;   SignedLocator, and this record is not reissued
@@ -1527,8 +1518,7 @@ Audit = {
 ASN and zone are exposed deliberately so policies can weight network
 diversity, and so concentration (many nodes in one place) is observable.
 
-**The pair is what disperses, and the ASN alone would not** [author,
-2026-11-06]. An ASN names a company, and a company is not a set of distinct
+The pair is what disperses, and the ASN alone would not. An ASN names a company, and a company is not a set of distinct
 facilities: *"Cloud providers are companies, not necessarily operators of
 distinct facilities, and even if their regional cloud infra is not
 co-located with other providers, data centers tend to cluster
@@ -1545,18 +1535,17 @@ no IP-to-ASN validation is specified anywhere.
 The audit list is pruned to the most recent few; peering is a status
 rather than a trust-bearing history.
 
-**Peering is between users, and the record names each by what it has**
-[author, 2026-09-29]: a network point is how a server is reached directly, a
+Peering is between users, and the record names each by what it has: a network point is how a server is reached directly, a
 locator how a light client is reached through resolution (§7.7), so field 3
 and field 4 carry whichever their peer runs. **The endpoint outlives the
-record's snapshot of it.** The transaction memorialises consent to peer;
+record's snapshot of it.** The transaction memorializes consent to peer;
 addresses move with hosting migrations and after disruptions, and a peer's
 current endpoint is kept by the peers themselves — an instance sends its
 peers its newest `EndpointRecord` (§7.6) and a light client its newest
 `SignedLocator` (§2), each self-signed and `seqno`-fresh, verified under the
 key the peering record already names, carried on the end-to-end channel.
 No peering transaction is reissued for an address change. **A peer's
-routing is held per subnet** [author, 2026-09-29]: a user may be bound into
+routing is held per subnet**: a user may be bound into
 several subnets at once (design §3.1.1) and holds one position in each, so a
 peer keeps one locator per (peer, anchor) as the address table already does
 — a locator whose anchor is already held **replaces** that entry under
@@ -1580,12 +1569,12 @@ Field-for-field per design §8.1.
   3: [ Participant, Participant ],
   4: ? [ + Witness ],  ; PRESENT iff at least one witness signed (1..=16):
                        ;   ZERO WITNESSES OMIT THE KEY, §1's empty rule, as
-                       ;   field 5 — no floor [author, 2026-10-19], the
+                       ;   field 5 — no floor, the
                        ;   absence readable in the signed body forever.
                        ;   ABSENT always on a formation
   5: ? [ + VerifierResponse ],
                        ;   sorted ascending by verifier keyhash, ties broken by
-                       ;   ascending subject keyhash [2026-09-02] — the tie is
+                       ;   ascending subject keyhash — the tie is
                        ;   D15's one-verifier-answering-for-both-participants
                        ;   case; one set, one encoding. PRESENT iff at least
                        ;   one response arrived: ZERO RESPONSES OMIT THE KEY —
@@ -1596,11 +1585,11 @@ Field-for-field per design §8.1.
   6: uint,             ; record subtype: 0 = normal, 1 = formation
                        ;   (design §13.2). In the body, not disclosable: structurally
                        ;   load-bearing, and with no witness floor the absent
-                       ;   keys 4 and 5 cannot announce it [author, 2026-10-19] —
+                       ;   keys 4 and 5 cannot announce it —
                        ;   this field and the genesis back-pointers do
   ; key 7 (the seed-window ordinal) was RETIRED 2026-09-01 with deterministic
   ; selection; the number is not reused — and a decoder meeting it REJECTS
-  ; [2026-09-02]: retired numbers are tombstones, not extension space, the
+  ;: retired numbers are tombstones, not extension space, the
   ; same rule as §4's type 6 and Scope's tag 3. An unknown key is one the
   ; schema never assigned; a retired key is one it remembers
   8: bstr .size 32     ; disclosure root (§4.5.1) — commits to the six
@@ -1638,12 +1627,12 @@ LocationEvidence = {
 }
 Asserted      = { 1: uint, 2: tstr }              ; method, geohash
 Corroboration = { 1: keyhash, 2: uint, 3: uint }  ; witness, method, radius_km.
-                     ; Field 1 MUST name an entry of body field 4 [2026-09-02]:
+                     ; Field 1 MUST name an entry of body field 4:
                      ; a corroboration's authority is its maker's envelope
                      ; signature over the disclosure root, so one naming a
                      ; non-witness attests nothing. Checkable only where the
                      ; location disclosure is revealed.
-                     ; radius_km is WITNESS-RELATIVE [author, 2026-09-03]:
+                     ; radius_km is WITNESS-RELATIVE:
                      ; the witness bounds the participant within radius_km of
                      ; ITSELF, and no coordinate is carried — interpretation
                      ; is by recognition of the witness (design §7.6.2, design §16.1)
@@ -1663,7 +1652,7 @@ Witness = {
   1: keyhash,
   2: keyhash,          ; nominated_by — MUST be one of the two participants
                        ;   (§3.2). It names the side whose OWN contacts the
-                       ;   witness came from [author, 2026-10-19]: each party
+                       ;   witness came from: each party
                        ;   nominates its own and the other prunes, so the
                        ;   claim the record makes is that this entry survived
                        ;   the COUNTERPARTY's keep — nominated by one side and
@@ -1678,13 +1667,13 @@ Witness = {
                        ;   bits 3+ reserved; a decoder retains them and
                        ;   interprets only 0-2.
                        ;   An entry corroborates only with bits 0 AND 1 set
-                       ;   [author, 2026-09-03]; entries without them are
+                       ;; entries without them are
                        ;   partial evidence, present but not corroborating —
                        ;   a reading for the record's consumers, there being
-                       ;   no witness floor (§3.2) [author, 2026-10-19]
+                       ;   no witness floor (§3.2)
   ; fields 4-5 (nonce commitment and reveal) were RETIRED 2026-09-01 with
   ; deterministic selection; the numbers are not reused — and a decoder
-  ; meeting either REJECTS [2026-09-02]: tombstones, not extension space
+  ; meeting either REJECTS: tombstones, not extension space
   ; (§4's type-6 rule, Scope's tag 3)
 }
 
@@ -1692,11 +1681,11 @@ VerificationQuery = {
   1: keyhash,          ; subject
   2: keyhash,          ; querier
   3: bstr .size 32,    ; ceremony pre-commitment (design §7.4.1; contributory
-                       ;   construction, design §7.5.2 [2026-09-02])
+                       ;   construction, design §7.5.2)
   4: bstr .size (1..4096),   ; fuzzed profile
   5: uint,             ; TEMPLATE VERSION the profile in field 4 was produced
                        ;   under (design §7.4.4). 0..=65535 — design §8.1's
-                       ;   uint16, the same bound field 6 echoes [2026-09-02]. A verifier that cannot compare
+                       ;   uint16, the same bound field 6 echoes. A verifier that cannot compare
                        ;   under this version answers `3 unavailable` with no
                        ;   basis — it has not evaluated. Without it a mismatched
                        ;   engine compares anyway and signs a `no-match`
@@ -1705,7 +1694,7 @@ VerificationQuery = {
                        ;   WITH FIELD 6 ABSENT (fields 1-5 and 7), then stored
                        ;   here: a map cannot contain its own hash
   7: keyhash           ; the verifier this query is addressed to
-                       ;   [author, 2026-09-03]. REQUIRED. A verifier MUST
+                       ;. REQUIRED. A verifier MUST
                        ;   reject, before any processing, a query whose field
                        ;   7 is not its own keyhash: the subject's consent
                        ;   signs query_id, field 7 is inside it, and the
@@ -1749,8 +1738,8 @@ VerifierResponse = {
                        ; under the same ceremony pre-commitment
   10: uint,            ; selection basis, the SELECTOR's claim (§5.5),
                        ;   carried to the verifier as the third element of the
-                       ;   type-4 request body (§5.6) [2026-09-02].
-                       ;   TIER-ALIGNED (§5.1) [author, 2026-09-03]:
+                       ;   type-4 request body (§5.6).
+                       ;   TIER-ALIGNED (§5.1):
                        ;   0 met (a PoP of the selector's own - tier 1)
                        ;   1 in a trust horizon of the selector (tier 2)
                        ;   2 reachable (one further edge, tiers 3-4)
@@ -1801,8 +1790,8 @@ participants' devices.
 
 #### 4.5.1 Selective disclosure
 
-**A holder can present a presence record without the fields a given recipient has no
-use for.** Scoped deliberately: this hides **location, retention, client
+A holder can present a presence record without the fields a given recipient has no
+use for. Scoped deliberately: this hides **location, retention, client
 integrity and capture parameters**, and hides **nothing else**.
 See design §8.1.1 for what it does not reach and why. *`started_at` and `subtype`
 are body fields, not disclosable — the structural rules consume them, and
@@ -1826,9 +1815,9 @@ is looking at without a table. **Exactly six, in ascending byte order**:
 `p1.retention`. A label outside this set is malformed. **`pN` is the
 participant at index N of field 3**, whose order is the proposer's and not
 keyhash order (§3.2), so
-both clients compute the root over one labelling without a table.
+both clients compute the root over one labeling without a table.
 
-**Each label's value is the CBOR the field carried when it lived in the body**, stated because the move otherwise orphans the schemas:
+Each label's value uses the following CBOR schema:
 
 | Label | Value |
 |---|---|
@@ -1837,7 +1826,7 @@ both clients compute the root over one labelling without a table.
 | `pN.retention` | `uint` — years the capture is retained (design §7.5.1) |
 | `pN.integrity` | `{ 1: bool, 2: uint, 3: ? bstr }` — attested, scheme, evidence (design §7.8) |
 
-**Why not a Merkle tree.** design §19.3 proposed one, following SD-JWT loosely. At
+Why not a Merkle tree. design §19.3 proposed one, following SD-JWT loosely. At
 the leaf count here (six), a tree buys nothing: inclusion
 proofs would cost three hashes each where sending every digest costs six, and a tree
 adds real hazards a flat list does not have, **odd-node handling and the
@@ -1847,7 +1836,7 @@ digest can never be reinterpreted as a root or the reverse.
 
 ##### 4.5.1.2 Salts are mandatory
 
-**Every disclosure carries a fresh 16-byte salt.** Without one, an undisclosed
+Every disclosure carries a fresh 16-byte salt. Without one, an undisclosed
 field is recovered by brute force from its digest: `subtype` has two values,
 `liveness` three, a precision-3 geohash about 32,000, and a timestamp is guessable
 within the ceremony window. **A salted digest is the only thing that makes withholding
@@ -1859,8 +1848,8 @@ both participants and by anyone given a full record.
 
 ##### 4.5.1.3 What travels: the presentation
 
-**A presented record is the envelope plus exactly six disclosure slots, in
-ascending label order.** Stated as a schema because prose alone left
+A presented record is the envelope plus exactly six disclosure slots, in
+ascending label order. Stated as a schema because prose alone left
 encoders free to invent containers that could not interoperate:
 
 ```
@@ -1882,7 +1871,7 @@ disclosures hashed, withheld digests taken as given, and checking it equals body
 field 8, which the envelope signature covers. A mismatch means the presentation is
 malformed, not that a field is missing.
 
-**Withholding is visible, and that is deliberate.** All six slots are always
+Withholding is visible, and that is deliberate. All six slots are always
 present, so a recipient always knows a field exists and was withheld. This is the
 same posture as §5.5's unanswered queries and `unavailable` responses: absence is
 legible rather than silent, and a policy may weight it.
@@ -1890,9 +1879,9 @@ legible rather than silent, and a policy may weight it.
 ##### 4.5.1.4 Cost
 
 **+16 bytes per disclosable field at rest** — about 96 bytes on a ~35 KB record,
-**0.3%**. A minimised presentation carries 32 bytes per withheld field, at most 192
+**0.3%**. A minimized presentation carries 32 bytes per withheld field, at most 192
 bytes. **Presentation size does not otherwise fall**: a presence record is ~96%
-signatures and the envelope requires exactly the required signer set, so a minimised
+signatures and the envelope requires exactly the required signer set, so a minimized
 record is still ~34 KB. This is a disclosure measure, not a bandwidth one.
 
 ##### 4.5.1.5 What a decoder MUST do
@@ -1903,7 +1892,7 @@ record is still ~34 KB. This is a disclosure measure, not a bandwidth one.
 - **Reject a `Disclosure` whose salt is not exactly 16 bytes.**
 - **Reject a revealed value that does not match its label's schema** (the table
   above) — a disclosure is not an extension point.
-- **Accept any subset of disclosures, including none.** A minimised record is
+- **Accept any subset of disclosures, including none.** A minimized record is
   well-formed; only a root mismatch is malformed.
 - **Never treat a withheld field as a default value.** Withheld is not zero, not
   absent, and not `unavailable`; it is unknown, and §4.5.2 says which recipients may
@@ -1917,8 +1906,8 @@ record is still ~34 KB. This is a disclosure measure, not a bandwidth one.
 
 #### 4.5.2 Which exchanges see the disclosable fields
 
-**Stated per exchange, because a holder needs to know what a given recipient will be
-able to read.** design §8.1.1 sweeps the same exchanges to establish *why* each field
+Stated per exchange, because a holder needs to know what a given recipient will be
+able to read. design §8.1.1 sweeps the same exchanges to establish *why* each field
 is withholdable — what each one **reads**, and whether it has any use for location.
 This table answers the holder's question instead: what a given recipient **sees**.
 **The row sets are close but not identical**: the design counts the trust metric,
@@ -1944,12 +1933,12 @@ separately here.
 its 0.3%. **A conforming client withholds by default and reveals on the holder's
 instruction**, rather than the reverse.
 
-**No exchange has a slot in which to demand a disclosable field.** The interface for each exchange above is fixed, and design §1.1 makes the
+No exchange has a slot in which to demand a disclosable field. The interface for each exchange above is fixed, and design §1.1 makes the
 evidence schema the one thing that is not pluggable, so there is nowhere for
 *disclose this or we stop* to be expressed: an implementation that tried would be
 non-conforming at the wire, which is checkable.
 
-**This is a statement about the schema, not an instruction to recipients.** A
+This is a statement about the schema, not an instruction to recipients. A
 recipient may refuse for any reason, and nothing here compels it to proceed — that
 would be a rule aimed at a party whose acceptance policy is private, which design §1.1 calls
 a wish. What the fixed interface buys is that a refusal is **the recipient's policy
@@ -1958,7 +1947,7 @@ valid.
 
 ### 4.6 Series reissue (type 7)
 
-**Starts a new `seqno` series for the node and does nothing else.** Two signers, the
+Starts a new `seqno` series for the node and does nothing else. Two signers, the
 node and its patron.
 
 ```
@@ -1971,14 +1960,14 @@ node and its patron.
 }
 ```
 
-**The patron's countersignature is the whole of the security property.** A `series`
+The patron's countersignature is the entire security property. A `series`
 cannot be advanced by the node's key alone, so a party holding a stolen key can
 exhaust the current counter and cannot escape into a fresh series, while the
 legitimate holder can, because their patron will sign for them and not for a thief.
 This is the same social check adoption and rotation already rest on, applied to the
 one operation that repairs an exhausted or poisoned counter.
 
-**Seal the old series before leaving it, and field 3 is what records that.** A
+Seal the old series before leaving it, and field 3 is what records that. A
 32-bit counter advanced only on position and endpoint changes will not exhaust in a
 lifetime, so **the top of the range is dead space the legitimate holder can spend.**
 A node that believes its key is compromised sets the counter it is leaving to the
@@ -1987,12 +1976,12 @@ can supersede it, since a strictly greater counter does not exist and an equal o
 carrying different contents is malformed (§7.7.3). **The exhaustion that made the
 attack possible is the same move that closes the abandoned line behind you.**
 
-**Order matters, and the schema enforces it.** Field 3 records the counter the old
+Order matters, and the schema enforces it. Field 3 records the counter the old
 series reached, so sealing must happen *before* the reissue or the chain will name a
 departure point later records contradict. Seal, then reissue, then repeat for every
 other patron relationship whose line is worth securing.
 
-**Sealing is unilateral, and that is the point.** It is an ordinary self-signed
+Sealing is unilateral, and that is the point. It is an ordinary self-signed
 locator at the top of the counter (§2.3's standalone carriage form) — no patron, no
 transaction, no countersignature. Only the *reissue* needs the patron, because only
 the reissue creates new room. So a node can seal a line toward parties it has no
@@ -2000,14 +1989,14 @@ standing relationship with, in subnets where it holds no membership and could no
 reissue even if it wanted to. What it cannot do is undo it: a sealed line is spent,
 and reopening means a reissue and the countersignature that requires.
 
-**Sealing requires naming the series, so a holder who lost their archive cannot
-seal lines whose numbers went with it.** Benign where the device is lost rather
+Sealing requires naming the series, so a holder who lost their archive cannot
+seal lines whose numbers went with it. Benign where the device is lost rather
 than stolen — nobody else holds the key, so the unsealed lines are dead space.
 Where it is stolen, the thief holds the key and could out-sign a seal anyway;
 the remedy is rotation (§4.1, design §18.3), not sealing.
 
-**A root cannot produce a reissue, and does not need the transaction: for a
-root its content is empty.** Type 7 requires a patron distinct from the node
+A root cannot produce a reissue, and does not need the transaction: for a
+root its content is empty. Type 7 requires a patron distinct from the node
 (§4.1), and a root has none; an exception could not be checked, since nothing in
 a record shows its signer is a root. What a root may still want is the **rollup
 point** — a Tx0 on a new series, electable as a checkpoint for retention and
@@ -2024,27 +2013,27 @@ subnet level (design §12.7, §13). §2.3's currency rule is unchanged: a series
 claim is proved by showing the chain into it, and a series nobody can link stays
 unprovable.
 
-**A chain-holder does not need the seal.** Anyone holding §4.6.1's chain knows which
+A chain-holder does not need the seal. Anyone holding §4.6.1's chain knows which
 series was abandoned and **MUST reject records in it** whatever their counter. The
 seal protects the parties who hold no chain — a cached locator and nothing else, and
 against them it is a race the thief can win by reaching a reader first. That is the
 argument for acting on suspicion rather than on confirmation.
 
-**What a recipient ends up holding is an address that can never be updated.** The
+What a recipient ends up holding is an address that can never be updated. The
 seal occupies the top of the `(node, series)` sequence — the slot any future locator
 for that pair would have to take, so the entry in that party's address book is final.
 Not deleted: they still hold an address, and it still resolves if the position behind
 it still answers. What is gone is anyone's ability to *move* it, the node's own
 ability included.
 
-**Writing the top slot is denial, not control, and it binds the writer too.** No
+Writing the top slot is denial, not control, and it binds the writer too. No
 record supersedes a maximum counter, so a party that seals a series — the node or a
 thief holding its key — can execute nothing further in that series either. Sealing
 confers no continuing ability; it removes the series from use by everyone.
 
-**So a thief who seals first burns a line rather than capturing one.** The parties it
+So a thief who seals first burns a line rather than capturing one. The parties it
 reached first hold a frozen entry pointing where that record pointed, and the thief
-cannot develop it: no further transaction in that series will be recognised by anyone
+cannot develop it: no further transaction in that series will be recognized by anyone
 holding the seal. **The `keyhash` is untouched**: the legitimate holder reissues into
 a fresh series with the patron's countersignature, which the thief cannot obtain
 (§4.6), and continues. What the thief destroyed is one line the holder was leaving
@@ -2052,7 +2041,7 @@ anyway. The cost is re-contact for the parties that took the thief's seal: a cha
 (§4.6.1) for those that will take one, out-of-band re-introduction for those that will
 not.
 
-**A seal reaches as far as it is carried and no further.** It is not a revocation and
+A seal reaches as far as it is carried and no further. It is not a revocation and
 there is nowhere to publish one: parties never contacted and subnets never entered
 never see it, and the key is not dead to them. Nor does it need to be — **redirection
 requires a cached locator to redirect**, so a party holding none is not exposed to
@@ -2066,7 +2055,7 @@ by anyone holding the chain**, who MUST reject a reissue naming a series already
 
 #### 4.6.1 Proving which series is current
 
-**Presentation, not propagation, and not a history scan.** A node proves its current
+Presentation, not propagation, and not a history scan. A node proves its current
 series by presenting:
 
 - its **adoption** (§4.1), whose `Locator` in field 3 carries the `seqno`, and so the
@@ -2078,32 +2067,31 @@ path, so a recipient already knows the key that must have signed it. The chain
 discloses the age of the patron relationship and the number of reissues taken, and
 nothing else about what the node did.
 
-**Chain length is the order.** Where two presented chains share an adoption and one
+Chain length is the order. Where two presented chains share an adoption and one
 extends the other, the longer is current. Two chains that **diverge** are two
 successors countersigned by the same patron — patron equivocation, attributable to
 that patron by its own signatures, and handled the way this design handles
 equivocation everywhere: made visible rather than prevented.
 
-**A reissue is not a move.** Routing walks `anchor` and `path` (design §12.3), neither
+A reissue is not a move. Routing walks `anchor` and `path` (design §12.3), neither
 of which a reissue touches, so cached locators keep working and no correspondent has to
 be told. What changes is only which records rank against which.
 
 ## 5. Verifier selection — recognition, not recomputation
 
-**Selection is by recognition, and the deterministic machinery is retired**
-[author, 2026-09-01]. Two facts killed it. The candidate pool is a bundle the
+Selection is by recognition, and the deterministic machinery is retired. Two facts killed it. The candidate pool is a bundle the
 subject curates (§5.4), and a deterministic pick over an adversary-populated
 list is the adversary's pick with extra steps. And the determinism never served
 the parties present — it existed to prove the pick's regularity to a distant
 audience, who could only have checked it against the subject's full history as
 of the ceremony, which the bundle model and the privacy posture both withhold.
 The evaluation principle that was already true everywhere else (design §16.1)
-now governs selection too: **what protects a party is recognising who answered,
+now governs selection too: **what protects a party is recognizing who answered,
 not auditing how they were chosen.**
 
 ### 5.1 Who selects, and how
 
-**Each participant selects the other's verifiers**: the party who performs a
+Each participant selects the other's verifiers: the party who performs a
 selection is never the party it is about: from the counterparty's handed
 bundle (§5.4), by the selector's own knowledge, in descending order of
 trustworthiness:
@@ -2121,8 +2109,8 @@ trust horizon itself. Reachability is the **selector's own judgment over their
 own knowledge** — computed locally, provable to nobody, owed to nobody
 (design §1.1).
 
-**Where the initial bundles leave the criterion unmet, the parties go
-fishing: one candidate at a time, in turns** [author, 2026-10-11]. The
+Where the initial bundles leave the criterion unmet, the parties go
+fishing: one candidate at a time, in turns. The
 bundle is meant to be enough — a handful of prior counterparties from each
 side, of which two acceptable and available from each would do. Only where
 it is not, either party proposes one further introduction (§2.3) from its
@@ -2162,7 +2150,7 @@ intended.
 ### 5.3 Qualification
 
 **The bundle is introductions, and an introduction qualifies for *n* and
-the candidate pool when it verifies alone** [author, 2026-10-11]: its key
+the candidate pool when it verifies alone**: its key
 material is well formed, the material's hash is the locator's subject, and
 the locator's signature verifies under that material (§2.3). Nothing else
 is consulted — not the record of the meeting it stands for, which the
@@ -2179,7 +2167,7 @@ introduction does not say. Precisely:
   counterparties, deduplicated by keyhash.** Two introductions of one
   subject are one claim, the one with the greater counter in the same
   series standing (§2.3), and identities are the most the protocol can
-  count [author, 2026-09-03]: one person may hold several (design §13.7),
+  count: one person may hold several (design §13.7),
   so slot uniqueness is keyhash uniqueness, and the record claims no human
   independence the protocol cannot prove.
 - **No window.** An introduction carries no time, and which counterparties
@@ -2188,10 +2176,10 @@ introduction does not say. Precisely:
 
 ### 5.4 The candidate pool is the curated bundle
 
-**The bundle is the subject's to curate** [author, 2026-09-01]: any of its
+The bundle is the subject's to curate: any of its
 prior counterparties it chooses to name, **as introductions (§2.3), each
 carrying the most recent locator the subject holds for that party**
-[author, 2026-10-11] — not the position that party had when they met, and
+— not the position that party had when they met, and
 not a record of the meeting. The locator is the primitive for
 communicating about any identity, and the verifiers are what the bundle
 communicates: a counterparty is handed the people it may ask, with the key
@@ -2202,8 +2190,7 @@ its checks contributes nothing. **The subject's own position rides the
 intent beside the bundle** (§14.3.2), so each party leaves the ceremony
 holding the other's current locator, which is what it will hand onward.
 
-**The bundle has no protocol ceiling; its carriage does** [2026-09-02;
-author, 2026-09-30]. It rides the ceremony channel and is retained nowhere,
+The bundle has no protocol ceiling; its carriage does. It rides the ceremony channel and is retained nowhere,
 so what a client will hold is local resource policy, and truncation is a
 local act with a visible price, since it changes *n* and the candidate pool.
 What is bounded is each message that carries it: §14.3.2's `IntentExchange`
@@ -2216,19 +2203,19 @@ meant to suffice without being large** (§5.1): a party hands the few it
 is willing to name, and what the bundle leaves unmet is found one
 proposal at a time.
 
-**Understatement is free, and self-defeating rather than dangerous.** A subject
+Understatement is free, and self-defeating rather than dangerous. A subject
 who hands fewer introductions gets a smaller *n*, a smaller sample, and a
 record that advertises thinner corroboration. Overstatement is impossible,
 since every introduction must verify, and inventing one needs the invented
 party's signature. What protects the selector is **recognition, not
 completeness** (design §8.1.2): a pool holding nobody they know is worth what
-unrecognised history is worth, and a curated pool of strangers announces
+unrecognized history is worth, and a curated pool of strangers announces
 itself to the one party it is aimed at.
 
 ### 5.5 What the record carries
 
-**The record carries the responses gathered, and nothing defines which slots
-"should" exist.** An evaluator weighs the response count against §5.2's
+The record carries the responses gathered, and nothing defines which slots
+"should" exist. An evaluator weighs the response count against §5.2's
 criterion — knowing *n* is the subject's claim, and weighs each responder by
 their own recognition of them, which is the same act design §16.1 asks of every
 evaluator everywhere.
@@ -2244,7 +2231,7 @@ queries**:
   single verifier cannot occupy multiple slots. One identity answering once
   for each participant is two slots and valid.
 - **Each response carries the selector's claim of its basis**: field 10,
-  tier-aligned [author, 2026-09-03]: `0 met` (tier 1), `1 in-horizon`
+  tier-aligned: `0 met` (tier 1), `1 in-horizon`
   (tier 2), `2 reachable` (tier 3 or 4), `3 discretionary fill`. Met and
   merely-in-horizon are separately encoded because they are different
   security facts — sharing a position with somebody is not having met them
@@ -2258,24 +2245,23 @@ queries**:
   inconclusive, unavailable each fill a slot; content is evidence weighed by
   policy (design §16.1), never an input to structural validity.
 
-**There is no `pending` on the wire.** A reachable verifier that cannot
+There is no `pending` on the wire. A reachable verifier that cannot
 evaluate answers `unavailable`, under its own signature; an unreachable one
 answers nothing — nobody signs on an absent verifier's behalf. A reply that
 misses the ceremony resolves **privately to the participants** and is never
 retro-inserted: the record is immutable, and a responder who wants its late
 answer durable has §7.4's `LateResponse`.
 
-**`inconclusive` covers a failure to decrypt, and `no-match` never does.** A
+`inconclusive` covers a failure to decrypt, and `no-match` never does. A
 truncated or unauthenticated sealed capture tells the verifier nothing about
 the subject. **Reporting it as `no-match` would turn a corrupted store into
 adverse evidence**, which is the one outcome a storage fault must not produce.
-**An absent capture key is `unavailable`, not `inconclusive`** [2026-09-02,
-design §7.5.2's precedence]: withholding is the subject's deliberate act and
+**An absent capture key is `unavailable`, not `inconclusive`**: withholding is the subject's deliberate act and
 is deliberately indistinguishable from a verifier with no capture at all —
 `unavailable` is for evidence that never reached the comparison;
 `inconclusive` is for a capture in hand that could not be read, and it carries
 **basis 0 and the query's template version** — the attempted mechanism, not an
-assertion that comparison ran [2026-09-02].
+assertion that comparison ran.
 
 ### 5.6 Consent is signed over the query id
 
@@ -2283,8 +2269,7 @@ assertion that comparison ran [2026-09-02].
 the map of fields 1–5 and 7, hashed, then stored as field 6. Hashing a map that contains
 the hash is unconstructible.
 
-**The addressed verifier is inside the hash, deliberately** [author,
-2026-09-03]: field 7 names the one verifier this query may reach, the consent
+The addressed verifier is inside the hash, deliberately: field 7 names the one verifier this query may reach, the consent
 signs the id that names it, and a receiving verifier rejects a query not
 addressed to it before any processing. One consent per verifier follows —
 `query_id` differs per addressee, which is what makes the consent an
@@ -2292,7 +2277,7 @@ authorization instead of bearer paper. Witnesses must observe all
 participants; verifiers are drawn from a wider pool and need not, which is
 why the confinement sits here and not on the witness path.
 
-**The template version is inside the hash, deliberately**. The
+The template version is inside the hash, deliberately. The
 subject consents to a comparison, and *under which scheme* is part of what they are
 consenting to: a version outside the id could be altered after signing, so the
 subject would have countersigned a comparison and not the terms of it.
@@ -2305,7 +2290,7 @@ it, because the id commits to the query's full contents including the profile.
 Carrying the query itself would add up to 64 KB to a record with sixteen responses,
 for no verification benefit.
 
-**How the query reaches the verifier** [author, 2026-09-30]: the body
+How the query reaches the verifier: the body
 `[ VerificationQuery, COSE_Sign1, uint ]` — the query, the subject's consent
 beside it, never inside it, and the selector's `selection_basis` claim —
 rides the **end-to-end payload path** from querier to verifier, as plaintext
@@ -2318,15 +2303,15 @@ is a participant, answers on that session instead: request type 4 (§9.2)
 carries the same body and replies with the same response, and nothing
 descends past a serving node to a client attached to it (§7.7.2).
 
-**How consent reaches the verifier**: it is the second element of that body.
+How consent reaches the verifier: it is the second element of that body.
 Consent cannot be a query field: it signs
-`query_id`, which hashes fields 1–5 and 7, so placing it in the map it authorises would be
+`query_id`, which hashes fields 1–5 and 7, so placing it in the map it authorizes would be
 the §5.6 circularity again one level up. The verifier checks the consent against
 the query's own `query_id` before anything else; **a query arriving without consent
 is rejected**, which is what field 7's rule already required and the wire could not
 previously carry.
 
-**How `selection_basis` reaches the verifier** [2026-09-02]: the third element,
+How `selection_basis` reaches the verifier: the third element,
 a bare uint 0–3, the same closed enumeration field 10 carries and the same one
 design §8.1 names. Response field 10 is the selector's claim inside the
 verifier's signature, and no earlier element carried it — the specified
@@ -2336,22 +2321,21 @@ is the selector making the claim; the verifier echoes it into field 10 and
 signs the echo. The rotation form is untouched: there the verifier is its own
 querier (§4.1) and no type-4 request travels.
 
-**The querier a verifier limits and attributes is the party the transport
-authenticated, never one the request names** [2026-09-02]: field 2 MUST equal
+The querier a verifier limits and attributes is the party the transport
+authenticated, never one the request names: field 2 MUST equal
 the transport-authenticated peer on the stream carrying the query — or, on
 the end-to-end path, the sender the seal's tag attributed the message to
 (§7.8.1, design §14.2.4) — and a mismatch is rejected. Otherwise a request chooses its
 own rate-limit bucket.
 
-**The successful reply body is a single `VerifierResponse`** [2026-09-02],
+**The successful reply body is a single `VerifierResponse`**,
 framed as every reply is (§9.2). A malformed query — consent absent or
 failing, recomputed `query_id` mismatching, field 7 naming a different
 verifier — is answered by **closing the
 stream**: no error schema exists, and no signed response is fabricated for
 input that is not evidence.
 
-**A response about a subject is also delivered to that subject** [author,
-2026-09-03]: the verifier sends a copy of its signed `VerifierResponse` to the
+A response about a subject is also delivered to that subject: the verifier sends a copy of its signed `VerifierResponse` to the
 subject over the association the capture-key grant already establishes
 (§7.3, design §7.5.2). The subject consented to the query, so the copy
 disclosed nothing new, and it is what makes the finalization veto real: a
@@ -2359,32 +2343,30 @@ subject holding a response withholds its envelope signature from a proposed
 body that omits it (design §7.4.2). Suppression then requires both
 participants, and buys a visibly thin record (§5.2).
 
-**A claimed `met` the verifier's own records refute is answered `unavailable`**
-[author, 2026-09-03]: `met` names the selector's relationship to this
+A claimed `met` the verifier's own records refute is answered `unavailable`: `met` names the selector's relationship to this
 verifier, which the verifier can check locally: a false claim voids the
 selection premise, and a false `met` is the same as not available. No other
 basis value is verifier-checkable, and none is endorsed by answering: see
 field 10's carriage rule below.
 
-**Field 10 in the signed payload is carriage, not endorsement** [author,
-2026-09-03]: the verifier's signature binds the selector's claim against later
+Field 10 in the signed payload is carriage, not endorsement: the verifier's signature binds the selector's claim against later
 alteration — the `nominated_by` pattern, and policy MUST NOT weight the claim
 more heavily for sitting inside a verifier signature. Evaluation of the claim
 is the reader's, by their own recognition of the selector.
 
 ### 5.7 Who can verify what, the property is holder-relative
 
-**Validation is per-subject, and an evaluator can weigh only what it can
-recognise.** A record's two halves are independent: an evaluator who knows
+Validation is per-subject, and an evaluator can weigh only what it can
+recognize. A record's two halves are independent: an evaluator who knows
 some of subject A's responders and none of B's has learned something about A
 and nothing about B, and reports the two separately rather than collapsing
 them (§4.1's valid-versus-unverifiable discipline).
 
 **A stranger holding only the record can verify signatures, structure, consent
 and the bindings of §5.5, and can weigh nothing**, because weight comes from
-recognising responders (design §16.1), which no distant audience can do. That
+recognizing responders (design §16.1), which no distant audience can do. That
 is not a shortfall; it is the design's statement of who presence evidence is
-*for*: the people connected enough to recognise the people in it.
+*for*: the people connected enough to recognize the people in it.
 
 **The query also travels to its subject**, as plaintext kind 9 (§7.10.1),
 for the consent it needs before it is sent, and to no witness: the profile it
@@ -2395,7 +2377,7 @@ carries is for the one verifier field 7 names. The consent returns as kind 10
 
 ### 6.1 The catalog entry
 
-**A registration is the entry itself, signed.** There is no envelope and no
+A registration is the entry itself, signed. There is no envelope and no
 transaction around it: field 8's signature covers fields 1–7 and 9, and those are
 the same bytes a query reply returns. **One object, one signature, wherever it
 appears**, which is what lets a host store what it was handed and serve it
@@ -2452,7 +2434,7 @@ publisher can make specific enough to be checked socially, and no finer.
 **Unknown values are retained and surfaced, not rejected**, on §4.3's reasoning:
 rejecting an unfamiliar declaration would make every future value a flag day, and a
 client that cannot interpret one should show the user that a declaration exists and is
-unrecognised, which is more informative than absence.
+unrecognized, which is more informative than absence.
 
 **Four values, deliberately coarse.** A resource may be
 anything from a shared drive to a social network to a persistent agent, so its security
@@ -2470,7 +2452,7 @@ a matter between the owner and whoever relied on it.
 
 ### 6.2 Registering an entry
 
-**Submitting one: bidirectional request type 7.** A light client cannot serve
+Submitting one: bidirectional request type 7. A light client cannot serve
 its own catalog (design §11.5), so it hands the signed transaction to the node
 hosting it. Without a message for that, the single act which makes a resource
 discoverable would be the one thing an attached client cannot say to the node it is
@@ -2485,7 +2467,7 @@ ResourceRegistration = {
                      ;   (design §11.5). Absent leaves the host's existing rule
                      ;   for this resource in place — and on a FIRST
                      ;   registration, with no existing rule, the default is
-                     ;   `self`, the least-disclosing scope [2026-09-02]:
+                     ;   `self`, the least-disclosing scope:
                      ;   broader visibility is the owner's to request
   3: bstr .size 16   ; nonce, echoed in the reply
 }
@@ -2496,12 +2478,12 @@ ResourceRegistrationReply = {
 }
 ```
 
-**Failure signalling** [2026-09-02]: malformed framing or non-canonical CBOR
+**Failure signaling**: malformed framing or non-canonical CBOR
 resets the stream, §9.2's generic rule; a well-framed registration failing the
 owner-session binding, the entry's signature, or the one-owner-per-keyhash
 check is answered `refused` — the reply exists to carry exactly that answer.
 
-**A registration is complete in itself** [2026-09-02]: nothing structural
+A registration is complete in itself: nothing structural
 requires a local backend — a brokered resource's endpoint belongs to the
 external service, and any admission requirement beyond the checks here is host
 policy. A host refusing every entry that lacks a locally installed package
@@ -2546,7 +2528,7 @@ AbuseReport = {
 }
 ```
 
-**An abuse report has no carriage, and needs none.** It is created and consumed
+An abuse report has no carriage, and needs none. It is created and consumed
 at the owner's node (design §11.6) — signed because it is portable and durable, not
 because it traverses the network. **A registration is the opposite case** and that is
 why it has a request tag: an entry must cross from the owner who signs it to the host
@@ -2577,7 +2559,7 @@ CatalogReply = {
 }
 ```
 
-**Truncation must make progress, so selection is not free.** An answering node
+Truncation must make progress, so selection is not free. An answering node
 **orders qualifying entries by resource keyhash, then by owner keyhash, and returns
 the first 111**, and the continuation names the type of the first entry it withheld.
 Without an order, two queries could return the same 111 and the same hint forever.
@@ -2589,8 +2571,8 @@ nothing and keeps the order total even if that rule is ever relaxed.
 **A filtered query is answered from the same order**, so a type filter narrows the
 qualifying set and the asker makes progress within it.
 
-**The bound sits above the population, so truncation is the exception and not the
-mechanism.** A single answering node answers for at most **itself plus the ≤110
+The bound sits above the population, so truncation is the exception and not the
+mechanism. A single answering node answers for at most **itself plus the ≤110
 users it serves** (design §11.5, design §12.6.1), so a reply that truncates comes from a
 node holding more entries of one service type than it has owners to own them. The
 bound is per *answering node* and not per horizon — a trust horizon is larger (design
@@ -2611,12 +2593,12 @@ holds both facts already.
 **Carried on a bidirectional stream** (§9.2) tagged request type 5, a query per
 stream, with the reply closing it.
 
-**Inclusion in a truncated set is not a ranking.** The order below is by resource
+Inclusion in a truncated set is not a ranking. The order below is by resource
 keyhash — arbitrary, chosen because it is stable rather than because it is
 meaningful, so an asker must not read the first 111 as the most relevant 111.
 
-**Preserved unknown keys are bounded like anything else.** §1 requires unknown
-map keys to survive re-serialisation, which makes them attacker-supplied storage on
+Preserved unknown keys are bounded like anything else. §1 requires unknown
+map keys to survive re-serialization, which makes them attacker-supplied storage on
 a signed object a node retains — 16 per map and 1 KB per value. **Extension
 tolerance is not unbounded tolerance**, and a rule that admits arbitrary bytes into
 retained state is a denial-of-service surface however well-intentioned.
@@ -2626,31 +2608,31 @@ retained state is a denial-of-service surface however well-intentioned.
 control frames of §8.0 alike, and equally every unsigned family this chapter does
 not name: resolution, node-key and archive requests, grants and wrappers.
 
-**An asker outside the answering node's horizon is refused before the application
-reply.** Close the stream; do not return an empty `CatalogReply`. **An empty
+An asker outside the answering node's horizon is refused before the application
+reply. Close the stream; do not return an empty `CatalogReply`. **An empty
 reply is a true statement; nothing is visible to you, and it is the wrong one**,
 because it is indistinguishable from a node that hosts nothing, and it invites an
 asker to conclude the catalog was answered.
 
 ### 6.5 An entry's lifecycle
 
-**An entry is signed once, at registration, and that signature is reused for every
-answer.** No field varies per query, so re-signing buys nothing, and a
+An entry is signed once, at registration, and that signature is reused for every
+answer. No field varies per query, so re-signing buys nothing, and a
 per-answer signature would make an entry's bytes differ between askers, which
 defeats the attributability that signing is for.
 
-**A catalog entry is a query answer, not a propagated record.** A
+A catalog entry is a query answer, not a propagated record. A
 node asks an infra node within its horizon what it has; the infra node replies with
 the entries it **owns** and that the asker may see. **Nothing floods, nothing is
 cached authoritatively, and nothing needs invalidating.**
 
-**Concurrent re-registration is settled by the answering node, not by ordering.**
+Concurrent re-registration is settled by the answering node, not by ordering.
 Two registrations for one resource keyhash have no authoritative total order —
 nothing timestamps them. **The node holding the entry keeps whichever it applied
 last**, and since nobody else holds a copy there is nothing to reconcile; an owner
 who cares which won can query and see.
 
-**Re-registering a resource replaces the current entry.** An owner holds **one
+Re-registering a resource replaces the current entry. An owner holds **one
 current entry per resource**; a new registration for the same resource keyhash
 supersedes the previous one locally. **A registration is not archived**: design §10's archive advances on adoption, departure, disavowal, peering
 and presence, and a resource registration is none of those. The owner keeps a live
@@ -2658,13 +2640,13 @@ table of what it currently offers and answers from that; **nobody is required to
 keep a record of a resource they no longer run.** Nothing on the wire needs to
 express the replacement, because nobody else holds a copy to reconcile.
 
-**So there is no propagation lifecycle to specify, and no `seqno` or withdraw
-operation.** Those would exist to handle supersession, stale copies and competing
+So there is no propagation lifecycle to specify, and no `seqno` or withdraw
+operation. Those would exist to handle supersession, stale copies and competing
 registrations, and **none of those conditions arise**: the node holding the entry
 stops returning it, and the next query gets the truth.
 
-**An owner who is not the answering node still has to ask, and needs no new
-message.** It re-registers the resource with a requested `discover_scope` of
+An owner who is not the answering node still has to ask, and needs no new
+message. It re-registers the resource with a requested `discover_scope` of
 self, which no asker but the owner satisfies, so the entry stops being returned to
 anyone else. What
 remains is the host's own state to keep or drop, and no asker can distinguish an
@@ -2672,19 +2654,19 @@ entry withdrawn this way from one that was never registered. **Nothing preserves
 elsewhere**: a superseded registration is not archived, so a withdrawn resource
 leaves no durable record to be presented later.
 
-**Freshness is inherent rather than maintained.** Each answer is computed when
+Freshness is inherent rather than maintained. Each answer is computed when
 asked, by the party that knows.
 
 ### 6.6 The scope fields
 
-**`discover_scope` is no part of the entry.** It decides which entries an answering
+`discover_scope` is no part of the entry. It decides which entries an answering
 node returns to which asker — a filtering rule evaluated where the answer is
 composed, never read by the recipient, since receiving an entry is what qualifying
 looks like. Like the role table (design §11.4), it is local state, and carrying it *in
 an entry* would be telling the asker how they were selected. **It travels in one
 direction only**: an owner requests one at registration, above.
 
-**`connect_scope` remains and is advisory.** It lets a client show whether a
+`connect_scope` remains and is advisory. It lets a client show whether a
 connection is likely to succeed rather than presenting every entry identically. The
 owner decides at request time regardless (§11), so a client that ignores the field
 is wrong about presentation and never about access.
@@ -2702,7 +2684,7 @@ holding two such claims holds two claims, and **the resource keyhash is not a
 namespace anyone allocates.** Which one a reader acts on follows from whose catalog
 answered, and each answer came from a node the reader chose to ask.
 
-**One host may not serve two, and that is where the rule bites.** A
+One host may not serve two, and that is where the rule bites. A
 `ResourceRequest` names the resource and nothing else (§11), so a node holding two
 claims for one keyhash has nothing to choose between them with, and choosing wrongly
 applies one owner's membership and roles to the other owner's backend. **A host
@@ -2717,12 +2699,12 @@ resource's identity, which is the only assertion a catalog carries.
 
 ### 6.8 A scope the evaluator cannot compute
 
-**A scope the evaluator cannot compute is structurally valid and ineffective.** A decoder MUST NOT reject it.
+A scope the evaluator cannot compute is structurally valid and ineffective. A decoder MUST NOT reject it.
 
-**Rejection is wrong because validity is not local.** The same entry is valid for a
+Rejection is wrong because validity is not local. The same entry is valid for a
 node that can compute the position and not for one that cannot, so rejection would
 make structural validity depend on the reader's topology, and a node would reject an
-object its neighbour accepts. **Store it, forward it if the forwarding rule says to,
+object its neighbor accepts. **Store it, forward it if the forwarding rule says to,
 and grant nothing from it.**
 
 **No scope reaches outside the owner's trust horizon**, `list` included (design §11.4).
@@ -2731,8 +2713,8 @@ evaluator can see.
 
 ### 6.9 The catalog page
 
-**What the asker may use at this node, as the node says it** [author, 2026-11-23]:
-design §11.5's personalised page, served over the session, unsigned, and naming the
+What the asker may use at this node, as the node says it:
+design §11.5's personalized page, served over the session, unsigned, and naming the
 roles the asker holds. **A resource needs no `CatalogEntry` to be on it**: a package
 the node hosts reaches the people granted it by being granted, which is what makes
 the page the front door to a locally-hosted resource (`resource-requirements.md`
@@ -2758,8 +2740,7 @@ PageItem = {
   3: tstr .size (1..128),  ; a name to show it by: the instance name of the
                        ;   entry this node holds for it (§6.1 field 4),
                        ;   otherwise the name it was installed under
-                       ;   (`infra-client-requirements.md` §9.4) [author,
-                       ;   2026-11-26], and otherwise the authority it is
+                       ;   (`infra-client-requirements.md` §9.4), and otherwise the authority it is
                        ;   hosted under. Display only, as an instance name is
   4: [ * tstr .size (1..32) ]  ; the application roles the asker holds on
                        ;   it, at most 64 (`resource-requirements.md` §3):
@@ -2777,16 +2758,15 @@ per stream, the reply closing it. **An asker outside the answering node's horizo
 is refused as §6.4's is**: the stream closes, and no empty page is returned, an
 empty page being the true statement that nothing here is granted to the asker.
 
-**Fields 5 and 6 are what the resource last said of the asker** [author,
-2026-11-23]: the resource keeps the count, since the person reads in it, and tells
+Fields 5 and 6 are what the resource last said of the asker: the resource keeps the count, since the person reads in it, and tells
 its host the latest for each member it serves (`resource-requirements.md` §3.3),
 which replaces what it said before; the node keeps that and nothing earlier, and
 puts it on the member's page and no one else's. **Nothing waiting is field 5
 absent**, so a page has one encoding: a count of zero, or a line with no count, is
 malformed.
 
-**A node tells a member with a session that their page there changed, and
-nothing else** [author, 2026-11-23]: `PageChanged`, control frame type 9 on stream
+A node tells a member with a session that their page there changed, and
+nothing else: `PageChanged`, control frame type 9 on stream
 0 (§8.0), sent on each session the member holds when a resource they hold a grant
 on says something new of them. Its body is an empty map; what changed is on the
 page, which only the member may ask for, so a client receiving it asks for the page
@@ -2812,8 +2792,7 @@ CurrencyAttestation = {
   5: uint,             ; issuer role: 0 patron, 1 sibling (secondhand),
                        ;   2 grandpatron, 3 down-line member attesting its own
                        ;   ROOT's key: optional, an anchor-caching input
-                       ;   (design §12.7.2). NO THRESHOLD IS CARRIED [author,
-                       ;   2026-10-16] — field 7 is one signature, so a role-3
+                       ;   (design §12.7.2). NO THRESHOLD IS CARRIED — field 7 is one signature, so a role-3
                        ;   attestation is one party's claim about a key that is
                        ;   not its own. A reader wanting more than one voice
                        ;   weighs more than one attestation; a validator
@@ -2826,7 +2805,7 @@ CurrencyAttestation = {
                        ; inside design §5.1's post-quantum horizon. The key is
                        ; the issuer's node's delegated key (§8.2): issuance is
                        ; unattended and the instance holds no seed (design §23.3)
-                       ; [author, 2026-09-21]
+                       ;
   8: ? Delegation      ; the issuer's delegation naming the key field 7 was
                        ;   made under (§8.2). PRESENT iff field 7 is under a
                        ;   delegated key, which is every instance's case; ABSENT
@@ -2834,7 +2813,7 @@ CurrencyAttestation = {
                        ;   Outside the signature. The staple carries it because
                        ;   its relying party sits beyond the issuer's horizon by
                        ;   construction (design §12.6.5) and holds no flooded
-                       ;   delegation for it (§10.1) [author, 2026-09-21]
+                       ;   delegation for it (§10.1)
 }
 ```
 
@@ -2842,8 +2821,7 @@ Signed by the issuer. A verifier checks field 7 against the key field 8 names,
 and field 8 against the issuer's own key material; an attestation whose field 8
 names a key other than the one that signed field 7 is malformed.
 
-**Field 2 is what the issuer vouches is live, not an authority to select a key**
-[author, 2026-09-18]. The attestation confirms currency; it is not the
+Field 2 is what the issuer vouches is live, not an authority to select a key. The attestation confirms currency; it is not the
 participant-authenticated routing information design §12.1 confines to the
 participant, and it never binds an identity to a key on the issuer's signature
 alone. A relying party addresses a key it holds by participant-authored evidence:
@@ -2861,8 +2839,8 @@ consumer must be able to weight a secondhand attestation lower. Note the rule it
 encodes: attestations are **issued fresh, never extended stale.** There is no
 "extend" operation and no field for one, deliberately.
 
-**Field 5 is a claim, and a relying party counts an attestation only where its
-own evidence places field 6 in that role for field 1** [author, 2026-11-29]:
+Field 5 is a claim, and a relying party counts an attestation only where its
+own evidence places field 6 in that role for field 1:
 its own records of the subject's relationships where it holds any, and
 otherwise the subject's locator, walked from the anchor its introduction
 carries. The signature says who signed and nothing of where that party stands.
@@ -2874,7 +2852,7 @@ party's currency is design §12.6.5's to say.
 recipient verifies locally rather than querying. Genesis identities omit it
 entirely — currency is vacuous with no history.
 
-**The fallback query, for a staple that is absent or expired**.
+The fallback query, for a staple that is absent or expired.
 Bidirectional request type 8, addressed using the anchor and path the introduction
 already carries (design §9.0.2).
 
@@ -2893,24 +2871,24 @@ CurrencyReply = {
 }
 ```
 
-**An attestation asserts only that this identity is current in the issuer's
-subnet.** It never says a key was rotated, because **no party outside the
+An attestation asserts only that this identity is current in the issuer's
+subnet. It never says a key was rotated, because **no party outside the
 horizon is ever told that** (design §9.0): a rotation evaporates the old identity
 locally and instantiates a new one, and the inheritance is not exposed and could not
 be proved even upstream. To a distant caller a superseded locator is simply an
 address that stopped working, **with no explanation offered**.
 
-**So the answers are: an attestation, or nothing.** Code 1 says the responder
+So the answers are: an attestation, or nothing. Code 1 says the responder
 cannot issue rather than inventing one, silence says the responder was not reached,
 and a caller receiving neither **concludes nothing** — silence is not attestation,
 which is design §9.0.2's requirement that the two be distinguishable. No operation
 waits on the answer (design §12.6.5): the staple says whether the key a caller
-holds is confirmed current, never which key to address [author, 2026-11-29]
+holds is confirmed current, never which key to address
 and never what the caller may do.
 **What a caller can learn is a fork**: two patrons attesting competing claims is
 visible-but-unresolved, and that is the point (design §9.0.2).
 
-**Nothing is retained on either side.** The request is liveness class (design
+Nothing is retained on either side. The request is liveness class (design
 §15): answer it and discard it. **It is not archived** — design §10's archive is
 topology and presence, and a responder that logged these would hold a record of who
 was being introduced to whom, which is the exposure stapling exists to prevent.
@@ -2918,12 +2896,12 @@ Rate-limit per requester as with any other query.
 
 ### 7.2 Anchor table entry
 
-**An entry may only name a contactable infrastructure node.** Any ancestor may
+An entry may only name a contactable infrastructure node. Any ancestor may
 be *named* as an anchor in a locator (design §12.2), but an anchor **table** entry
 requires routable endpoints, so a locator naming a light-client anchor cannot enter
 this protocol — its holder must present one naming a reachable ancestor instead.
 
-**An unpinned anchor is never authenticated, and this is not trust-on-first-use.**
+An unpinned anchor is never authenticated, and this is not trust-on-first-use.
 The requester has a keyhash from the table and no key material —
 `AnchorEntry` carries neither, and **a keyhash cannot be checked against what the
 handshake presents.** An identity is SHA-256 of the *pair* (§1), while RFC 7250
@@ -2933,32 +2911,32 @@ the hash. This is the same impossibility §8.2 states for a sibling arriving wit
 next hop and `ServingInfra.key_material` the serving node, never the responder
 itself, so an anchor that refers you onward is never pinned at all.
 
-**It does not need to be, because a referrer's identity is not what protects you.**
+It does not need to be, because a referrer's identity is not what protects you.
 design §12.6.1: a referral cannot be falsified for impersonation, since the requester
 authenticates the *subject* it intended to reach and a wrong address produces a
 refused session rather than a silent misdirection (§9.1). A hostile chain costs a failed
 dial — denial, not misdirection, and design §18.4 prices the selective form. **Disclose nothing beyond the query itself** to a party you cannot
 authenticate.
 
-> **Why this differs from the sibling rule, which an implementer will notice.** §8.2
+> **Why this differs from the sibling rule.** §8.2
 > makes a sibling with no key material **UNUSABLE** rather than dialling it
 > unauthenticated. The cases are genuinely different: a sibling is a **destination**,
 > and its identity is the whole point of contacting it; an anchor returning a referral
 > is a **referrer**, whose identity is incidental to an answer validated by reaching
 > someone else. Do not "fix" the anchor case to match the sibling one.
 
-**Anchor entries are self-signed, and the signature is verifiable only by a party
-that already holds the anchor's key**: from having attached to it, or from a
+Anchor entries are self-signed, and the signature is verifiable only by a party
+that already holds the anchor's key: from having attached to it, or from a
 transaction naming it. An entry carries the *keyhash*, not the key, so **nothing in
 the entry lets a recipient check the signature on receipt, and resolution never
 supplies what would.**
 
-**So the signature gives retroactive attribution to a holder who has the key by other
-means, and nothing to anyone else.** Where it can be checked, a forged entry is
+So the signature gives retroactive attribution to a holder who has the key by other
+means, and nothing to anyone else. Where it can be checked, a forged entry is
 **attributable** rather than **prevented** — the gossip source that supplied it is
 identifiable. Where it cannot, a forged entry costs one failed dial.
 
-**The ingestion boundary must therefore be explicit.** An implementation that
+The ingestion boundary must therefore be explicit. An implementation that
 treats "present in the table" as "verified" while its ingestion path does not
 enforce that has a partition vulnerability with no visible symptom. State which it
 is: either entries are verified on acceptance — possible only where the key is
@@ -2971,8 +2949,7 @@ Freshness is by `seqno`, strictly greater `counter` to replace **within a series
 AnchorEntry = {
   1: keyhash,          ; 32
   2: [ 1*8 NetworkPoint ],
-                       ; §1's ceiling, stated here too — the earlier `+` left
-                       ;   this schema unbounded against the table. Publisher's
+                       ; §1's ceiling (1..8 entries). Publisher's
                        ;   preference order, as everywhere endpoints are listed
   3: uint,             ; subtree size. U64 RANGE, the design's ~4-byte sizing
                        ; arithmetic is a storage estimate, not a validity bound
@@ -3006,37 +2983,37 @@ KeyGrant = {
 }
 ```
 
-**Carried as payload, never as a record.** It travels over the end-to-end
+Carried as payload, never as a record. It travels over the end-to-end
 encrypted path (design §14.2.4), which authenticates the sender to the recipient
 and hides it from the transport. **It is never retained in the presence record and
 never propagates**: a grant is a momentary release, and an object that persisted
 would defeat the retention property the whole scheme exists for.
 
-**Field 1 disambiguates which capture.** A verifier who has met the subject several
+Field 1 disambiguates which capture. A verifier who has met the subject several
 times holds several sealed captures; **the grant names the one to open**: ordinarily the latest finalized eligible
 meeting in the committed history (§4.5), though which eligible capture to grant
 against is the subject's choice (design §7.5.2). Without field 1 the holder
 would guess.
 
-**Field 2 binds the grant to a query.** A grant arriving unattached to a query the
+Field 2 binds the grant to a query. A grant arriving unattached to a query the
 subject countersigned is an unsolicited key release, and a holder should treat it as
 malformed rather than as an invitation to open its store. **Arrival order is not
 guaranteed**: the grant and the query travel different paths, so a
 holder may buffer an unopened grant briefly awaiting its query: bounded and brief,
 since an indefinite buffer defeats the momentary-release property. The bound is
-local policy. **The authenticated sender MUST be the subject** [2026-09-02]:
+local policy. **The authenticated sender MUST be the subject**:
 the seed never leaves the subject, so a grant arriving from anyone else is
 replay or fabrication, and the holder rejects it. **Duplicates are ignored, and
 so is a differing second grant for a query already satisfied**: the first
 authenticated grant stands: one release, one answer. **A grant naming a record
-the holder does not hold yields `unavailable`** [2026-09-02]: there is nothing
+the holder does not hold yields `unavailable`**: there is nothing
 to compare, and nothing about the subject is thereby evidenced: the same
 posture as every other absence.
 
 ### 7.4 Late verifier response
 
-**A verifier response that arrives after finalization is carried as a standalone
-signed object referring to the record it supplements.** It is not an
+A verifier response that arrives after finalization is carried as a standalone
+signed object referring to the record it supplements. It is not an
 amendment — the record it names is immutable. On the end-to-end payload path
 it is kind 2 (§7.10.1).
 
@@ -3048,9 +3025,9 @@ LateResponse = {
 }
 ```
 
-**It does not amend the record it names.** A presence record is immutable and its
+It does not amend the record it names. A presence record is immutable and its
 `txid` fixes its content; this object sits beside it. **The record is unaffected**
-— it finalised with the responses that had arrived, its unanswered slots absent
+— it finalized with the responses that had arrived, its unanswered slots absent
 and visible (§5.5, §3.2). A late response is additional evidence an evaluator may
 weigh, never a change to what was decided, and never retro-inserted.
 
@@ -3059,7 +3036,7 @@ ceremony** — consent is the gate, there being no selected set to test against
 (§5.5). Otherwise anyone could attach unsolicited assertions to a record naming
 someone else.
 
-**Retention follows the record it supplements.** A `LateResponse`
+Retention follows the record it supplements. A `LateResponse`
 is evidence about one presence record; a holder keeps it while it keeps that record
 and discards it with them. **Saying no rule applies left it outliving the thing it
 describes**, which is how an attestation becomes an orphaned fact about a person.
@@ -3071,7 +3048,7 @@ Nothing obliges anyone to serve it.
 resources it hosts** (design §11.2.1). Carried separately rather than as a third
 envelope signer, because the adoption must not wait on a party who may be offline.
 
-**Issued by the grandpatron's node, not by its operator.** It says
+Issued by the grandpatron's node, not by its operator. It says
 *I am aware of this member and have added them to my tables*, and a node emits it
 under standing policy without interrupting anyone (design Appendix A). Nothing in it requires
 a human at the moment it is written; the deliberate act it acknowledges was the
@@ -3091,22 +3068,22 @@ SubtreeAck = {
                        ; describes, well inside design §5.1's horizon. The key
                        ; is the grandpatron's node's delegated key (§8.2), the
                        ; instance holding no seed (design §23.3)
-                       ; [author, 2026-09-21]
+                       ;
 }
 ```
 
-**Signed under the node's delegated key** [author, 2026-09-21]. The
+Signed under the node's delegated key. The
 acknowledgement is topology state and not a person's act, so the key that
 authenticates the node signs it. A receiver checks field 5 against the key the
 grandpatron's current delegation names, which it holds from the topology class
 (§10.1); one holding no delegation for that keyhash defers, as §10.1.1 has it
 defer for any signer whose key it lacks.
 
-**It attests membership of a subtree, not identity.** The adoption's own signatures
+It attests membership of a subtree, not identity. The adoption's own signatures
 carry identity. A verifier that treats a `SubtreeAck` as evidence about who someone
 *is* has misread it.
 
-**Acceptance by other nodes is policy, not obligation.** The patron's siblings, who hold it, may accept this — a grandpatron's
+Acceptance by other nodes is policy, not obligation. The patron's siblings, who hold it, may accept this — a grandpatron's
 sibling or the great-grandpatron never holds it (design §11.2.1.1) — in place of evaluating the node
 themselves, which is the point of it existing, and nothing here requires them to.
 Where accepted, the default is to allocate roles as to any subordinate in that
@@ -3115,23 +3092,22 @@ individuals (design §11.2.1).
 
 **Discard it when it lapses**, rather than holding a record of a relationship that
 has ended. The condition is visible in topology, so a holder can tell, and a
-retained lapsed acknowledgement is a durable statement that two parties were once
+retained lapsed acknowledgment is a durable statement that two parties were once
 connected, which is exactly what departure is supposed to end.
 
-**It lapses when the acknowledged relationship ends.** If the grandpatron disavows
+It lapses when the acknowledged relationship ends. If the grandpatron disavows
 the patron, or the patron departs, the acknowledgement describes a subtree the node
 is no longer in and confers nothing. **No revocation object is needed**: the
 condition it depends on is already visible in topology.
 
 **It travels in the topology class**, as `TopologyPush` body kind 3 (§10.1), pushed
 by the grandpatron's node as it issues it and forwarded under §10.1.1's rule, which
-carries it as far as the acknowledged node's own adoption travels [author,
-2026-09-22].
+carries it as far as the acknowledged node's own adoption travels.
 
 ### 7.6 Node endpoint record
 
-**How an infra node's address reaches the parties that must refer to it.** Modelled on `AnchorEntry` (§7.2), which is the anchor-table
-specialisation of the same object.
+How an infra node's address reaches the parties that must refer to it. Modeled on `AnchorEntry` (§7.2), which is the anchor-table
+specialization of the same object.
 
 ```
 EndpointRecord = {
@@ -3144,11 +3120,10 @@ EndpointRecord = {
 }
 ```
 
-**Published by infra nodes only.** A light client's endpoints arrive when it attaches
+Published by infra nodes only. A light client's endpoints arrive when it attaches
 (design §14.1.2) and it holds no static address; an infra node serves itself and
 never attaches, so nothing otherwise carries its address to its patron, and without
-it **the patron cannot refer** (design §12.6.1). **It also travels peer to peer**
-[author, 2026-09-29]: an instance sends its newest record to its peers on the
+it **the patron cannot refer** (design §12.6.1). **It also travels peer to peer**: an instance sends its newest record to its peers on the
 end-to-end channel, which is how a peering's snapshot of an address is kept
 current without reissuing the peering (§4.4).
 
@@ -3156,13 +3131,13 @@ current without reissuing the peering (§4.4).
 node's horizon and its patron with it. **It does not travel rootward** (§10.2):
 that a node runs at a position does, as a memo, and where it answers does not.
 
-**Self-signed, and the signature's value is the same one §7.2 states**: a recipient
+Self-signed, and the signature's value is the same one §7.2 states: a recipient
 holding no key material cannot check it on receipt, so it gives **retroactive
 attribution rather than prior authentication** — a node that reaches the address and
 obtains the key can confirm the record was genuine, and if it was not, knows **which
-neighbour handed it over**. That is the immediate authenticated hop and not the
+neighbor handed it over**. That is the immediate authenticated hop and not the
 origin: nothing on the wire carries a path, and a relay is indistinguishable from a
-publisher. It is enough, because the neighbour is the party you can stop listening
+publisher. It is enough, because the neighbor is the party you can stop listening
 to. That is worth having *here* and not in a referral: a
 flooded object passes through parties the recipient did not choose, where a
 `Referral` (§7.7.3) comes from the single party the requester is already talking to.
@@ -3170,7 +3145,7 @@ This is why §7.7.3's replies are unsigned and this record is not.
 
 **Freshness by `seqno`, strictly greater `counter` to replace within a series**, under §2.3's rule; across series they do not rank.
 **Publishing a changed endpoint list advances the counter**, and the list is
-ordered, so reordering alone is a change [2026-09-02]: field 2 carries
+ordered, so reordering alone is a change: field 2 carries
 preference, and any field-2 difference at an equal `seqno` would be exactly the
 equal-`seqno` disagreement the advance exists to prevent. That is what makes the
 new record replace the old rather than collide with it. **Republishing an unchanged list replays the record already held**
@@ -3178,7 +3153,7 @@ rather than consuming a number: reconciliation is a replay of the same frames
 (§10.1), and a fresh number over identical contents is freshness churn with nothing
 behind it.
 
-**One record per patron relationship** [2026-09-02]. The `seqno` is the
+One record per patron relationship. The `seqno` is the
 relationship line's (§2.3: one series per patron relationship, two patrons two
 series — design §19.4, P36), so a node bound under two patrons publishes one
 record per line, each carrying that line's own current `seqno`. A single
@@ -3187,12 +3162,12 @@ subnet, so it would never enter storage there, and a shared counter across
 subnets would disclose exactly the cross-subnet activity P36 exists to
 conceal. The lists may agree; nothing requires it, and each record is that
 line's own address claim — **partitioning records and locators between
-subtrees is the anticipated use** [author, 2026-09-02], not tolerated slack.
+subtrees is the anticipated use**, not tolerated slack.
 A holder proves each record against its own series
 chain, and holding one per proved series is the correct end state, not a
 conflict.
 
-**The list is in the publisher's preference order, and its entries are distinct.**
+The list is in the publisher's preference order, and its entries are distinct.
 A repeated `NetworkPoint` is malformed. The record is signed, so a decoder
 accepting a repetition another rejects splits the network on bytes rather than on
 meaning, and a repetition expresses nothing the order does not already say.
@@ -3212,13 +3187,13 @@ Encodes design §12.3's cases and design §12.6.1's self-routing.
 
 #### 7.7.1 Who sends a resolution request
 
-**A light client sends `ResolveRequest` to its serving infra node, not to the
-anchor.** Control traffic is always client-to-serving-node (design §14.1.1); a
+A light client sends `ResolveRequest` to its serving infra node, not to the
+anchor. Control traffic is always client-to-serving-node (design §14.1.1); a
 light client has no reason to hold a socket to an arbitrary anchor and often could
 not reach one. The serving node resolves on the client's behalf and returns the
 result.
 
-**But it is not restricted to its serving node** [author, 2026-10-05]: *a light
+But it is not restricted to its serving node: *a light
 client does not need its patron or infra node to address a distant node for which
 it holds a locator*. A client MAY put the request to any infra node whose address
 it already holds — the parties in its horizon that published an endpoint record
@@ -3235,17 +3210,17 @@ who the request is addressed to.
 
 #### 7.7.2 Descent is through infrastructure only
 
-**A path is not walked node by node.** Intermediate nodes may be light clients,
+A path is not walked node by node. Intermediate nodes may be light clients,
 which are neither always online nor independently reachable (design §12.6.1).
 Resolution therefore descends **only through infra nodes**, and terminates at the
 **serving infra node** for the target, the nearest infrastructure ancestor, which
 is the node the target attaches to (design §14.1.2).
 
-**The remaining path suffix is returned rather than traversed.** The serving node
+The remaining path suffix is returned rather than traversed. The serving node
 uses it to identify which of its attached clients is meant. This is what lets a
 path address a light client that nothing can route to directly.
 
-**Nothing descends past the serving node** [author, 2026-09-30]. Resolution
+Nothing descends past the serving node. Resolution
 yields an address; what is then said to the client behind it is payload, on
 the end-to-end path (design §12.6.3) — a verification query included (§5.6).
 No request type asks a serving node to carry a request onward to a client it
@@ -3287,7 +3262,7 @@ Referral = {
                              ;   reports failure instead
   4: ? KeyMaterial           ; so a requester with nothing pinned CAN authenticate
                              ;   the next hop (§9.1) — an option, not a
-                             ;   requirement [2026-09-02]: a hop without it is
+                             ;   requirement: a hop without it is
                              ;   still dialled, under the disclose-nothing rule
                              ;   below, because a referrer's identity is not what
                              ;   protects the requester. Only a terminal
@@ -3321,7 +3296,7 @@ authoritatively, **refers the requester onward**, or reports failure. It never c
 consumed-prefix state exists: each request carries its own anchor and full path, and
 every reply is interpretable without knowing what came before.
 
-**Each node interprets the path from its own position.** A request carries the
+Each node interprets the path from its own position. A request carries the
 anchor and the **full, unmodified path** every time; it holds no consumed-prefix
 field, and none is added. A node knows its own anchor-relative position, so it knows
 which portion of the path is still ahead of it. **Arrival is announced by the reply, not computed by the requester.** A `ServingInfra` answer says the resolution is done; no running total
@@ -3332,7 +3307,7 @@ checkable per referral: a referrer moves the requester strictly forward along
 the path and never claims progress past its end — `advances` MUST be ≥ 1, and a
 referral advancing past the path's end is malformed.
 
-**Why not carry the consumed prefix:** a field the requester computes and every node
+Why not carry the consumed prefix: a field the requester computes and every node
 must trust is state an intermediary could misreport. Deriving position from a node's
 own place in the tree removes the question.
 
@@ -3340,13 +3315,13 @@ own place in the tree removes the question.
 continues from there. A node may refer past several indices at once where it knows
 its own subtree.
 
-**Nothing polices referral content, because impersonation is self-detecting.** The requester
+Nothing polices referral content, because impersonation is self-detecting. The requester
 authenticates each endpoint against the keyhash it expects (§9.1), so a wrong
 address produces a refused session rather than a silent misdirection, and an
 intermediary misreporting progress buys only the same failed dial. What a false
 answer retains is denial (design §12.6.1, design §18.4).
 
-**The reply is not signed.** It conveys where to try next, and the requester
+The reply is not signed. It conveys where to try next, and the requester
 authenticates the endpoint it reaches by ordinary means at contact time (design
 §12.2, the anchor table is an index, not a credential store). A wrong or hostile
 reply causes a failed connection, not a false identity.
@@ -3367,12 +3342,12 @@ disagree about the same reply:
 | 2 | Temporarily unavailable | **Retry**, here or at another endpoint for the same node |
 | 3 | Refused by policy | **Terminal** for this requester. Retrying elsewhere may succeed, but not by repetition |
 
-**A locator whose anchor is absent from the local table is not resolvable by this
-node.** That is a caller-side condition, not a wire failure: no request is sent,
+A locator whose anchor is absent from the local table is not resolvable by this
+node. That is a caller-side condition, not a wire failure: no request is sent,
 because there is nowhere to send it. The caller needs an address for that anchor
 from some other source — an introduction, a cached entry, a peer's referral.
 
-**A stale locator is not repaired in transit; it fails.** A
+A stale locator is not repaired in transit; it fails. A
 resolution against a position the subject has left returns failure code 0 or 1, and
 the requester re-resolves from a higher anchor (design §12.3) or re-establishes
 socially (design §12.4). **No party redirects a resolution to a different position on
@@ -3382,7 +3357,7 @@ prevent, and removing forwarding removed the thing that needed the guard.
 **`seqno` comparison still governs locator freshness** wherever two locators for one
 subject are compared, **within a series**: strictly greater `counter` to replace, and
 equal `seqno` with different contents malformed rather than a tie to break, since a
-subject advances its own counter (§2.3). The aftermath is §10.1's [2026-09-02]:
+subject advances its own counter (§2.3). The aftermath is §10.1's:
 malformed names the pair, the holder retains neither as current and
 re-resolves — kept-because-it-arrived-first is not a freshness rule. **Two locators in different series do not
 rank**, and a reader holding both has learned nothing about which is current — it
@@ -3432,7 +3407,7 @@ NodeKeyBatchReply = [ 1*256 NodeKeyReply ]
                        ;   ascending keyhash order**, which is what associates
                        ;   a reply with its recipient — every reply echoes the
                        ;   one request nonce, so position is the association
-                       ;   [author, 2026-10-16]. A recipient the node could not
+                       ;. A recipient the node could not
                        ;   answer for carries its own failure code in field 3
                        ;   rather than being omitted, so the orders cannot
                        ;   drift apart
@@ -3445,35 +3420,33 @@ NodeKeyReply = {
 }
 ```
 
-**One key per recipient, rotated by the node** [author, 2026-11-19]. A node
+One key per recipient, rotated by the node. A node
 generates a key for each identity it serves, publishes its successor on its
 own schedule — one day as shipped (design §14.2.4.3) — and **holds each
 private half while any message sealed to it is queued**, deleting it when the
 last such message is removed (design §14.1.6). **It accepts a submission sealed
-to its newest key, and to the one before for a grace after the rotation**
-[author, 2026-11-19]: generous network latency, thirty seconds as shipped,
+to its newest key, and to the one before for a grace after the rotation**: generous network latency, thirty seconds as shipped,
 its own to change. A sender refused for a stale key fetches the newest and
 seals again.
 
-**A requester is not named, and the node answers whoever asks** [author,
-2026-11-19]. A fetch is made under a transport key minted for it (§9.1) and
+A requester is not named, and the node answers whoever asks. A fetch is made under a transport key minted for it (§9.1) and
 not the requester's identity's, so a node learns that somebody wants to write
 to one of its subordinates and not who: design §14.2.2 states why. A node
 answers only for recipients it serves, and a key is not consumed by being
 served, so there is nothing a requester can deplete.
 
-**The two request forms are structurally distinct, so a serving node need not
-infer intent.** A `NodeKeyBatchRequest` naming a population is visibly a
+The two request forms are structurally distinct, so a serving node need not
+infer intent. A `NodeKeyBatchRequest` naming a population is visibly a
 sweep; a `NodeKeyRequest` naming one recipient is visibly targeted (design
 §14.2.4.5). **Asking implementations to make fetches "independent of intent"
 would state a property no observer could check**: the fact of a fetch is
 shared, the motive behind it is not (design §1.1). Making the shapes differ
-replaces an unverifiable behavioural claim with a visible one.
+replaces an unverifiable behavioral claim with a visible one.
 
 #### 7.8.1 The seal
 
 **Each half is an X-Wing encapsulation** (`draft-connolly-cfrg-xwing-kem`,
-revision -11) [author, 2026-11-20]:
+revision -11):
 ML-KEM-768 and X25519 under X-Wing's combiner, which is the transport's pair
 of primitives in a KEM's shape. A sender holding the recipient's encryption
 key `R` and the node's key `N`, numbered `n`:
@@ -3497,15 +3470,14 @@ SealedBody = [
   keyhash,             ; the sender
   tstr .size (1..64),  ; the sender's alias: DISPLAY ONLY, as §7.11's, and
                        ;   shown as unverified wherever the tag is not
-                       ;   checked [author, 2026-11-19]. With field 1 it
+                       ;   checked. With field 1 it
                        ;   is the header that indexes a thread, two
                        ;   senders of one alias kept apart by the keyhash
-                       ;   [author, 2026-11-20]; neither is an address
+                       ;; neither is an address
   Card / Introduction / nil,
                        ; the sender's own card (§2.4), on its messages to
                        ;   this recipient until it has had a reply from it,
-                       ;   and nil from then [author, 2026-11-20,
-                       ;   2026-11-25]. Its introduction (§2.3) where it
+                       ;   and nil from then. Its introduction (§2.3) where it
                        ;   holds no record of where its anchor answers and
                        ;   so can compose no card: the two are told apart
                        ;   by their length, five elements and four
@@ -3522,7 +3494,7 @@ field-3 key (§2.5) and the recipient's, info `rhtn/1:seal-auth` ‖ sender
 keyhash ‖ recipient keyhash. **Either party computes the same key**, so the
 tag convinces the recipient and proves nothing to anyone else.
 
-**An exchange that comes out all zero is refused** [author, 2026-11-28]. A
+An exchange that comes out all zero is refused. A
 field-3 key of low order gives that exchange whatever the other party's
 secret is, so the tag key between its holder and anyone is one a third party
 computes, and a tag under it says nothing of who sealed. A sender MUST NOT
@@ -3536,7 +3508,7 @@ already holds for field 1, or from the one field 3 carries, inside its card or
 alone, which MUST hash to field 1 and verify as §2.3 requires, a card as §2.4
 requires; the tag MUST verify under it. **A body that does
 not open, or whose tag fails, is discarded** and contributes nothing. **The
-card is what lets a stranger be answered** [author, 2026-11-25]: *"cold calls
+card is what lets a stranger be answered**: *"cold calls
 are expected behavior from any user holding your card."* A recipient that takes
 the sender as a contact takes the card's anchor with it, its key material and
 where it answers, as it takes a card handed over at a meeting (§2.4), so its
@@ -3553,7 +3525,7 @@ submitted again (§7.8), so a replay opens once.
 **No signature, deliberately.** A signature would make every message a
 portable proof of what its sender said, which design §14.2.4.2 declines;
 authentication is classical where confidentiality is post-quantum, accepted
-there [author, 2026-11-19].
+there.
 
 ### 7.9 Archive fetch
 
@@ -3562,7 +3534,7 @@ disclosable fields may be revealed or withheld, withholding is visible in the di
 list, and the record verifies either way. **This is the only fetch path with a use for
 location**, so it is the only one where the choice carries information (§4.5.2).
 
-**A patron given an archive head (§4.1 field 7) walks backward from it.** Doing
+A patron given an archive head (§4.1 field 7) walks backward from it. Doing
 that one record per round trip would be prohibitive, so fetching is batched.
 
 ```
@@ -3601,16 +3573,16 @@ ArchiveEntry = PresentedRecord / Envelope
                        ;   presentation, so the two need no discriminator
 ```
 
-**The ceremony's bundle is not this type.** It hands introductions (§2.3,
+The ceremony's bundle is not this type. It hands introductions (§2.3,
 §5.4), and a fishing proposal is one of those (§7.10.2); a presented record
 reaches a counterparty's device by no ceremony path.
 
-**Paginate by re-requesting with field 2 set to the previous reply's field 4.**
+Paginate by re-requesting with field 2 set to the previous reply's field 4.
 A holder may refuse a request or return fewer records than asked for; **a short
 reply is not evidence of a short archive**, and a patron must not treat it as
 truncation.
 
-**The requester verifies the structure itself, and order is no part of it.**
+The requester verifies the structure itself, and order is no part of it.
 Every returned record must be named either by the requested frontier or by a
 back-pointer of another record in the batch, and every back-pointer naming
 nothing in the batch must appear in field 4. The check is reachability, which is
@@ -3628,7 +3600,7 @@ batch, matching the archive-reference bound it replaces.
 
 ### 7.10 What a client hands its serving node
 
-**Three things a light client cannot do for itself.** It cannot hold its own
+Three things a light client cannot do for itself. It cannot hold its own
 mail, be woken by a service it is not connected to, or hold its own profile
 where a stranger can fetch it. Each is an act the node it is already attached to performs on its
 behalf, and each needs a message. **Said of one session**: a client holds
@@ -3639,7 +3611,7 @@ catalog registration, its own request type and says why: without a message,
 the one act that matters would be the one thing an attached client cannot say,
 and every implementation would invent its own.
 
-**Three request types, not one submission carrying a kind** [2026-09-13]. The
+Three request types, not one submission carrying a kind. The
 request table is explicit for every other message and a kind tag inside a body
 is the sender-supplied discriminator §10.1 refuses for pushes, for the same
 reason: it is state every receiver must trust before it knows what it is
@@ -3686,49 +3658,48 @@ SubmissionReply = {            ; the answer to any of the three
 }
 ```
 
-**A withdrawal is field 2 absent, and fields 3, 4 and 5 absent with it.** An
+A withdrawal is field 2 absent, and fields 3, 4 and 5 absent with it. An
 endpoint's keys and lapse describe an endpoint; carrying any of them without one
 would be a shape with no meaning, and a decoder rejects it. **An endpoint
 arrives with both its keys**, for the same reason in the other direction: the
 body is encrypted to field 3 before it is posted and the post is signed with
 field 5, so an endpoint missing either is an endpoint nothing can be sent to.
 
-**Field 5 is why an endpoint is not a bearer capability.** Without it the post
+Field 5 is why an endpoint is not a bearer capability. Without it the post
 carries no sender identification, the push service accepts one from anybody,
 and the URL alone is enough to ring the doorbell of whoever holds it; with it,
 only a party the client handed the key can. **It is the client's key and not
-the node's** [author, 2026-11-06]: the seed lives on the client, the
+the node's**: the seed lives on the client, the
 subscription is bound to the key the client derived, and every node serving
 that client signs identically — so the key says nothing to the service about
 which node rang, and a client re-deriving it can ring its own doorbell when its
 node is gone (design §14.1.5).
 
-**The subject of a publication is the sender, and the node checks it.** A
+The subject of a publication is the sender, and the node checks it. A
 profile names its subject and is signed by it, and a node takes one only from
 the authenticated requester it names — **for a subnet's profile too**, whose
 subject is the party signing it: that the signer is the subnet's root is a
 convention the node does not check (§7.11). A wake registration is the
 session's own, and carries no subject at all.
 
-**A relay submission is answered before the message is delivered, not after.**
+A relay submission is answered before the message is delivered, not after.
 The answer says the node took it, which is the same promise design §14.1.6's queue
 makes; delivery is the node's problem from that moment, and a sender that
 waited for delivery would be waiting on a party that may be offline for days.
 **The node refuses one for a recipient it holds no record of**, which is the
 distinction design §7.4.3 draws between offline and unknown, **and one sealed
 to a node key it no longer accepts** for that recipient, which the sender meets
-by fetching the newest (§7.8). **It is taken from nobody the node can name**
-[author, 2026-11-19]: a sender submits under a transport key minted for the
+by fetching the newest (§7.8). **It is taken from nobody the node can name**: a sender submits under a transport key minted for the
 submission (§9.1), so the node holds a recipient, a size and a time, and the
 sender's card is inside the seal (design §14.2.2).
 
-**A wake registration with no endpoint withdraws.** Opting out must be as
+A wake registration with no endpoint withdraws. Opting out must be as
 sayable as opting in, and a client that has stopped wanting a doorbell should
 not have to wait for the endpoint to lapse. **A node keeps at most one per
 relationship**, replaces it on re-registration, and forgets it when the
 relationship ends.
 
-**The reply carries the nonce and a code and nothing further.** A client learns
+The reply carries the nonce and a code and nothing further. A client learns
 that its node took what it said; the node discloses nothing about the other
 clients it serves, and a refusal names no reason, since every reason it could
 give is about capacity or about somebody else.
@@ -3745,8 +3716,7 @@ RelayedPayload = [             ; what a node delivers for a submission
 ]
 ```
 
-**The node hands over the shared secret and not its key** [author,
-2026-11-19], so each delivery opens one message and no other, on a session the
+**The node hands over the shared secret and not its key**, so each delivery opens one message and no other, on a session the
 transport already encrypts (§9.1). It hands every message it holds to any
 device that proves the identity, or presents a delegation under it (§8.2), and
 names no sender, since it knows none.
@@ -3762,14 +3732,14 @@ which starts its thirty days, and nothing per device.
 
 **Two carriages, one plaintext.** A message through the recipient's node is a
 `SealedBody` (§7.8.1), which carries the sender, its introduction until it has
-had a reply [author, 2026-10-30], the kind and the bytes, so that a first
+had a reply, the kind and the bytes, so that a first
 message to a party that holds nothing of the sender is attributed on arrival.
 A message on the direct path (design §12.6.3) is `uint kind || bytes` on a
 connection whose transport is end to end between the two parties, each
 authenticated by its identity key or a delegation under it (§9.1), and needs
 no seal of its own.
 
-**A kind tag in front of the plaintext, and nothing else** [2026-09-30]. Once
+A kind tag in front of the plaintext, and nothing else. Once
 a message is opened, its kind is a deterministic CBOR uint. Protocol objects
 ride beside application payload, and the tag is how a recipient tells them
 apart. It is inside the seal or the end-to-end transport, so it is the
@@ -3797,7 +3767,7 @@ before attribution.
 | 15 | `BackPointers` (§7.10.2) | Each signer to the proposer (§3.1) |
 | 16 | `ProposedBody` (§7.10.2) | Proposer to every signer |
 | 17 | `SigningReply` (§7.10.2) | Each signer to the proposer |
-| 18 | `Envelope` (§3), the finalised record | Proposer to every signer |
+| 18 | `Envelope` (§3), the finalized record | Proposer to every signer |
 | 19 | `AdoptionDirection` (§7.10.2) | Between the two parties arranging an adoption after the record |
 | 20 | `WitnessEngagement` (§7.10.2) | A participant to a witness it nominates, with the intent, before the counterparty has accepted anything (design §7.1 item 1) |
 | 21 | `ExchangeTrace` (§7.10.2) | The nominating participant to its own nominees: the optical exchange's shape as it happens, and the ceremony-id when the transcript confirmation fixes it (design §7.1 item 3) |
@@ -3815,14 +3785,14 @@ before attribution.
 | 33 | `TransferOffer` (§7.10.4) | The new patron to the node: the adoption offered on that block |
 | 34 | `TransferAccept` (§7.10.4) | The node back, signed for: what the new patron needs to build the body |
 | 35 | `TransferBody` (§7.10.4) | The new patron to the node: the adoption body and its two envelope entries |
-| 36 | `TransferRecord` (§7.10.4) | The node to its new patron: the finalised adoption |
+| 36 | `TransferRecord` (§7.10.4) | The node to its new patron: the finalized adoption |
 | 37 | *withdrawn 2026-12-01* — was `GrandpatronNotice`, dropped before release; the number is not reused | — |
 
 An unknown kind is application payload to a recipient that does not know it,
 and a kind whose body does not decode is dropped by the recipient that
 opened it: the sender is attributed, and the message is not evidence.
 
-**Kinds 9 to 18 are the ceremony's conversation** [author, 2026-10-02]:
+Kinds 9 to 18 are the ceremony's conversation:
 everything the two participants and their witnesses say to one another after
 the local exchanges (§14.3). **Kinds 20 to 24 are its opening** [author,
 2026-10-19; 25 retired 2026-10-24]: what a participant and its own nominees
@@ -3830,13 +3800,12 @@ say to one another from the intent, and the one exchange the prune needs
 between the participants themselves — sent before the four-minute window opens, which is why they are
 their own kinds rather than early uses of the ten.
 
-**Kinds 15 to 19 also arrange a two-signature transaction after the record**
-[author, 2026-10-16]. An adoption (§4.1) and a peering (§4.4) each carry two
+Kinds 15 to 19 also arrange a two-signature transaction after the record. An adoption (§4.1) and a peering (§4.4) each carry two
 signatures and each rests on a meeting, so the two parties settle one *after*
 the record they rest on: the party being adopted states which way it runs and
 what series it can enter (kind 19), each signer sends its own back-pointers
 (kind 15), the proposer shows the body (kind 16), each signer answers (kind
-17), and the proposer hands back the finalised envelope (kind 18). **Nothing
+17), and the proposer hands back the finalized envelope (kind 18). **Nothing
 new is needed for the body, the signatures or the record**: those four kinds
 were never the presence ceremony's alone, and what distinguishes a presence
 record's proposal is a disclosure set that only a presence record has. A
@@ -3850,15 +3819,15 @@ go first, before any query, so a witness holds the ceremony before anything
 else of it arrives and can attribute what follows. A witness's answer (kind
 13) goes to the two participants the request named, since a witness knows no
 other witness until the body names them — and the request carries both
-participants' introductions (field 6) [author, 2026-11-15], because a
+participants' introductions (field 6), because a
 witness holds a locator for the side that nominated it and nothing of the
 other side's, which nothing before the request has carried to it; the proposer attributes each answer
 to the side whose nominee list names that witness, the answer itself naming
-nobody. The proposed body and the finalised record (kinds 16 and 18) go to
+nobody. The proposed body and the finalized record (kinds 16 and 18) go to
 every signer: the counterparty and the witnesses that answered yes. **The
 initiator proposes**: both intents carry which side began (§14.3.2), so the
 two agree on the proposer without a message. Which verifier was selected needs
-no kind of its own: the subject learns it from kind 9. **Who hears the opening** [author, 2026-10-19]. The engagement, the trace
+no kind of its own: the subject learns it from kind 9. **Who hears the opening**. The engagement, the trace
 and the standdown (kinds 20, 21 and 24) go from a nominator to its **own**
 nominees alone — never to the counterparty, who is watching the exchange
 itself, and never to the other side's nominees, whom the sender cannot yet
@@ -3874,8 +3843,7 @@ a witness only from the two participants the request named — and takes kinds
 20, 21 and 24 only from the party that engaged it**; from anyone
 else these kinds are application payload from a stranger, and are dropped.
 
-**Which interface each leg takes is decided by who the recipient is**
-[author, 2026-10-05], and the table's "Between" column is where to read it
+**Which interface each leg takes is decided by who the recipient is**, and the table's "Between" column is where to read it
 off:
 
 | Recipient of the leg | Interface | Envelope |
@@ -3883,16 +3851,16 @@ off:
 | The co-present **counterparty**, for every one of kinds 9 to 19, 22 and 23 it is sent | The local interface of §14.1, on the bearer the shell chose (§14.3.1) | The plaintext below, sealed under the local session (§14.3.2) and listed in §14.2 as a carriage |
 | A **witness**, a **nominee** or a **verifier**, for every kind any of them is sent | The end-to-end payload path (§7.8, design §14.2.4), reached through that party's own locator and its upstream node | This section's plaintext in a `SealedBody` through that node, or on the end-to-end transport of a direct path (design §12.6.3) |
 
-**The plaintext is the same object either way**: `uint kind || bytes`, built
+The plaintext is the same object either way: `uint kind || bytes`, built
 once and then either sealed under the local session or sent on the
 payload path, so the two interfaces carry one encoding and a shell has one
 set of structures to implement. **Nothing here is a different message for
 being carried differently**, and the kinds' meanings, the "who hears what"
 rules above and §7.10.2's structures are untouched by the split.
 
-**Why the counterparty's leg leaves the payload path.** Sealing to a peer
+Why the counterparty's leg leaves the payload path. Sealing to a peer
 needs the key its node holds for it, and fetching one needs a node, so
-while every leg travelled this path a ceremony between two co-present devices
+while every leg traveled this path a ceremony between two co-present devices
 could not finish without the participants' own infrastructure — which is the
 suppression design §6.4 holds that no party can perform on another's client.
 A witness's leg still needs a node, and that is a different node: the
@@ -3974,8 +3942,7 @@ WitnessRequest = {
                        ;   and what the witness watched under the handle is
                        ;   what it may later sign
   6: [ 2 Introduction ] ; both participants (§2.3), in field 2's order,
-                       ;   each hashing to its entry there [author,
-                       ;   2026-11-15]: a witness holds a locator for the
+                       ;   each hashing to its entry there: a witness holds a locator for the
                        ;   participant that nominated it and nothing of the
                        ;   other's, and its answer and all that follows go
                        ;   to both; one whose halves disagree is malformed
@@ -4001,7 +3968,7 @@ ProposedBody = {
                          ;   root before signing. PRESENT IFF field 1 is a
                          ;   presence record: §4.5.1's slots are a presence
                          ;   record's, and an adoption or a peering body has
-                         ;   none to commit to [author, 2026-10-16]
+                         ;   none to commit to
 }
 
 AdoptionDirection = {  ; kind 19. **What only the other side can state**,
@@ -4046,13 +4013,13 @@ SigningReply = {
 **No value names waiting.** A witness whose four minutes have not passed, or
 which has not yet seen the by-products of the steps it was sent, sends no
 `SigningReply` until it has (design §7.1; `light-client-requirements.md`
-§1.2) [author, 2026-10-08]: its answer to the request acknowledged the
+§1.2): its answer to the request acknowledged the
 ceremony, its signature is its readiness, and the proposer's wait on an
 unanswered signer (§7.10.1) covers the interval.
 
 #### 7.10.3 What peers exchange on contact
 
-**Between peers and nobody else** [author, 2026-10-24]. Kinds 26 to 29 are
+Between peers and nobody else. Kinds 26 to 29 are
 taken from a party the recipient holds a peering record with (§4.4) and
 dropped from anybody else: what a peer holds for a peer is the one thing an
 acquaintance does not get (design §6.3). A client reaches for its peers on a
@@ -4060,8 +4027,7 @@ clock of its own and when its network comes back, and on each contact sends
 its current locator (kind 26), the peering record itself (kind 30), asks for
 what the peer holds of it (kind 28) and deposits a fresh blob where its
 dataset moved (kind 27); the peer answers the request with the blob it holds
-(kind 29). **Kind 30 is the one taken from a party that is not yet a peer**
-[author, 2026-10-30]: a client restored from its phrase holds no record of
+(kind 29). **Kind 30 is the one taken from a party that is not yet a peer**: a client restored from its phrase holds no record of
 anybody, and the record naming the two of them, verified under its own
 material and the sender's — which the sender's first message carried
 (§7.10.1) — is what makes the sender a peer, after which kinds 26 to 29 are
@@ -4097,7 +4063,7 @@ and the view kept beside them, never a sealed capture of somebody else and
 never the identity. A holder that is asked for a blob it does not hold
 answers nothing, and a requester hearing nothing knows only that.
 
-**Kinds 27 and 29 travel on the direct path only** [author, 2026-10-25]. A
+Kinds 27 and 29 travel on the direct path only. A
 blob is ordinarily larger than one request frame (§9.2's 256 KiB), a relay
 submission is one request frame, and a serving node's mailbox holds mail
 (design §14.1.6); so a deposit or a return for a peer no direct path is
@@ -4106,7 +4072,7 @@ a relay. Kinds 26, 28 and 30 are small and go either way.
 
 #### 7.10.4 What a transfer asks of three people
 
-**A transfer is three people's act** (design §6.2) [author, 2026-11-28]: one
+**A transfer is three people's act** (design §6.2): one
 patron's person proposes, the other patron's agrees, and the node's signs the
 adoption offered or does not. Every ask waits at the serving node of the party
 it is for with the rest of what is queued there, and is answered when that
@@ -4130,7 +4096,7 @@ again.
 - **A refusal is silence.** A person who declines drops the ask and nobody is
   told; a party hearing nothing knows only that, as §7.10.3's requester does.
 
-**Every party checks the move by its own view before it acts or agrees**: the
+Every party checks the move by its own view before it acts or agrees: the
 node, the former patron and the new patron each inside the others' horizons
 (design §6.2); the statement verifying over the node, the former patron and the
 new patron (§4.1); the former patron having adopted the node and not disavowed
@@ -4233,7 +4199,7 @@ ProfileReply = {
 }
 ```
 
-**One per (subject, subnet, kind), the latest by publication time.** A node keeps the
+One per (subject, subnet, kind), the latest by publication time. A node keeps the
 newest it has taken and serves a profile without field 8 to anyone who asks, as
 it serves its node keys (§7.8): a profile is published to be read, and the fetch
 is a metadata event of the same weight as a node-key fetch, which is to say none
@@ -4261,10 +4227,10 @@ near a node-key fetch in cost, and which design §3.3's horizon of 221 multiplie
 
 **Not something the node does on a client's behalf**, which is what §7.10
 collects, and so not a member of that family. This is the other direction: a
-client telling the node what its own horizon is, so the node can recognise a
+client telling the node what its own horizon is, so the node can recognize a
 member when it connects and know where that member sits.
 
-**Why it is told rather than replayed.** A node learns topology from
+Why it is told rather than replayed. A node learns topology from
 transactions it judges against its own reach (§10.1.1), and an empty node
 cannot be taught that way: the records that would bring a subject inside the
 horizon are refused for being outside it. A party replaying its own
@@ -4272,8 +4238,8 @@ transactions at a node that has none is the deadlock, and a subnet that
 formed with no node — every member's records held by the members alone — can
 reach a node no other way.
 
-**An assertion is not a transaction and carries no signature.** It is
-authorised by the connection it arrives on and bounded by where its sender
+An assertion is not a transaction and carries no signature. It is
+authorized by the connection it arrives on and bounded by where its sender
 sits, and it is **evidence of nothing**: a row binds a member for the
 purposes of serving it, and does not weigh as an edge (design §16.2's
 standing is computed from evidence, which this is not). A node that holds
@@ -4290,7 +4256,7 @@ its own downline and cannot name a party in a subnet it does not root. The
 sender is the keyhash the connection bound (§9.1), never a field in the body,
 so a row needs no signature for that test to mean something.
 
-**One row per request, for two reasons.** A horizon of design §3.3's 221
+One row per request, for two reasons. A horizon of design §3.3's 221
 members carrying `KeyMaterial` each would pass §9.2's request-frame bound, and
 a row refused for one member must not take the others with it.
 
@@ -4315,17 +4281,17 @@ HorizonAssertion = {           ; request type 15
 }
 ```
 
-**A retraction is fields 1 to 4 and 5 true, and nothing else.** It must
+A retraction is fields 1 to 4 and 5 true, and nothing else. It must
 remain readable by an implementation that does not know this version's row:
 two operators' nodes will not run the same build, and a member who has left
 must be removable by the older of them. **The counter outlives the row it
 removed**, or an assertion still in flight from another of the asserter's
 devices would bring the member back.
 
-**Field 10 is what a keyhash cannot replace.** A keyhash is taken over both
+Field 10 is what a keyhash cannot replace. A keyhash is taken over both
 keys (§1.1) and a handshake presents the classical one (§9.1), so a node
 resolves a connection by comparing the presented key against material it
-holds. A row without it names a member that node can never recognise.
+holds. A row without it names a member that node can never recognize.
 
 **Not read-only** (§9.2): it changes state at the node.
 
@@ -4333,7 +4299,7 @@ holds. A row without it names a member that node can never recognise.
 
 ### 8.0 Control frame framing
 
-**Stream 0 carries length-delimited, type-tagged frames.** Without this two
+Stream 0 carries length-delimited, type-tagged frames. Without this two
 implementations cannot parse each other at all.
 
 ```
@@ -4345,7 +4311,7 @@ frame = u32-be length || deterministic CBOR of [ uint frame_type, body ]
 decimal implementer and the boundary frames would divide the two.
 
 **A declared length above the bound is a protocol error, and it ends the
-session** [2026-09-02]; this sits *below* the malformed-frame rule, not under
+session**; this sits *below* the malformed-frame rule, not under
 it. A malformed body inside a bounded frame costs at most that frame to discard
 and the session survives; a length out of contract is a violation of the framing layer
 itself, and skipping it would mean streaming an attacker-declared volume
@@ -4359,12 +4325,12 @@ through the very ceiling that exists to bound the receiver's buffer.
 | 4 | `SiblingUpdate` |
 | 5 | `TopologyPush` (§10.1) |
 | 6 | `TopologyMemo` (§10.2) |
-| 7 | `Delegation` (§8.2): a delegated peer's first frame on a connection that opens no session [author, 2026-09-21] |
-| 8 | `Reopen` (§8.2): a node's operator giving a sealed package its key [author, 2026-11-22] |
-| 9 | `PageChanged` (§6.9): the member's page at this node has changed [author, 2026-11-23] |
-| 10 | `BoardPost` (§10.3): a post on the subnet's board [author, 2026-11-23] |
+| 7 | `Delegation` (§8.2): a delegated peer's first frame on a connection that opens no session |
+| 8 | `Reopen` (§8.2): a node's operator giving a sealed package its key |
+| 9 | `PageChanged` (§6.9): the member's page at this node has changed |
+| 10 | `BoardPost` (§10.3): a post on the subnet's board |
 
-**Topology framing belongs on stream 0 and not on a bidirectional stream.** Both are unsolicited pushes with no reply, so neither is a request; and
+Topology framing belongs on stream 0 and not on a bidirectional stream. Both are unsolicited pushes with no reply, so neither is a request; and
 the extension posture decides it. An unknown control frame is **skipped** and the
 session survives, which is the correct outcome for gossip carrying a class the
 receiver does not implement. An unknown request type on a bidirectional stream is
@@ -4377,12 +4343,12 @@ a receiver can skip one it does not understand; tearing down the connection inst
 would make every future frame type a flag day. This is the same extension posture
 as unknown capability parameters (§8.1).
 
-**A malformed control frame of a known type is discarded whole, and the session
-survives** [2026-09-02]. A control frame is unsolicited information with no
+A malformed control frame of a known type is discarded whole, and the session
+survives. A control frame is unsolicited information with no
 reply channel, so there is nothing to answer and nothing to abort; a single
 corrupted frame is indistinguishable from loss, and closing an authenticated
 session over what loss would have cost nothing is a self-inflicted outage.
-§8.2 states the two instances this generalises — a malformed heartbeat counts
+§8.2 states the two instances this generalizes — a malformed heartbeat counts
 as absence, a malformed `SiblingUpdate` is ignored whole with the previous
 list standing, and the rule holds for every control frame, `TopologyPush`
 included: discard, hold what you held, let reconciliation or the next frame
@@ -4390,7 +4356,7 @@ repair it.
 
 ### 8.1 Capabilities
 
-**Modelled on QUIC transport parameters** (RFC 9000), which are already the
+**Modeled on QUIC transport parameters** (RFC 9000), which are already the
 transport underneath this.
 
 ```
@@ -4411,14 +4377,14 @@ capability, so two implementations would agree on names and disagree on every id
 this specification defines, `example.com/fast-sync` for anyone else. **The name is
 the registration**, and the id is a function of it.
 
-**No authority assigns anything and no document is consulted before shipping.** A
+No authority assigns anything and no document is consulted before shipping. A
 central registry would be the obvious alternative and is refused for the reason
 central anything is refused here: it makes an experiment wait on someone else, and
 it is a coordination point the design otherwise does without. Collision requires two
 *different names* hashing to the same 64 bits, a birthday bound around 2^32
 distinct capabilities, which this ecosystem will not approach.
 
-**Cost, accepted: an unknown id is opaque forever.** With a registry it could be
+Cost, accepted: an unknown id is opaque forever. With a registry it could be
 looked up. Here a debugging session facing an unfamiliar capability learns only
 that it exists, which is what an implementation does with it anyway, since unknown
 parameters are ignored. An implementation wanting to be diagnosable should publish
@@ -4438,7 +4404,7 @@ batch a peer will serve (§7.9),
 what it will accept as a resolution referral depth (§7.7). A bitfield could express
 none of these, and would cap the space at 64.
 
-**Absence of a capability is never a connection failure.** Parameters set limits;
+Absence of a capability is never a connection failure. Parameters set limits;
 they do not gate the session. Two peers operate within what both support, and a
 client whose serving node is older stays attached with fewer features. Failing the
 attach instead would turn ordinary version skew into a **connectivity** problem —
@@ -4458,9 +4424,9 @@ recognise.** That is checkable by anyone: send one and observe whether the sessi
 continues. An implementation that rejects it has failed observably, so this
 obligation is enforced by every peer that greases.
 
-**The reference implementation sends one greased parameter per session: a random
-64-bit id and a value of 8 random bytes.** Any length within the value bound
-works; a fixed shape is given so the reference behaviour is reproducible and so a
+The reference implementation sends one greased parameter per session: a random
+64-bit id and a value of 8 random bytes. Any length within the value bound
+works; a fixed shape is given so the reference behavior is reproducible and so a
 greased parameter is not itself distinguishable by its size.
 
 **Sending is not a MUST, because nothing could check it.** An unassigned id is
@@ -4470,7 +4436,7 @@ randomly-chosen 64-bit id with a random value per session**, and a session eithe
 visibly contains such a parameter or does not — presence is the evidence, not a
 declaration.
 
-**The incentive is what makes this work, not the wording.** An implementation that
+The incentive is what makes this work, not the wording. An implementation that
 never greases is relying on other implementations to keep the tolerance path
 exercised on its behalf. That works while most do it and fails quietly when they
 stop, at which point the extension mechanism this exists to protect is already
@@ -4491,8 +4457,8 @@ tolerated and by having endpoints set them unpredictably, the point being to kee
 the ignore-unknown path exercised **in production**, not only in a test suite that
 nobody runs against a five-year-old peer.
 
-**For a protocol expecting to add capabilities over years, this is the difference
-between an extension point and a comment claiming one exists.** It costs a few
+For a protocol expecting to add capabilities over years, this is the difference
+between an extension point and a comment claiming one exists. It costs a few
 bytes per session and is the only mechanism here whose value is entirely in the
 future.
 
@@ -4549,7 +4515,7 @@ AttachAck = {
   4: uint,             ; messages queued for this client AT THE RESPONDING NODE,
                        ;   counting those newer than Attach field 5: what
                        ;   this device will be handed (§7.10);
-                       ;   U64 RANGE [2026-09-02] — stated so no implementation
+                       ;   U64 RANGE — stated so no implementation
                        ;   narrows it by inference. Advisory. In a degraded session this cannot include
                        ;   the dark patron's mailbox — siblings hold no queue
                        ;   state (design §14.1.6) — so a failover value is
@@ -4565,16 +4531,16 @@ AttachAck = {
                        ;   `Attach` field 1 names, the newest in that
                        ;   relationship. PRESENT where this node is that
                        ;   identity's patron and the slot is still its own
-                       ;   [author, 2026-11-20], and where its patron is a
+                       ;, and where its patron is a
                        ;   party holding a slot under this node that runs
-                       ;   no node of its own [author, 2026-11-25]
+                       ;   no node of its own
   8: ? [ 1*256 keyhash ]
                        ; the packages this node hosts whose storage is
                        ;   sealed and closed (`infra-client-requirements.md`
                        ;   §9.4), ascending and distinct, at most 256 named
                        ;   at a time. PRESENT only where `Attach` field 1
                        ;   names this node's own operator and one is closed
-                       ;   [author, 2026-11-22]; nobody else is told which
+                       ;; nobody else is told which
                        ;   packages are sealed
 }
 
@@ -4593,9 +4559,7 @@ Reopen = {             ; control frame 8, from the operator's client on the
                        ;   else: its handshake pinned the node's key under
                        ;   the operator's delegation at the address their
                        ;   records name, so an image served at any other is
-                       ;   never given one [author, 2026-11-22: "to prevent
-                       ;   the replay of resource data from an image not
-                       ;   served at the designated endpoint"]. A node takes
+                       ;   never given one. A node takes
                        ;   it only from its operator and only for a package
                        ;   installed sealed, and discards it otherwise
 }
@@ -4604,7 +4568,7 @@ device = bstr .size 32 ; the raw public key a device presents in a handshake
                        ;   (§9.1): its delegated transport key, or the
                        ;   identity's classical component for a device that
                        ;   holds the seed. A device is named by nothing else
-                       ;   [author, 2026-09-22]
+                       ;
 
 Delegation = {
   1: bstr,             ; the transport key this delegation names: the 32-byte
@@ -4614,14 +4578,14 @@ Delegation = {
                        ;   unattended, a subtree acknowledgement (§7.5) and a
                        ;   currency attestation (§7.1), never a transaction that
                        ;   advances an archive, which is a person's act under the
-                       ;   identity key (design §23.3) [author, 2026-09-21]
+                       ;   identity key (design §23.3)
   2: keyhash,          ; the delegating identity. Who the holder speaks as on
                        ;   this connection, and the keyhash the receiver already
                        ;   holds a pin for
   3: timestamp,        ; not_before, seconds since the Unix epoch (§1)
   4: timestamp,        ; not_after. EXACTLY 48 HOURS after field 3: 172,800
                        ;   seconds, and a decoder refuses any other difference
-                       ;   as malformed [author, 2026-09-16, 2026-09-21]. The
+                       ;   as malformed. The
                        ;   window is the whole of this credential's revocation
                        ;   story — no list to consult, no responder to ask,
                        ;   which is deliberate (design §12.6.5) — and a window
@@ -4635,15 +4599,14 @@ Delegation = {
 }
 ```
 
-**An attach speaks for a device, and a subject's several devices attach as
-several sessions** [author, 2026-09-22]. The key the handshake presented names
+An attach speaks for a device, and a subject's several devices attach as
+several sessions. The key the handshake presented names
 the device (§8.2's `device`), whether the delegated key or the seed-holding
 device's own; a node serving a subject holds one session per device, and one
 queue and one series of node keys for the subject, whose mail any of those
 sessions collects (§7.10, design §14.1.6).
 
-**An attach is answered with the record that placed its identity** [author,
-2026-11-20]. Field 7 is what a device restored from the phrase takes its place
+An attach is answered with the record that placed its identity. Field 7 is what a device restored from the phrase takes its place
 from (design §23.3): an adoption both parties signed, so the device verifies
 both signatures, that field 1 is its own identity and field 2 the node it
 attached to, and holds field 3 as its position under that node, believing the
@@ -4653,8 +4616,7 @@ identity's patron nor serving it as the next paragraph has it, a sibling
 answering in failover among them, sends none, and that silence says nothing;
 the patron's silence says the identity no longer holds its slot there.
 
-**And a member the node serves from above is handed theirs** [author,
-2026-11-25]. Where the identity's patron holds a slot under this node and runs
+And a member the node serves from above is handed theirs. Where the identity's patron holds a slot under this node and runs
 no node of its own, nobody else is there to answer, so this node sends the
 adoption that patron and the identity signed, which it holds as the record in
 force for that relationship (`infra-client-requirements.md` §4.3); where two such
@@ -4667,8 +4629,8 @@ that patron carries (§4.1 field 5) in the replay an attach brings (§10.1.3),
 and is checked then. From such a node silence in mode 0 says nothing, and
 silence in any other mode drops what was held from it.
 
-**A receiver checks field 1 against the key the handshake actually presented and
-refuses the session if they differ.** That check is the whole of what makes a
+A receiver checks field 1 against the key the handshake actually presented and
+refuses the session if they differ. That check is all that makes a
 delegation non-transferable: it is public, it travels on every handshake, and an
 actor replaying a captured one cannot complete a handshake under the key it
 names. A receiver also checks the window against its own clock and checks that
@@ -4676,8 +4638,7 @@ field 2 is the keyhash it meant to reach. **The signature is hybrid because the
 delegating identity is, and a classical-only delegation is malformed**: it would
 be the one forgeable link in an otherwise hybrid chain.
 
-**The clock check carries a leeway, and the leeway is the receiver's**
-[author, 2026-09-21]. A receiver accepts a delegation whose window contains its
+The clock check carries a leeway, and the leeway is the receiver's. A receiver accepts a delegation whose window contains its
 own clock within a leeway either side, `not_before - leeway <= now <=
 not_after + leeway`, to absorb latency and the difference between two clocks;
 the leeway is configurable on the receiving side with a default of 10 seconds,
@@ -4687,31 +4648,31 @@ peer may have rolled over to its next credential between the two checks.
 Credentials in a run are contiguous, each `not_before` equal to the previous
 `not_after`, so at a boundary the leeway is what lets either be presented.
 
-**One transport key serves a whole run.** The instance mints its own keypair and
+One transport key serves a whole run. The instance mints its own keypair and
 sends the public half to its operator's client, which signs every credential of
 the run over it; the private half never leaves the instance, which is the
 OpenSSH shape and the reason only a public key crosses the provisioning
-channel [author, 2026-09-21]. The credentials rotate; the key does not until the
+channel. The credentials rotate; the key does not until the
 instance is re-provisioned, and the instance is trusted with it for the run,
 which is what makes a receiver's cache against the transport key good for the
 run's length.
 
-**A verified delegation is cached against its transport key.** It is hybrid and
+A verified delegation is cached against its transport key. It is hybrid and
 so costs 3,373 bytes (§12), and it arrives on every handshake of a window that
 is measured in months, so a receiver that re-verifies per connection pays that
 repeatedly for an answer that cannot have changed.
 
-**The delegation is also a topology-class object** [author, 2026-09-21]. An
+The delegation is also a topology-class object. An
 instance pushes each credential as it comes into force, under §10.1's
 forwarding rule, so every node in its horizon holds the key its
-acknowledgements are signed under without having handshaken with it. A holder
+acknowledgments are signed under without having handshaken with it. A holder
 keeps one delegation per delegating keyhash, the newest by field 3, and drops
 the rest: it is current state, never a history of which keys a node has used.
 Where the verifier sits outside the horizon, the object carries the delegation
 itself (§7.1 field 8).
 
 **A delegated peer presents its delegation before anything else on every
-connection** [author, 2026-09-21], so that §9.1's bind does not depend on a
+connection**, so that §9.1's bind does not depend on a
 session being opened. A dialler outside the instance's horizon holds its
 `KeyMaterial` from a referral and no delegation, and a request-only connection
 carries no attach; the delegation therefore comes first, from the peer itself.
@@ -4756,7 +4717,7 @@ Heartbeat = {
                        ; (§9.2), and a shared sequence is unimplementable:
                        ; neither peer can know the interleaving order. Each side
                        ; gap-detects the other's sequence alone — FOR
-                       ;   INFORMATION, NEVER FOR LIVENESS [2026-09-02]: any
+                       ;   INFORMATION, NEVER FOR LIVENESS: any
                        ;   valid beat carrying a counter not yet seen resets
                        ;   the liveness clock, and failover is driven by three
                        ;   missed INTERVALS, not by counter arithmetic. An
@@ -4822,21 +4783,21 @@ send the next failover to peers of a node the client is not talking to.
 `AttachAck` carries the sibling list **when there is one**: a
 client cannot discover failover targets after its serving node is already dark.
 
-**Field 2 is optional because it must be.** §1 forbids encoding an empty
+Field 2 is optional because it must be. §1 forbids encoding an empty
 array, and an infra node with a single child (a perfectly legal topology) has no
 siblings to list. Absence means no siblings.
 
-**The serving node determines the mode; the client is told.** A client
+The serving node determines the mode; the client is told. A client
 attaching to a sibling sits two hops away in topology the sibling holds within
 its horizon, and one attaching to the node above (design §14.1.2) sits beneath
 another infrastructure node that node holds, so *"am I the nearest
 infrastructure node on this client's patron chain?"* answers the question
-without anything on the wire [author, 2026-11-17]. `AttachAck` field 1 exists because **the client may not
+without anything on the wire. `AttachAck` field 1 exists because **the client may not
 know**: one whose serving node changed (its patron grew into infra, say) can
 believe it is reaching its primary when it is not. The determination belongs with
 the node that has authority over its own subtree.
 
-**`Attach` carries no client-asserted serving node.** design §14.1.2's *"must be
+`Attach` carries no client-asserted serving node. design §14.1.2's *"must be
 explicit"* is a **user-interface** obligation, below, not a wire one.
 
 **Heartbeat units are seconds** and the counter is per-session. Both were bare
@@ -4873,13 +4834,13 @@ intervals**, where:
 sibling of its serving node, then the serving node's own serving node (design
 §14.1.2).
 
-**Failover applies to a primary that is already dark, not only to one that dies
-mid-session.** The three-missed-intervals rule presupposes an established
+Failover applies to a primary that is already dark, not only to one that dies
+mid-session. The three-missed-intervals rule presupposes an established
 session; a client whose serving node is unreachable at attach time uses its cached
 sibling list immediately. Otherwise the list — pushed precisely because it cannot
 be discovered once the node is dark — would be unusable in the case it exists for.
 
-**There is no `AttachNack`, and refusal is carried as a QUIC close code.** A node refusing an attach by policy closes the connection with
+There is no `AttachNack`, and refusal is carried as a QUIC close code. A node refusing an attach by policy closes the connection with
 **application close code 1 (`refused`)** in CONNECTION_CLOSE. A client seeing it
 MUST treat the refusal as **that node's answer, not that endpoint's** — its other
 addresses will say the same, which gives `light-client-requirements.md`'s existing
@@ -4887,7 +4848,7 @@ retry floor the carrier it lacked. Every other outcome — any other close code,
 reset, timeout, no valid `AttachAck` — is an **endpoint** failure: the client tries
 the remaining candidates in the order received, and when all fail it is disconnected
 and a later fresh attach begins with the primary again. **Two scope rules for
-the refusal itself** [2026-09-02]: a primary's refusal does **not** open
+the refusal itself**: a primary's refusal does **not** open
 sibling failover — the failover triggers are unreachability at attach and the
 three-missed-intervals rule, and a refusal is an answer, not an outage, so
 siblings are not a channel for overriding it. And during failover, one
@@ -4908,7 +4869,7 @@ benefit. The rule sits on the server because that is where it is checkable. **It
 one instance of §9.2's general rule** — anything replayable that changes state waits
 for the handshake, and `Attach` is named here because this is where it arrives.
 
-**The cached sibling list should survive restart.** It is replaced by any
+The cached sibling list should survive restart. It is replaced by any
 `AttachAck` or `SiblingUpdate` and otherwise persists; an in-memory-only client
 loses failover exactly when a crash coincides with its serving node being down.
 
@@ -4926,49 +4887,49 @@ reachability is only a hint about when to attempt delivery.
 
 ### 9.1 Handshake and hop authentication
 
-**QUIC with TLS 1.3, key exchange group `X25519MLKEM768`.** This is the deployed
+QUIC with TLS 1.3, key exchange group `X25519MLKEM768`. This is the deployed
 industry-standard hybrid rather than anything invented here: classical X25519
 composed with ML-KEM-768, so the connection survives either primitive failing.
 **ML-KEM-768 is the profile parameter set**, matching ML-DSA-65's security level;
 naming the family without choosing a set is not implementable.
 
-**Peer authentication uses raw public keys (RFC 7250), not X.509.** Identities here
+Peer authentication uses raw public keys (RFC 7250), not X.509. Identities here
 are keyhashes, not certificate subjects, and there is no certificate authority to
 issue or validate chains.
 
 **A peer presents one raw key**, since RFC 7250 carries one SubjectPublicKeyInfo
 and an identity here is a *pair* (§2.2): the classical component of its own
 identity, or a delegated transport key that identity signed for a window (§8.2).
-The dialling party checks that key against the keyhash it intended to reach, and
+The dialing party checks that key against the keyhash it intended to reach, and
 any of three binds it: the key is the classical member of the `KeyMaterial`
 pinned for that keyhash; a delegation from that keyhash naming it is already held
 from the topology class (§10.1); or the peer presents that delegation first on
 the connection (§8.2), in the attach where there is one and as a control frame
-where there is not [author, 2026-09-21]; **or, on the direct path, the peer
+where there is not; **or, on the direct path, the peer
 presents its introduction (§2.3) first on the connection and the recipient's
-policy admits a cold call** (§7.10.1) [author, 2026-10-30] — the material's
+policy admits a cold call** (§7.10.1) — the material's
 classical member is the key presented, the recipient takes the party as it
 takes any cold call, and the key binds by the pin from then. A connection on
 which none holds is refused, whether or not it would have opened a session,
 **with one exception: a connection to a node under a transport key minted for
 it**, which binds to no keyhash, carries a node-key fetch or a relay
-submission and nothing else (§7.8, §7.10) [author, 2026-11-19]; any other
+submission and nothing else (§7.8, §7.10); any other
 request on it is refused.
 
-**Control streams on the direct path** [author, 2026-10-30]. Payload travels
+Control streams on the direct path. Payload travels
 on unidirectional streams as before, one message each. A bidirectional stream
 is a control stream, and its first byte says which: **2**, the dialler's
 `Introduction` (§2.3), presented first on a dial, which the recipient answers
 with one byte, 1 where it took the party or needed nothing and 0 where it did
-not. **The introduction is all a direct path needs** [author, 2026-11-19]: the
+not. **The introduction is all a direct path needs**: the
 transport is end to end between the two parties (§7.10.1), so nothing is sealed
 on it and no key material beyond the introduction is asked for. This is what
 lets two parties speak with no node asked, and a client restored from its phrase be reached and restored by a
 peer that dials it at its last address with nothing between them (design
 §6.3).
 
-**The post-quantum component authenticates nothing at the transport layer, and does
-not need to.** design §5.1's rule is that an object may use the classical
+The post-quantum component authenticates nothing at the transport layer, and does
+not need to. design §5.1's rule is that an object may use the classical
 component alone where its relevance expires before the post-quantum horizon, and
 a session's authenticity expires with the session. Confidentiality is separately
 post-quantum via the key exchange group.
@@ -5042,19 +5003,19 @@ no continuation to preserve.
 | 16 | `CatalogPageRequest` (§6.9) |
 | 17 | `BoardRequest` (§10.3), read-only |
 
-**The reply carries no type tag and is framed identically otherwise**: the same
+The reply carries no type tag and is framed identically otherwise: the same
 `u32-be` length prefix and CBOR body. It answers a request whose type the requester
 chose, on a stream it opened, so a tag would restate what the requester already
 knows.
 
-**One request frame per stream, and the requester half-closes after it.** The
+One request frame per stream, and the requester half-closes after it. The
 stream *is* the request, so a second frame has nothing to be: a responder processes
 the first and treats anything after it as a stream failure. **A responder does not
 wait for the half-close before answering** — a requester waiting for the answer
 before closing and a responder waiting for the close before answering would
 deadlock, and nothing else in the framing chooses between them.
 
-**Where a malformed frame stops being answerable.** Until the array header and
+Where a malformed frame stops being answerable. Until the array header and
 the `request_type` are readable, the receiver does not know what it is holding, so
 there is nothing to answer in and the stream fails. **Once the type is known, a
 defect in the body is that type's business** and is answered in that type's own
@@ -5079,7 +5040,7 @@ this rule's other instance, on the other stream class.
 - Connection migration relied upon for mobile IP change; 0-RTT resumption for
   reattachment, which permits a lazy heartbeat and saves battery
 
-**NAT traversal for the payload path only**. Control traffic
+NAT traversal for the payload path only. Control traffic
 needs none: clients dial outward to their serving infra node at a static IP, and
 infra nodes dial each other directly.
 
@@ -5095,8 +5056,8 @@ meeting that, but **neither guarantees failure** (RFC 8445).
 
 ### 10.1 The push frame and the forwarding rule
 
-**design §15 defines the classes and the patterns; this section says what carries
-them.** *Flood-within-horizon* and *push near, redirect far* are
+design §15 defines the classes and the patterns; this section says what carries
+them. *Flood-within-horizon* and *push near, redirect far* are
 named and reasoned about across rotation (design §9.0.2), peering (design §6.3)
 and the endpoint records of §7.6. Until now none of them said what was sent, on
 what stream, or how a receiver decided whether to forward. **A policy is not a
@@ -5116,7 +5077,7 @@ record, its own delegation as each credential comes into force (§8.2). **Within
 pusher is the party whose position the object describes and the object is signed by
 that party. It is not an assertion about anyone else's topology.
 
-**This governs origination, not relaying.** A node forwarding a
+This governs origination, not relaying. A node forwarding a
 stored object under the rule below is ordinarily *not* a party to it, and reading
 the paragraph above as a rule on every sender would stop each flood at its first
 relay. The distinction costs nothing, because **a relay changes nothing**: it
@@ -5125,13 +5086,13 @@ the origin is the one the next receiver checks.
 
 #### 10.1.1 The forwarding rule: forward if and only if you stored it
 
-**A node stores a topology-class transaction when its subject falls within that
+A node stores a topology-class transaction when its subject falls within that
 node's own `h_store`; a node forwards a stored transaction to every adjacent node
-except the one it arrived from.** There is no hop count, no TTL and no reach
+except the one it arrived from. There is no hop count, no TTL and no reach
 field.
 
-**Adjacent means the authenticated sessions you already hold by virtue of a topology
-relationship**: your patron and your subordinates where sessions with them exist,
+Adjacent means the authenticated sessions you already hold by virtue of a topology
+relationship: your patron and your subordinates where sessions with them exist,
 your peers (design §6.3), **your serving node, and the clients attached to you**
 (design §14.1.2). It is not a set to maintain; it is the
 sessions the node has anyway, which is the same move the duplicate rule makes with
@@ -5144,36 +5105,35 @@ enter it**, and must not: type is not a function of position — a node becomes 
 by launching and signing an infra instance, without moving (design §12.6.1), so a
 rule phrased on type would go stale on an act that changed no topology at all. It is
 the same reason a locator does not encode type. Leaving adjacency unstated would let two conforming nodes store the same
-objects and deliver them to different neighbourhoods, which shows up as a permanent
+objects and deliver them to different neighborhoods, which shows up as a permanent
 gap rather than as an error.
 
-**The subject is the node whose position the transaction changes**: the adopted or
+The subject is the node whose position the transaction changes: the adopted or
 departing node, the disavowed subordinate, the node whose series a reissue
 starts (§4.6, field 1 — the patron countersigns but it is the node's line that
-changes) [2026-09-02], the delegating keyhash of a `Delegation` (§8.2, field 2),
+changes), the delegating keyhash of a `Delegation` (§8.2, field 2),
 and — for a peering, which has two —
 either endpoint, so the transaction is in range if either is. Reading the
 *issuer* as the subject would put a patron's adoption of a distant node in range of
-everyone near the patron, which is not whose neighbourhood changed.
+everyone near the patron, which is not whose neighborhood changed.
 
 **Stored means verified.** A node forwards what it stored, so storing an object
 it could not verify would make it an amplifier for whatever an authenticated
-neighbour cared to send. A transaction whose signer's key material the node lacks is
+neighbor cared to send. A transaction whose signer's key material the node lacks is
 §3.4's *neither verified nor rejected*: hold it, fetch the key, and let it enter
 storage and propagation when it verifies. **An `EndpointRecord` is the exception the
 design already states** — self-signed by a party the receiver may hold no key for,
 and accepted as gossip precisely so that reaching the address is what confirms it
 (§7.6). **A `Delegation` is stored when its hybrid signature verifies under the
-delegating keyhash's material and replaces any earlier one held for that keyhash**
-[author, 2026-09-21]: it is state, not a transaction, advances no archive, and a
+delegating keyhash's material and replaces any earlier one held for that keyhash**: it is state, not a transaction, advances no archive, and a
 holder keeps the newest by `not_before` alone. **A `SubtreeAck` is stored when its
 signature verifies under the key its grandpatron's held delegation names (§7.5)
 and the adoption it acknowledges is held**, deferred where the delegation is not
 yet held, as any signer whose key the holder lacks; it is state too, and it is
 dropped when the acknowledged relationship ends (§7.5) rather than kept as a
-record of it [author, 2026-09-22].
+record of it.
 
-**Reach is a consequence of storage policy, not a separate mechanism.** A hop
+Reach is a consequence of storage policy, not a separate mechanism. A hop
 counter would encode the *sender's* horizon and impose it on every receiver, and
 design §15.1 is explicit that a horizon "is a scope, not a shared region… no two
 nodes with different positions have the same one." A counter is also a value an
@@ -5181,20 +5141,20 @@ intermediary can fail to decrement, so a rule resting on it asks each node to tr
 arithmetic it cannot check. Deriving the decision from the receiver's own store
 removes both problems, and introduces no concept the node did not already have.
 
-**Each receiver evaluates on receipt against its current view.** Local topology
+Each receiver evaluates on receipt against its current view. Local topology
 changes while a message is in flight, and a receiver that evaluates against what it
 holds *now* is correct by construction where one applying a sender's precomputed
 reach is not.
 
-**It also preserves the constant-state floor.** design §12.6.1 bounds what a node
+It also preserves the constant-state floor. design §12.6.1 bounds what a node
 *must* keep at parent plus ≤f children. A storage-derived rule inherits that bound;
 a TTL-derived one would let a sender push traffic into nodes that had decided not to
 hold it.
 
 #### 10.1.2 Duplicate and loop suppression: by `txid`, against the store
 
-**A node that already holds an object does not store it again and does not forward
-it.** The store the node keeps anyway is the seen-set. A horizon contains cycles
+A node that already holds an object does not store it again and does not forward
+it. The store the node keeps anyway is the seen-set. A horizon contains cycles
 once peering exists (design §6.3); the second arrival is a duplicate and dies there.
 
 **Identity differs by body kind, and all four are already defined:**
@@ -5210,8 +5170,8 @@ once peering exists (design §6.3); the second arrival is a duplicate and dies t
 current-address record should do, and §2.3's strictly-greater rule already governs it.
 **Equal `seqno` with different signed contents is malformed**, per §7.7.3 —
 endpoints and extensions alike, since §2.3's rationale is that a subject
-advances its own counter for *any* new signed content [2026-09-02].
-**Malformed names the pair, not the later arrival** [2026-09-02]: two signed
+advances its own counter for *any* new signed content.
+**Malformed names the pair, not the later arrival**: two signed
 contents at one number can only mean equivocation or a key in two hands, and
 which arrived first is an accident of the path: a holder that kept the
 earlier one would let arrival order split the network's view, the thing this
@@ -5224,15 +5184,14 @@ reissue. Whether the holder keeps the pair as evidence is local. **Records in
 different series are not comparable** and neither supersedes the other (§2.3); a
 holder keeps the one whose series it has been shown a chain for (§4.6) and re-resolves
 if it holds none. **A record in a series the receiver cannot prove current is
-neither stored nor forwarded** [2026-09-02] — the same posture as the
+neither stored nor forwarded** — the same posture as the
 transaction whose signer key is missing: it enters storage and propagation when
 its prerequisite does. Whether the receiver holds it meanwhile or drops it and
 lets reconciliation replay it is local; the wire-visible rule is only that an
 unproved series never floods onward, since a forwarding node vouches with its
 storage decision and this one it could not make.
 
-**What a holder keeps while it waits is bounded, and the bound has an order**
-[author, 2026-10-02]: at the ceiling, what gossip or a later locator
+What a holder keeps while it waits is bounded, and the bound has an order: at the ceiling, what gossip or a later locator
 distribution reconstructs — a reissue, an endpoint record, a delegation — goes
 before anything that ends or reduces a relationship, and among those the
 oldest goes first. A flood of the reconstructible kind therefore never
@@ -5248,18 +5207,18 @@ unset.
 **Deliberately.** Neither is defined, and their absence is a decision rather
 than an omission.
 
-**Loss is detected at the receiver, which is the party that can act.** §3.1 puts a
+Loss is detected at the receiver, which is the party that can act. §3.1 puts a
 back-pointer in every signed body, so a transaction whose predecessor the receiver
 does not hold announces the gap, names exactly what is missing, and §7.9 fetches it.
-That is stronger than acknowledgement, which detects loss at the sender, who can
+That is stronger than acknowledgment, which detects loss at the sender, who can
 only resend into the same hole.
 
-**Second repair path: periodic reconciliation.** A node that missed something it
+Second repair path: periodic reconciliation. A node that missed something it
 ought to hold reconciles with its siblings and its patron, and reconciliation is a
 **replay of the same frames** rather than a distinct mechanism. There is no repair
 protocol to specify beyond what propagation already defines.
 
-**An attach replays in both directions** [2026-11-01]. The serving edge is an
+An attach replays in both directions. The serving edge is an
 adjacency like any other (§10.1.1), so when a client attaches, **the node replays
 what it holds to the client and the client replays its own acts to the node** —
 the same frames, each way, decided by each side's own store rule. On the node's
@@ -5268,7 +5227,7 @@ two-hop trust horizon** in the node's table (`infra-client-requirements.md`
 §4.3): the node's own acts, current relationship records in force (ordered
 parent before child for adoptions), endpoint records and delegations falling
 within two hops of the attaching client, and nothing beyond. **It is not an
-optimisation**: a node newly enrolled into a subnet that already exists has heard
+optimization**: a node newly enrolled into a subnet that already exists has heard
 of none of it, and a node that learned only from acts made after it started could
 never serve a subnet older than itself. What a client replays is what it was party
 to; of a transaction it was not, it keeps the fact and not the body
@@ -5276,29 +5235,29 @@ to; of a transaction it was not, it keeps the fact and not the body
 and nothing further it needs to — the party that was there offers the body when it
 attaches, and the union of a subnet's members is the subnet. A client replays at
 **every** attach, so an object dropped as out of store because the node had not
-yet heard of its neighbourhood is offered again once the node has.
+yet heard of its neighborhood is offered again once the node has.
 
-**And acknowledgement aimed at a party you share no state with is design §1.1's
-unenforceable direction.** You cannot make a peer forward. Acks and retries would
+And acknowledgment aimed at a party you share no state with is design §1.1's
+unenforceable direction. You cannot make a peer forward. Acks and retries would
 also make gossip traffic scale with population, inverting design §15's stated
 scaling property.
 
 ### 10.2 Rootward topology memo
 
-**A minified record of every membership change travels rootward to its subnet's
-root.** `TopologyMemo`, control frame type 6 on stream 0 (§8.0).
+A minified record of every membership change travels rootward to its subnet's
+root. `TopologyMemo`, control frame type 6 on stream 0 (§8.0).
 This is what design §15's *ancestors* reach means: **full transactions flood within
 the horizon; only memos travel further up.**
 
-**Restricted to membership operations — adoption, departure and disavowal — and to
-a node saying that it runs, and the restriction is load-bearing.** Peering is topology class and is **excluded from
+Restricted to membership operations — adoption, departure and disavowal — and to
+a node saying that it runs, and the restriction is load-bearing. Peering is topology class and is **excluded from
 rootward travel**: a peering record carries `NetworkPoint` for both endpoints plus
 ASN and zone (§4.4), and design §19.8 C8 maps that composition to a
 natural person. A memo carries keys and positions and no address, which is what
 makes a root's accumulated view tolerable; adding peering for symmetry would
 silently remove that property.
 
-**And a node says of itself that it runs** [author, 2026-11-23]: a memo whose
+And a node says of itself that it runs: a memo whose
 field 3 is 10 and whose field 5 is the patron itself, sent rootward when the
 node comes up and its session upstream does. It marks field 2's position *node
 actual* in every downline table it passes (§10.2.5), which is how a table comes
@@ -5311,7 +5270,7 @@ answers and stays in the horizon. Nothing is confirmed against it and no check
 below reads it: it names no subordinate, so it is neither a cycle nor a second
 place anyone is held.
 
-**A light member's memo is sent by the node that serves it.** A light client
+A light member's memo is sent by the node that serves it. A light client
 holds no session to send one on, and its serving node stores every record of
 its light subtree (design §12.6.1); so when that node stores an adoption, a
 departure or a disavowal that changes a slot of a member it serves, it sends
@@ -5333,7 +5292,7 @@ client is handed to that client at contact: the records that confirm it and the
 removal that answers it are that client's (design §6.2.2), not the serving
 node's.
 
-**A node holding that slot at or after the memo's timestamp does not forward it.**
+A node holding that slot at or after the memo's timestamp does not forward it.
 It has already passed on what the memo says, or something later, so
 no upstream table can need it. This costs a little latency on a genuinely late
 out-of-order memo — repaired by the next one or by reconciliation, the failure this
@@ -5349,7 +5308,7 @@ between them.
 property if a receiver enforces it; a node that forwarded such a memo would carry it
 across the boundary the privacy argument rests on.
 
-**No acknowledgement and no retry**, on §10.1's reasoning: one best-effort send to
+**No acknowledgment and no retry**, on §10.1's reasoning: one best-effort send to
 your patron, and a memo that does not arrive is repaired by the next one or by
 reconciliation. A table mutation already made is kept — the memo was true when it
 passed.
@@ -5361,13 +5320,13 @@ passed.
 | **Is this me?** — cycle detection | the memo alone | any depth |
 | **Do I already hold this node elsewhere?** — re-parenting | a memo table | wherever a table exists |
 
-**The cycle check is an identity comparison.** A memo travels up
+The cycle check is an identity comparison. A memo travels up
 patron edges and field 1 names the patron it speaks for. **If field 1 is you, a memo
 you originated has come back to you from below**; you are your own ancestor, and
 that is a cycle. It fires at any depth, on the memo alone, and terminates the memo
 there.
 
-**No path arithmetic is involved, deliberately.** **Containment is not the test
+No path arithmetic is involved, deliberately. **Containment is not the test
 and cannot be**: asking whether field 2's path *contains* the receiver's own
 position fails because a memo reaches you precisely because you are an ancestor of
 the patron, so your path is a prefix of theirs on **every legitimate hop** and
@@ -5379,8 +5338,8 @@ moved for an endpoint change (§2.3).
 
 #### 10.2.2 The memo table
 
-**A node MAY maintain a table of `(patron, slot) → occupant` built from the memos
-that pass through it.** Every memo from below traverses it, so the table's
+A node MAY maintain a table of `(patron, slot) → occupant` built from the memos
+that pass through it. Every memo from below traverses it, so the table's
 coverage is that node's **whole subtree** rather than its horizon. Read the other
 way (by occupant), it answers the re-parenting question: a node appearing in two
 slots is held in two places. **A node-actual row, `(patron, 10)`, is kept for one
@@ -5392,13 +5351,13 @@ the table, not the update history, as BGP keeps the RIB.* Write the slot, retain
 current mapping, discard the memo. No separate retention parameter is needed and
 none is defined.
 
-**An empty slot is a row, not a deletion.** Field 5 absent writes *nobody* into
+An empty slot is a row, not a deletion. Field 5 absent writes *nobody* into
 that slot; it does not remove the row. The row carries the timestamp that emptied it,
 which is what stops a late-arriving earlier memo from reinstating an occupant the
 patron has already removed.
 
-**Ordering is by field 4, and the comparison is always within one patron and one
-slot.** Later timestamp replaces; equal timestamps break by arrival
+Ordering is by field 4, and the comparison is always within one patron and one
+slot. Later timestamp replaces; equal timestamps break by arrival
 order. **No clock is compared across nodes**: the memos about one slot are the
 patron's own account of that slot, and where two carry the same signer's clock a
 timestamp orders them reliably. This is why the field is the underlying
@@ -5414,7 +5373,7 @@ already stops an earlier memo from reinstating a departed occupant, so the only
 direction a bad order can move the table is toward under-claiming occupancy, which
 is the safe one.
 
-**Every field is a statement the patron has authority to make.** It names
+Every field is a statement the patron has authority to make. It names
 itself, its own position, its own slot, and who is in it. **Nothing in the object
 comes from a party that did not sign the transaction behind it**, which is why a
 disavowal — the patron's act alone (§4.3), which the subordinate neither signs nor
@@ -5422,14 +5381,14 @@ contributes to — produces a memo like any other. A subordinate reaches the sub
 its patron's authority and ceases to exist from the subtree's point of view when that
 authority is withdrawn.
 
-**And the reason code stays where it was decided.** A disavowal's reason (§4.3)
+And the reason code stays where it was decided. A disavowal's reason (§4.3)
 is in-horizon state and does not travel rootward. A root accumulates *that* a
 membership changed, never *why* — the same restraint that keeps peering out of this
 class.
 
-**The table is optional, and detection degrades gracefully rather than failing.**
+The table is optional, and detection degrades gracefully rather than failing.
 design §12.6.1 fixes the required state at parent plus ≤f children and calls
-anything beyond it "an optimisation above the floor." A tier that keeps no table
+anything beyond it "an optimization above the floor." A tier that keeps no table
 loses latency, not detection: the memo continues upward and a tier that does keep one
 catches the conflict, at worst the root. **No tier is load-bearing.**
 
@@ -5441,13 +5400,13 @@ catches the conflict, at worst the root. **No tier is load-bearing.**
 
 #### 10.2.3 A memo is a hint, never evidence
 
-**No node acts on a memo alone.** A memo is a derived summary and is not signed;
+No node acts on a memo alone. A memo is a derived summary and is not signed;
 an intermediary can fabricate one. Acting directly would manufacture the **false
 positive** design §6.2.5 ranks as the worse failure — a refused or severed legitimate
 adoption, indistinguishable from censorship.
 
-**So a detection is confirmed against the detector's own records, which is always
-possible.** The cycle check fires only on the party field 1 names,
+So a detection is confirmed against the detector's own records, which is always
+possible. The cycle check fires only on the party field 1 names,
 and that party signed the transaction behind the memo and holds the slot it
 describes: it asks whether it really made that change, and whether its row for that
 slot is still the one the memo asserts. **A fabricated memo fails both**, at no
@@ -5466,14 +5425,13 @@ the disavowal carries no prejudice.
 
 #### 10.2.4 What a detecting node does
 
-**It removes the direct subordinate that forwarded the memo to it**
-[author, 2026-09-21], once the memo is confirmed against its own records (above):
+**It removes the direct subordinate that forwarded the memo to it**, once the memo is confirmed against its own records (above):
 the slot is emptied in the detector's own table and the vacancy memo goes rootward
 (§10.2), which is all the tree ever sees of any topology change. Any edge breaks a
 cycle, and that is the one the detector has authority over (design §6.2.2). It
 requires no agreement with the other party, no tie-break rule and no clock.
 
-**A removal is not a disavowal.** No transaction is signed and no reason code is
+A removal is not a disavowal. No transaction is signed and no reason code is
 carried: a cycle is a structural accident, and design §6.2.5 already calls the
 bootstrap case "a likely accident rather than an attack." The removal is topology
 state under the node's own authority, made by the instance without its operator
@@ -5482,7 +5440,7 @@ its next resolution rather than from anything addressed to it. *Disavow* once
 served here as a synonym for this removal; the word names §4.3's transaction, and
 this section no longer uses it for anything else.
 
-**Where both parties are present, the prompt is better and comes first.** design
+Where both parties are present, the prompt is better and comes first. design
 §6.2.5's disambiguation (*one of you must be the patron*) resolves the bootstrap
 case socially. Automatic removal is the fallback for cycles formed at a distance,
 which is the case the memo exists for.
@@ -5500,14 +5458,14 @@ the sender rather than by a field.
 point: the intervening nodes are updated on the way past. Descent is by anchor and
 path (§7.7.2), the same mechanism as resolution.
 
-**Nothing compels the receiving patron to act.** Its own records say whether it
+Nothing compels the receiving patron to act. Its own records say whether it
 still holds that subordinate, and design §1.1 is why nothing further is said. **A node
 registered at two positions is not known to harm the network**: addressing is by
 anchor and path, never by lookup against a higher tier's table, so a stale entry
 misroutes nobody. What the memo achieves even where a patron declines to act is
 that **the rest of the subnet's view reflects the most recent adoption**, to the
 extent its members run compliant clients. That is a convergence property of compliant
-behaviour, not a rule anyone enforces.
+behavior, not a rule anyone enforces.
 
 #### 10.2.5 The downline table
 
@@ -5517,8 +5475,8 @@ where §10.2.2's is optional**, and it differs from that one in what it keeps:
 a position is the path of slot indices from the node down to it, and no
 occupant is held.
 
-**A memo passing through, in either direction, that names a slot beneath the
-node is applied to it.** The position is field 2's path below the node's own,
+A memo passing through, in either direction, that names a slot beneath the
+node is applied to it. The position is field 2's path below the node's own,
 followed by field 3's slot. Field 5 present fills the position; field 5 absent
 empties it **and removes every position beneath it**. Ordering is §10.2.2's,
 within one patron's one slot and by field 4: the table keeps the timestamp
@@ -5533,7 +5491,7 @@ position was is a position all the same.
 stores** (§10.1), which are signed where a memo is not, and marks a position
 node actual where it holds that position's endpoint record (§7.6).
 
-**§10.2.3 stands, and this table does not strain it.** A memo here is a hint
+§10.2.3 stands, and this table does not strain it. A memo here is a hint
 as it is everywhere: nothing is confirmed against it and nothing is cut on it.
 What reads the table is how far a post travels (§10.3), where a fabricated
 memo lengthens its fabricator's own reach and an absent one shortens somebody's.
@@ -5541,7 +5499,7 @@ memo lengthens its fabricator's own reach and an absent one shortens somebody's.
 ### 10.3 The board post
 
 **A post on a subnet's board (design §14.4) is carried as `BoardPost`, control
-frame type 10 on stream 0 (§8.0)** [author, 2026-11-23], in three directions: a
+frame type 10 on stream 0 (§8.0)**, in three directions: a
 member to the node serving it, a node to the next node up or down the tree,
 and a node to a member it serves. It has no reply in any of them.
 
@@ -5560,15 +5518,15 @@ BoardPost = {
 }
 ```
 
-**A node reads fields 1 and 2 and nothing of field 3** [author, 2026-11-23].
+A node reads fields 1 and 2 and nothing of field 3.
 The writer's signature, the thread, the date and the words are inside it and
 are the clients' to check and to show; who sent a frame is known from the
 session it arrived on, which is all the cap below needs. **So a node does not
 check that a post is its sender's own**, and a member handing in a post
 somebody else signed has replayed it and forged nothing.
 
-**The first node says what a post is carried with, and every node after it
-carries that on** [author, 2026-11-24]. Field 5 is the upward count the post
+The first node says what a post is carried with, and every node after it
+carries that on. Field 5 is the upward count the post
 left its first node with, after the lowering below, measured from the writer.
 It is set once, by the first node a post reaches, and goes unchanged on every
 copy in both directions, to every member a copy is delivered to, and in every
@@ -5640,7 +5598,7 @@ session a key holds (§8.0), and the post coming back with its number is how a
 writer's device learns that its node took it.
 
 **A member attached in failover is carried as far as what reaches this node
-allows** [author, 2026-11-24], with no promise of service or of completeness.
+allows**, with no promise of service or of completeness.
 Where the member's position is beneath this node, a subordinate node's member
 attached here while that node is away, it is in this node's table and is
 served by position as any member is. Where it is not, the member of a sibling
@@ -5663,8 +5621,8 @@ What lies inside the member's own node's subtree is not reached from here.
 changes, not per post** (design §14.4): a list for one level, for two and for
 three, the third serving every count above it.
 
-**A post is known by the SHA-256 of field 3, and a node that holds one of
-that hash discards another** [author, 2026-11-23]: it is neither delivered nor
+A post is known by the SHA-256 of field 3, and a node that holds one of
+that hash discards another: it is neither delivered nor
 forwarded again. A tree has one path between two nodes, so a second copy is a
 replay or a fault and never a wider band arriving late.
 
@@ -5709,7 +5667,7 @@ is**, the stream closing with no reply, and one attached in failover is
 answered by the rule above for it. The request changes nothing at the node and is
 in §9.2's read-only class.
 
-**No acknowledgement and no retry**, on §10.1.3's reasoning: a frame that does
+**No acknowledgment and no retry**, on §10.1.3's reasoning: a frame that does
 not arrive is repaired by the asking above or not at all.
 
 #### 10.3.1 The post as the reference client writes it
@@ -5717,7 +5675,7 @@ not arrive is repaired by the asking above or not at all.
 **What is inside field 3 is a client's, and no node reads it** (design §14.4).
 Two clients that are to read one another's posts must agree on it all the
 same, so the reference client's is set down here. **A post is signed, not
-sealed** [author, 2026-11-18], and everything a reader needs is inside it, the
+sealed**, and everything a reader needs is inside it, the
 writer's keys among them: a board reaches readers who have never held its
 writer.
 
@@ -5744,7 +5702,7 @@ Post = {
 }
 ```
 
-**Exactly one of fields 7 and 8 is present**: a post begins a thread, with its
+Exactly one of fields 7 and 8 is present: a post begins a thread, with its
 title, or continues one. A thread is named by the hash of the post that began
 it, which is the hash a node knows that post by (§10.3).
 
@@ -5760,7 +5718,7 @@ once the keys, the signature and a delegation are in it.
 says, or that fields 4 and 5 are how far the post was carried: the first node
 may have lowered the upward count, and says what it carried the post with
 beside the post and not inside it (§10.3 `BoardPost` field 5). **A reader
-shows a post's band as it was carried** [author, 2026-11-24]: upward the
+shows a post's band as it was carried**: upward the
 lesser of field 4 and what the node said, a node being believed where it
 lowers and not where it raises; downward field 5, which nothing lowers; both
 read from field 3, which is the writer's word. A reply takes that band and
@@ -5773,13 +5731,13 @@ carried from then on.
 
 **A resource request rides a bidirectional stream on a session the requester holds
 with the *hosting* node**, tagged request type 6 (§9.2), one request per stream.
-**Every type-6 request is in §9.2's 0-RTT-forbidden class** [2026-09-02]: the
+**Every type-6 request is in §9.2's 0-RTT-forbidden class**: the
 gateway deliberately does not interpret application semantics, so it cannot
 certify any HTTP method effect-free — a `ResourceRequest` stream is never
 processed in early data, whatever the method inside.
 
-**A backend failing during the handoff is answered `resource unavailable`, and
-the gateway NEVER retries on its own** [2026-09-02]: it cannot know whether
+A backend failing during the handoff is answered `resource unavailable`, and
+the gateway NEVER retries on its own: it cannot know whether
 the application received enough of a side-effecting request to commit, so an
 automatic retry could duplicate an effect. Retry is the requester's decision —
 the requester knows its request's semantics; the gateway does not.
@@ -5806,20 +5764,18 @@ ResourceResponse = {
 }
 ```
 
-**A response larger than the frame bound is sent as a sequence.** Field 1 = 0
+A response larger than the frame bound is sent as a sequence. Field 1 = 0
 may repeat on the same stream, each carrying the next portion of one HTTP message,
 with the stream closing when it ends. **No length is declared up front**: a resource
 streaming a response does not know one, and requiring it would forbid exactly the
 case the sequence exists for.
 
-**A request larger than the frame bound is sent as a sequence too** [author,
-2026-10-31]. `ResourceRequest` may repeat on the same stream, each carrying the next
+A request larger than the frame bound is sent as a sequence too. `ResourceRequest` may repeat on the same stream, each carrying the next
 portion of one HTTP message in field 2 and the same resource in field 1, with the
 requester closing its side of the stream when the message ends; the node puts the
 portions together before anything parses them (§11.2), and a portion naming
 another resource, or one that does not decode, fails the stream as a malformed
-frame does (§9.2). **Either way the whole message is bounded at 16 MiB** [author,
-2026-10-31]: a node
+frame does (§9.2). **Either way the whole message is bounded at 16 MiB**: a node
 drops a request past it unanswered, as it drops an over-bound frame, and a
 requester stops reading a response past it. **The bound is per message, not per
 frame**, which is what a scan or a photograph needs and a frame does not; a
@@ -5843,9 +5799,9 @@ requester is told.
    code 1 where another host answers code 2 for the same deployment.
 2. **Membership** in that resource owner's trust horizon → code 1. Nothing further is
    evaluated or disclosed.
-3. **Subtree acknowledgement** → code 4 if absent.
+3. **Subtree acknowledgment** → code 4 if absent.
 4. **The role row** → code 5 if it grants no `connect` (design §11.4). **A lookup,
-   never a predicate evaluation** — predicates are a macro over the materialised
+   never a predicate evaluation** — predicates are a macro over the materialized
    table and neither of their two evaluations is on this path.
 5. **The carried HTTP message is well-formed** → code 3 if it is not. It sits here
    rather than at step 0 because by now the asker has passed the opaque gates;
@@ -5853,14 +5809,14 @@ requester is told.
    and reading which complaint came back.
 6. **Availability** → code 2 if the package is not running.
 
-**Absence is refusal, to everyone.** A member asking for a keyhash this host
+Absence is refusal, to everyone. A member asking for a keyhash this host
 does not have gets code 1, exactly as a stranger does — **the host cannot tell
 whether that resource exists elsewhere**, and answering *no such resource* would
 assert something it does not know. There is no code for it because there is no state
 in which the host could honestly send one.
 
-**Availability is checked last, so a role-holder learns the service is down and a
-non-role-holder never does.** Putting availability before the role check would tell
+Availability is checked last, so a role-holder learns the service is down and a
+non-role-holder never does. Putting availability before the role check would tell
 anyone in the horizon when a resource is offline, which is operational information
 about the owner. And running availability first would answer *unavailable* to
 someone who has no role,
@@ -5871,33 +5827,33 @@ never reach.
 between two explanations: *no role* and *service down* are different answers and a
 member entitled to one should not receive the other.
 
-**The non-zero codes are the node's answers, not the resource's.** A resource
+The non-zero codes are the node's answers, not the resource's. A resource
 that returns an application-level error returns it inside field 2 with code 0 —
 **the network delivered it**. Conflating the two would let an application error
 look like a gateway refusal. **One answer the node composes in the resource's
-shape** [author, 2026-11-15]: a request past the package's declared requests a
+shape**: a request past the package's declared requests a
 minute (`infra-client-requirements.md` §9.3) is delivered as an HTTP 429 with a
 `retry-after`, code 0, because that ceiling is the package's own claim about
 itself and a refusal under it is the application's, not the network's.
 
-**A requester inside the owner's trust horizon gets a specific reason; one outside
-gets `refused` and nothing more.** The membership gate (design §11.2) runs first,
+A requester inside the owner's trust horizon gets a specific reason; one outside
+gets `refused` and nothing more. The membership gate (design §11.2) runs first,
 so the node already knows which it is talking to.
 
-**Inside the horizon, withholding the reason helps nobody.** A member who lacks a
+Inside the horizon, withholding the reason helps nobody. A member who lacks a
 `SubtreeAck` (code 4) or holds no role row granting `connect` (code 5) can act on
 that — ask
 the grandpatron to acknowledge them, ask the owner for a role, and a bare refusal
 leaves the resource undiagnosable to precisely the people entitled to use it. They
 already hold the topology those answers describe.
 
-**Outside it, `refused` (code 1) covers everything**: not a member, membership
+Outside it, `refused` (code 1) covers everything: not a member, membership
 lapsed, resource does not exist for you. A stranger learns nothing about the owner's
 membership or policy, which is the case the opacity was for, and **a keyhash naming
 nothing returns the same code**, otherwise a stranger enumerates the host's resources
 by watching which lookups differ.
 
-**The codes are equal; the timing is not specified.** A host that looks up a resource
+The codes are equal; the timing is not specified. A host that looks up a resource
 it has and one it does not may take measurably different time, and nothing here sets
 an envelope for that. **The opacity is in what the node says, not in how long it
 takes to say it**: an implementation that cares should equalise the two paths, and
@@ -5905,12 +5861,12 @@ one that does not has a narrower property than this section describes.
 
 ### 11.1 Reaching a node you are not attached to
 
-**This is ordinary session establishment, not a gap.** A resource
+This is ordinary session establishment, not a gap. A resource
 request goes to the hosting node and a catalog query to each horizon node in turn;
 neither is the asker's serving node, and **neither needs a mechanism the design
 lacks.**
 
-**Messaging already works this way.** design §12.6.3's relayed path runs client →
+Messaging already works this way. design §12.6.3's relayed path runs client →
 own serving node → **recipient's serving node** → recipient, and its direct path has
 a client reach a peer outside its own subtree entirely. Infra nodes hold static
 addresses (§7.2) and authenticate by keyhash (§9.1), so opening a session to one is
@@ -5935,7 +5891,7 @@ other as a fresh request — with the node's authenticated headers attached to i
 
 **Requirements on the node**, each closing part of that gap:
 
-- **Parse the message fully and re-serialise it canonically.** Forward what your
+- **Parse the message fully and re-serialize it canonically.** Forward what your
   parser produced, never the bytes you received. A byte a resource sees that your
   parser did not examine is a byte outside your security model.
 - **Reject rather than normalise anything ambiguous**: conflicting or duplicated
@@ -5952,11 +5908,11 @@ other as a fresh request — with the node's authenticated headers attached to i
   absolute-form target to origin form and replace `Host` with the backend you
   selected — for a backend with no network authority (a local socket), with
   whatever authority your installation recorded for it: binding state, not
-  protocol [2026-09-02]. Field 1 already named the resource; letting a header re-aim the request
+  protocol. Field 1 already named the resource; letting a header re-aim the request
   is how a proxy is turned into someone else's client.
-- **Insert your headers after stripping, into the re-serialised message.**
+- **Insert your headers after stripping, into the re-serialized message.**
 - **Present the instance's secret on the hop to a resource on a socket of its
-  own** [author, 2026-11-15]: `rhtn-secret`, among the headers you insert, the
+  own**: `rhtn-secret`, among the headers you insert, the
   one your host established when it started the instance and the one the
   instance presents to your host's surface, one secret both ways
   (`resource-requirements.md` §§3.1, 3.3). A port of the instance's own is one
@@ -5976,12 +5932,12 @@ other as a fresh request — with the node's authenticated headers attached to i
 
 **"Canonically" means *from your parse, deterministically*, not identically to
 another node.** Nothing signs these bytes and no second implementation compares
-them, so there is no interoperable serialisation to agree on. The property that
+them, so there is no interoperable serialization to agree on. The property that
 matters is that what you emit is what you parsed, entirely, and that the same input
 twice gives the same output. Ordinary HTTP tolerance covers the rest.
 
 **This is a category with published prior art rather than a novel hazard**, and it
-is why the requirement is *parse and re-serialise* rather than a list of patterns
+is why the requirement is *parse and re-serialize* rather than a list of patterns
 to filter. A filter enumerates what its author thought of.
 
 ---
@@ -5990,7 +5946,7 @@ to filter. A filter enumerates what its author thought of.
 
 **All archive-retained transactions are post-quantum** (design §5.1). Two
 kinds of row therefore carry a classical figure, and they mean different
-things [2026-09-30]: for an object whose signature §5.1 makes **classical
+things: for an object whose signature §5.1 makes **classical
 only** — a currency attestation (§7.1), an anchor entry (§7.2) — the
 classical column is the object's actual size and the post-quantum column is
 `—`, there being no post-quantum form of it. For a presence record the
@@ -6011,7 +5967,7 @@ column.
 | Currency attestation | ~150 B, plus field 8's hybrid delegation at 3,373 B where carried (§7.1) | **—** — the attestation's own signature is classical only (§7.1): its relevance expires in ~10 h, well inside design §5.1's horizon. The delegation it carries is the hybrid part, and it is counted in the classical column because it is what travels |
 | Anchor entry | ~60 B (hashes only, and the entry's signature is classical only — §7.2) | **—** |
 
-**Selective disclosure does not reduce a presentation.** A minimised record replaces
+Selective disclosure does not reduce a presentation. A minimized record replaces
 each withheld field with a 32-byte digest, at most 192 B, against ~34 KB of signatures
 that cannot be omitted — the envelope requires exactly the required signer set. It buys
 disclosure control, not bandwidth (§4.5.1).
@@ -6037,8 +5993,7 @@ encoding for every row (§14.3).
 
 ### 14.1 What the class is, and the property that defines it
 
-**An interface in this class is not intermediable by a wide-area network**
-[author, 2026-09-25]. The two endpoints are in each other's physical
+An interface in this class is not intermediable by a wide-area network. The two endpoints are in each other's physical
 presence, and the carriage — a radio with metres of range, a screen read by
 a camera — has no route through which a remote party can interpose itself.
 That is not a claim that the channels are unattackable: design §7.6.3
@@ -6047,7 +6002,7 @@ records that what they supply is friction, not a distance bound.
 attacker must be *there*, and being there is the cost this network meters
 (design §1).
 
-**This property is load-bearing, not incidental.** It is why a ceremony can
+This property is load-bearing, not incidental. It is why a ceremony can
 establish presence at all, and why a candidate handed over at one can be
 trusted to name the party in the room and nobody else (design §12.6.3). A rule
 that rested on these interfaces while they were remotely
@@ -6058,11 +6013,11 @@ network**, and MUST NOT accept, as having arrived on one, anything that
 reached it another way. A shell that offered to "pair remotely" over the same
 code path would silently convert every guarantee above into an assumption.
 
-**Non-intermediability is a design goal, currently unenforceable by known
-means** [author, 2026-09-29]. No party on the far side of one of these
+Non-intermediability is a design goal, currently unenforceable by known
+means. No party on the far side of one of these
 interfaces shares the state that would let it verify the interface was not
 bridged (design §1.1), so the MUST above binds the implementation that
-honours it and is invisible on the wire either way: what a counterparty
+honors it and is invisible on the wire either way: what a counterparty
 holds is the implementation's conduct, never a checkable property. The rule
 is stated as the obligation it is rather than dressed as a guarantee.
 
@@ -6075,28 +6030,27 @@ design already depends on.
 
 | What | Between | Where it is stated | Encoding |
 |---|---|---|---|
-| The ceremony's intent exchange — the contribution, the bundle of introductions, the sender's locator, the timing, who initiated, where the platform gave one, the number the sender's device reports for itself [author, 2026-11-10], and, where the sender adopts the other into a subnet it is served from a node in, where that node answers and, for its patron's node, its own adoption by that patron and the patron's key material [author, 2026-11-21, 2026-11-22]; the nominees no longer ride it [author, 2026-10-19], each side's set crossing by locator at the prune (§7.10.1 kind 22) | Two participants' devices | design §7.1, §7.5.2, §8.1.2 | `IntentExchange` (§14.3.2), carried by the shell's chosen bearer (§14.3.1) and bound to the pre-commitment. The CBOR is specified; two vendors' clients compute the same pre-commitment, the ceremony-id (design §7.5.2.6), either way |
+| The ceremony's intent exchange — the contribution, the bundle of introductions, the sender's locator, the timing, who initiated, where the platform gave one, the number the sender's device reports for itself, and, where the sender adopts the other into a subnet it is served from a node in, where that node answers and, for its patron's node, its own adoption by that patron and the patron's key material; the nominees no longer ride it, each side's set crossing by locator at the prune (§7.10.1 kind 22) | Two participants' devices | design §7.1, §7.5.2, §8.1.2 | `IntentExchange` (§14.3.2), carried by the shell's chosen bearer (§14.3.1) and bound to the pre-commitment. The CBOR is specified; two vendors' clients compute the same pre-commitment, the ceremony-id (design §7.5.2.6), either way |
 | The optical transcript — each device's key material and contribution, then the derived ceremony-id, screen to camera | Two participants' devices | design §7.1 item 3, design §7.5.2, design §12.3 | `OpticalContribution` then `TranscriptConfirm` (§14.3.2): the key material is pinned at this first contact, the contribution is the key-exchange input, the ceremony-id is the transcript hash both display and check |
-| Traversal candidates | Two participants' devices | design §12.6.3 [author, 2026-09-25] | `CandidateHandover` (§14.3.2), carrying the `Candidate` structure this document now defines; the same candidates travel the end-to-end payload path when a direct connection is set up remotely (design §12.6.3, §14.1.1) |
-| The capture-key handover — the key each participant derived for the captures the other holds of them, handed across at capture time | Two participants' devices | design §7.5.2, design §7.5.2.6 | `CaptureKeyHandover` (§14.3.2): the 32-byte key design §7.5.2.6 derives, anchored to the ceremony-id like the proximity outcomes and the candidates [author, 2026-10-02] |
-| A delegated device's transport key, and what the ceremony device hands back for it | Two devices of one identity | design §23.3, §8.2 | `DeviceOffer` read off the new device's screen, then on the session it keys `DeviceStart`, `DeviceIntroduction` and `DeviceCredential` (§14.3.3): the key the delegations will name, then §8.2's delegations and the identity's encryption secrets (§2.5) [author, 2026-11-19] |
-| **The dataset one device of an identity hands another** — the records the other lacks, the view, the sealed captures and the nodes agreed to, on both holders' acknowledgement | Two devices of one identity | design §23.3, design §10.2 [author, 2026-11-15] | `DatasetContribution` then `DatasetHandover` (§14.3.3): the contributions as §14.3.2's optical step, the dataset sealed under the key they derive |
-| **The participants' own legs of the conversation** — kinds 9 to 19 of §7.10.1, each one addressed to the co-present counterparty, the arranging of an adoption among them, and the prune's two legs, kinds 22 and 23, which no witness sees [author, 2026-10-19] | Two participants' devices | §7.10.1, design §7.1 [author, 2026-10-05] | The kind-tagged plaintext §7.10.1 defines, **unchanged**, sealed under the local session (§14.3.2) and carried by the same bearer. A witness's or verifier's leg of the same kind travels the end-to-end payload path instead; the leg is chosen by who the recipient is |
+| Traversal candidates | Two participants' devices | design §12.6.3 | `CandidateHandover` (§14.3.2), carrying the `Candidate` structure this document now defines; the same candidates travel the end-to-end payload path when a direct connection is set up remotely (design §12.6.3, §14.1.1) |
+| The capture-key handover — the key each participant derived for the captures the other holds of them, handed across at capture time | Two participants' devices | design §7.5.2, design §7.5.2.6 | `CaptureKeyHandover` (§14.3.2): the 32-byte key design §7.5.2.6 derives, anchored to the ceremony-id like the proximity outcomes and the candidates |
+| A delegated device's transport key, and what the ceremony device hands back for it | Two devices of one identity | design §23.3, §8.2 | `DeviceOffer` read off the new device's screen, then on the session it keys `DeviceStart`, `DeviceIntroduction` and `DeviceCredential` (§14.3.3): the key the delegations will name, then §8.2's delegations and the identity's encryption secrets (§2.5) |
+| **The dataset one device of an identity hands another** — the records the other lacks, the view, the sealed captures and the nodes agreed to, on both holders' acknowledgment | Two devices of one identity | design §23.3, design §10.2 | `DatasetContribution` then `DatasetHandover` (§14.3.3): the contributions as §14.3.2's optical step, the dataset sealed under the key they derive |
+| **The participants' own legs of the conversation** — kinds 9 to 19 of §7.10.1, each one addressed to the co-present counterparty, the arranging of an adoption among them, and the prune's two legs, kinds 22 and 23, which no witness sees | Two participants' devices | §7.10.1, design §7.1 | The kind-tagged plaintext §7.10.1 defines, **unchanged**, sealed under the local session (§14.3.2) and carried by the same bearer. A witness's or verifier's leg of the same kind travels the end-to-end payload path instead; the leg is chosen by who the recipient is |
 
-**The last row is the one that is not between two people.** A phone
+The last row is the one that is not between two people. A phone
 provisioning a desktop it owns is the same class of interface and the same
 property: the two devices are in one place, and the protocol should not
 care whether the parties either side of a local interface are two people or
 one person's two devices.
 
-**The inventory was complete when the conversation crossed no local
-interface. It no longer is** [author, 2026-10-05]: kinds 9 to 19 of §7.10.1
+The inventory was complete when the conversation crossed no local
+interface. It no longer is: kinds 9 to 19 of §7.10.1
 now travel **by who the recipient is**, so a participant's leg to the
 co-present counterparty is a local carriage — the two rows above — while a
 witness's or a verifier's leg of the same kind travels the end-to-end
 payload path and is reached through that party's own locator and upstream
-node. The opening's kinds — 20 to 24 of §7.10.1 — split the same way [author,
-2026-10-19]: the prune's two legs are between the participants and
+node. The opening's kinds — 20 to 24 of §7.10.1 — split the same way: the prune's two legs are between the participants and
 therefore local, while every leg to a nominee — the engagement, the trace,
 the standdown — is to a party who is somewhere else, and
 travels the payload path through that nominee's own node. The content did not change and neither did its encoding; what changed
@@ -6107,8 +6061,7 @@ a node takes part in a ceremony but *whose*.
 
 ### 14.3 Carriage, and the encodings it moves
 
-**The bearer is the shell's choice, in a hierarchy of desirability**
-[author, 2026-09-28]: a direct local radio — Bluetooth or a device-to-device
+The bearer is the shell's choice, in a hierarchy of desirability: a direct local radio — Bluetooth or a device-to-device
 link — first, and a fetch over FuerosNet last. What ranks a bearer is
 locality, not integrity: **the integrity comes from the optical anchor, not
 the bearer**, so a bearer is preferred for keeping the exchange off
@@ -6119,7 +6072,7 @@ the room. A shell picks the best bearer it and its counterparty share, and
 the protocol does not name which, the way design §7.1 already leaves the
 carriage to *whatever means the two have*.
 
-**Bluetooth as a bearer is not Bluetooth as proximity evidence.** Signal
+Bluetooth as a bearer is not Bluetooth as proximity evidence. Signal
 strength is attacker-controllable and is no evidence of nearness; the design
 uses no ranging at all (design §7.6.3). A bearer moving data that is already bound to the optical anchor
 needs no distance guarantee of its own: a *remote* man in the middle of the
@@ -6148,14 +6101,13 @@ mismatch is where a man in the middle shows, and the ceremony stops. That
 value is the transcript hash the rest of the exchange binds to — consents
 and capture keys already bind to it (design §7.5.2), and everything the
 bearer carries is checked against it. **Each party reads both values off a
-screen it is looking at**, which is the whole of the man-in-the-middle
+screen it is looking at**, which is the entire man-in-the-middle
 resistance and the reason this step is close-range: the first code is about
 2 KB and is shown large, the second is small, and both resolve at arm's
 length on a phone camera, not across a room.
 
-**The symbology is not fixed here, and is chosen by deduction.** An
-optical channel is required; a particular 2D code is not [author,
-2026-10-07]. Two things bound what one can carry: **the screen's refresh
+The symbology is not fixed here, and is chosen by deduction. An
+optical channel is required; a particular 2D code is not. Two things bound what one can carry: **the screen's refresh
 rate**, which is the frequency floor on one axis, and **the feature size a
 camera resolves at the distance wanted**, which is the packet-size limit
 on the other. Whatever packs the most bits inside both is the right
@@ -6164,7 +6116,7 @@ better is or becomes available. Codes for other media — fibre line
 formats and the like — are plainly inapplicable: the medium here is a
 screen read by a camera.
 
-**What the anchor binds, and what it does not.** An anchored message binds
+What the anchor binds, and what it does not. An anchored message binds
 to a ceremony **both** devices computed: the anchor cannot be a value only
 one party derived, nor one an adversary invented. It **authenticates
 nobody**. A party that has read both screens can wrap any payload in an
@@ -6177,8 +6129,8 @@ must not read these checks as authentication: a co-present adversary passes
 all of them. What stands in its place is §14.1's property — reading the
 screens costs being there, which is the cost design §1 meters.
 
-**But the contributions are not public, and the bearer is encrypted under
-them** [author, 2026-10-05]. The two 16-byte contributions are shown on
+But the contributions are not public, and the bearer is encrypted under
+them. The two 16-byte contributions are shown on
 screens and nowhere else: the ceremony-id is `SHA-256` over a label and
 both of them, so publishing the id does not reveal either. They key the
 local session of §14.3.2, so a party that did not read a screen can neither
@@ -6195,11 +6147,10 @@ integrity of a carriage still hold, since the key needs the pair.
 #### 14.3.2 The encodings
 
 Every one is deterministic CBOR under §1, versioned, with the array bounds
-§1 requires; **a version a decoder does not know is refused** [2026-09-30], as
+§1 requires; **a version a decoder does not know is refused**, as
 §3 has an unknown transaction version refused.
 
-**The local session is encrypted, once, under one key** [author,
-2026-10-05]. Every message the bearer carries crosses as a single AEAD
+The local session is encrypted, once, under one key. Every message the bearer carries crosses as a single AEAD
 ciphertext over the whole encoded object. **No object carries an encryption
 of its own**: the encodings below are the plaintexts, their fields and
 checks exactly as stated, and an implementation that wrapped any of them
@@ -6214,7 +6165,7 @@ because anything encrypts it twice.
 | Mode | **AES-256-GCM**, one sealing over the whole encoded object |
 | Nonce | **96 bits, random per carriage**, carried in front of the ciphertext. A carriage is a handful per ceremony and the key is per ceremony, so random is safe here and needs no counter either side must keep in step |
 | Associated data | the **ceremony-id**. Belt over braces, stated plainly: the key is already derived from this ceremony's two contributions and so is unique to it, which is what actually stops a carriage opening in another |
-| Lifetime | **the ceremony's** [author, 2026-10-05]. The key is derived from that ceremony's two contributions and held only while it is live: a device that finished, stopped or abandoned has let it go with the rest of the ceremony's state, and a carriage arriving afterwards is refused for want of a key. **So a refusal says nothing about why**, which is the point — a device that never began, one that finished and one that stopped answer alike, where recognising a stopped ceremony by name would confirm to the sender that this device had held it |
+| Lifetime | **the ceremony's**. The key is derived from that ceremony's two contributions and held only while it is live: a device that finished, stopped or abandoned has let it go with the rest of the ceremony's state, and a carriage arriving afterwards is refused for want of a key. **So a refusal says nothing about why**, which is the point — a device that never began, one that finished and one that stopped answer alike, where recognizing a stopped ceremony by name would confirm to the sender that this device had held it |
 | Why an AEAD and not a cipher | a ciphertext that is not a well-formed plaintext under the key must be **refused**, which is what the local exchange's proof assumes. A bare stream cipher would not give it |
 
 **The construction is `crate::sealed`'s**, which seals what the kernel
@@ -6232,14 +6183,14 @@ replay within the session (up to 512 nonces), and a bounded post-ceremony key
 lifetime of 300 seconds (5 minutes), wiped immediately on expiry, a new
 ceremony, or abandonment.
 
-**Nothing marks a carriage as sealed.** The session is encrypted by this
+Nothing marks a carriage as sealed. The session is encrypted by this
 section, so a peer sending plaintext simply fails to open, which is the
 refusal §1's unknown-version rule would give it anyway. A failure to open
 says only that the bytes came from somebody without the key; §14.3.1's
 anchor checks are what say *why* a carriage is refused, and they run on the
 plaintext.
 
-**What this is and is not.** It makes the bearer confidential and
+What this is and is not. It makes the bearer confidential and
 exclusive to the two participants, which is what lets a capture key cross it
 (§14.3.2). It is not man-in-the-middle resistance: a co-present adversary
 that reads both screens holds the key, and §14.3.1's physical premise is
@@ -6280,7 +6231,7 @@ IntentExchange = [             ; carried by the bearer (§14.3.1), not optical
                                ;   OpticalContribution so a bearer that
                                ;   disagrees with the screen is caught.
                                ;   THE NOMINEES NO LONGER RIDE HERE
-                               ;   [author, 2026-10-19]: each side's set
+                               ;: each side's set
                                ;   travels by locator once the id has
                                ;   fixed (§7.10.2, kind 22), and this
                                ;   exchange is nine fields, ten where the
@@ -6317,11 +6268,11 @@ IntentExchange = [             ; carried by the bearer (§14.3.1), not optical
                                ;   with nothing of it kept
   EncryptionKey,               ; the sender's (§2.5), so the receiver can
                                ;   write to it afterwards through its node
-                               ;   with no fetch [author, 2026-11-19]; one
+                               ;   with no fetch; one
                                ;   that does not verify under the pinned key
                                ;   is refused as the locator is
   ? (tstr .size (1..32) / null), ; the number the sender's device reports
-                               ;   for itself [author, 2026-11-10], where the
+                               ;   for itself, where the
                                ;   platform gave one. ABSENT IS THE ORDINARY
                                ;   CASE: the number is carrier-provisioned
                                ;   rather than device-known, so a handset
@@ -6337,7 +6288,7 @@ IntentExchange = [             ; carried by the bearer (§14.3.1), not optical
                                ;   verifier, and is not in the card that
                                ;   introduces that party (§2.4)
   ? ( [ NetworkPoint ] //       ; the node serving the subnet the meeting's
-      [ Envelope, KeyMaterial ] // ; adoption is into [author, 2026-11-21], so
+      [ Envelope, KeyMaterial ] // ; adoption is into, so
       [ NetworkPoint, Envelope, ;   a member whose number nobody holds is
         KeyMaterial ] ),        ;   invited at the adoption itself. One
                                 ;   element: the sender's own node, answering
@@ -6348,7 +6299,7 @@ IntentExchange = [             ; carried by the bearer (§14.3.1), not optical
                                 ;   adoption placing the sender under that
                                 ;   patron in that subnet and the patron's
                                 ;   key material (§1.1), and nothing else
-                                ;   [author, 2026-11-22]: the record proves
+                                ;: the record proves
                                 ;   the chain and names the operator, and the
                                 ;   material is what its signature and the
                                 ;   node's are checked under, a member
@@ -6393,7 +6344,7 @@ BundleContinuation = [         ; the bundle past its first carriage
 ```
 
 **The bundle is introductions (§2.3), the locator being the primitive for
-communicating about any identity** [author, 2026-10-11], and the 256-entry
+communicating about any identity**, and the 256-entry
 bound is the array bound the rest of the document carries — on the
 carriage, not the bundle (§5.4). A bundle larger than one carriage
 follows in `BundleContinuation` messages, anchored to the ceremony-id like
@@ -6404,17 +6355,13 @@ local policy declines to read, ends the bundle there with the *n* it has.
 A receiver checks the echoed contribution in field 2 against the
 `OpticalContribution` it read optically before trusting anything
 bearer-carried; a mismatch is a bearer that does not agree with the screen,
-and the ceremony does not continue over it. **The check was never
-authentication, and since 2026-10-05 it no longer has to be**: it catches a
-bearer contradicting the screen, where what makes a carriage attributable at
-all is the session encryption below — derived from both contributions, so
-only a party that read both screens can produce one that opens
-(§14.3.2's session; `models/tamarin/local/exchange.spthy` proves the pair of
-lemmas this rests on). The contributions were public when this check was
-written and are not now.
+and the ceremony does not continue over it. This check catches bearer
+contradictions, while attribution comes from the session encryption below —
+derived from both contributions, so only a party that read both screens can
+produce a frame that opens (§14.3.2's session; `models/tamarin/local/exchange.spthy`
+proves the pair of lemmas this rests on).
 
-**One more exchange rides the ceremony's interfaces, anchored the same way**
-[author, 2026-09-29]:
+**One more exchange rides the ceremony's interfaces, anchored the same way**:
 
 ```
 Candidate = [                  ; one address for the direct path
@@ -6456,8 +6403,7 @@ CaptureKeyHandover = [         ; the key that seals captures of the sender
 ]
 ```
 
-**The capture key crosses as an anchored message of its own** [author,
-2026-10-02], one each way at capture time (design §7.5.2.6). The anchor buys
+**The capture key crosses as an anchored message of its own**, one each way at capture time (design §7.5.2.6). The anchor buys
 it what it buys the other anchored messages and no more: a key from another
 ceremony, or a bearer that disagrees with the screens, is refused; a
 co-present party quoting the public ceremony-id is not caught here, and
@@ -6473,8 +6419,8 @@ over is an address to dial, not evidence of anything — reachability is
 settled by the dial (RFC 8445's checks), and nearness by the optical
 exchange and the capture, nothing else.
 
-**A confidential bearer channel was not wanted, and that position is
-superseded** [author, 2026-09-29; superseded 2026-10-05]. It rested on the
+A confidential bearer channel was not wanted, and that position is
+superseded. It rested on the
 contributions and the bundle not being secret; the contributions now key the
 local session (§14.3.2), which makes them secret and makes every carriage
 confidential whatever the bearer does. **What survives of it is the part
@@ -6488,8 +6434,7 @@ shell's choice of radio cannot weaken it.
 Two rows of §14.2 are not between two people. **First, a device that holds
 no seed is introduced to the one that does** (design §23.3), across the same
 class of interface and under the same property (§14.1). **It shows one code,
-and everything after it crosses a session that code keys** [author,
-2026-11-18, of a device with no camera; 2026-11-29, of every device]: the
+and everything after it crosses a session that code keys**: the
 credential that answers an introduction carries the identity's encryption
 secrets, and they cross under that session and no other way. The
 introduction and the credential first, and every signature that comes back
@@ -6500,7 +6445,7 @@ DeviceIntroduction = [         ; the new device offers what it minted
   uint,                        ; version, 1
   device,                      ; §8.2: the raw transport key the delegation
                                ;   will name — a device is named by nothing
-                               ;   else [author, 2026-09-22]
+                               ;   else
 ]
 
 DeviceCredential = [           ; the ceremony device answers
@@ -6517,15 +6462,15 @@ DeviceCredential = [           ; the ceremony device answers
   bstr .size 32,               ; the identity's X-Wing decapsulation seed
                                ;   (§2.5), so the device opens what is
                                ;   sealed to the person (design §14.2.2)
-                               ;   [author, 2026-11-19]
+                               ;
   bstr .size 32,               ; the identity's sealing-authentication
                                ;   private key (§2.5), so what it sends is
                                ;   authenticated as the person's
 ]
 ```
 
-**What binds an introduction to the device across the table is its screen,
-and nothing else.** The two devices share no prior value — there is no
+What binds an introduction to the device across the table is its screen,
+and nothing else. The two devices share no prior value — there is no
 ceremony here and no ceremony-id — so the whole of an introduction's
 integrity is §14.1's property, stated there as the goal it is. Stated plainly rather than
 softened: an intermediated introduction, which §14.1 forbids and nothing can
@@ -6539,7 +6484,7 @@ identity's and do not lapse, so an intermediated introduction would carry the
 power to read the person's mail until the identity rotates (design §9.0),
 which is the price of a paired device reading at all.
 
-**The code, and the session it keys** [author, 2026-11-18]. The device
+The code, and the session it keys. The device
 being introduced shows it and the ceremony device reads it, whether or not
 the new device has a camera of its own:
 
@@ -6566,7 +6511,7 @@ DeviceStart = [                ; the ceremony device, first, on the session
                                ;   offers
   ? tstr .size (1..16),        ; the colour the ceremony device shows this
                                ;   identity in, a palette name: display
-                               ;   only [author, 2026-11-23]
+                               ;   only
 ]
 ```
 
@@ -6575,9 +6520,8 @@ ceremony device, as above. **The credential's run opens with the delegation
 `DeviceStart` carried, byte for byte**, so the device holds one run and not
 two that overlap.
 
-**Every identity the ceremony device holds crosses on the one session, each
-under a key of its own** [author, 2026-11-23: *"one pairing session with a
-fresh key per identity"*]. After the first identity's dataset (below), the
+Every identity the ceremony device holds crosses on the one session, each
+under a key of its own. After the first identity's dataset (below), the
 ceremony device opens each further identity with `DeviceNext`; the device
 answers with a `DeviceIntroduction` of a key it minted for that identity alone,
 and the ceremony device answers that with a `DeviceCredential` whose run it
@@ -6606,18 +6550,18 @@ DeviceNext = [                 ; the ceremony device, after an identity's
 | Associated data | the offer's device key |
 | Lifetime | **the offer's**: a device that shows a new offer has let the last one's key go, and a carriage under it is refused for want of a key |
 
-**What binds it is the screen, as above.** The secret crossed by the camera
+What binds it is the screen, as above. The secret crossed by the camera
 alone, so a party on the same network that did not read the screen can
 neither read the session nor speak on it: a `DeviceStart` it sends does not
 open at the device, and an introduction it sends over a key it minted
 does not open at the ceremony device, which therefore never delegates to a
 stranger or hands one the identity's encryption secrets. An intermediated reading of the screen, which §14.1 forbids
-and nothing can detect, holds the secret and is the whole of the exposure,
+and nothing can detect, holds the secret and is the entire exposure,
 bounded as above.
 
 **Second, one device of an identity brings another to the whole dataset**
 (design §23.3; `light-client-requirements.md` §4.2), **across this interface
-and no other** [author, 2026-11-15]. Design §10.2 makes the archive a second
+and no other**. Design §10.2 makes the archive a second
 factor because a key thief holds the key and not the device, so no network
 path and no credential may fetch it: the two devices exchange contributions
 as §14.3.2's optical step does, each holder acknowledges on their own
@@ -6654,16 +6598,16 @@ DatasetHandover = bstr         ; the dataset, sealed as §14.3.2's carriages
                                ;   credential
 ```
 
-**What binds it is the same as above and no more**: the two devices share
+What binds it is the same as above and no more: the two devices share
 no prior value, so the integrity of the pairing is §14.1's property, and a
 contribution read off a screen that was not the other device's would pair a
-device with a stranger — which the acknowledgement on both devices is the
+device with a stranger — which the acknowledgment on both devices is the
 person's chance to notice. What the sealing buys is that a LAN is wider than
 a table: a third device on the same network reads nothing. Nothing crosses
 until both contributions are in and both holders have said yes.
 
 **On a device session the contributions cross the session instead of the
-screen** [author, 2026-11-18], and the hand-over after them, which is every
+screen**, and the hand-over after them, which is every
 introduction's case and a later hand-over's where one of the two has no
 camera: the offer's secret is what the screen carried, and a third
 device on the same network lacks it as it would lack a contribution read

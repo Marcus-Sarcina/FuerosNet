@@ -1,31 +1,22 @@
 # Light client — requirements
 
 **What a participant's client software must do.** Companion to
-`network-design.md`, which is authoritative on protocol; this document is
-authoritative on client behaviour.
+`network-design.md` (protocol authority); this document governs participant
+client behavior. It applies to infra operators as well — an operator is an
+ordinary participant who also runs infrastructure, so a complete operator
+deployment satisfies both this document and `infra-client-requirements.md`
+(design Appendix A). Reaching your own instance from your own client is a UI
+matter, not a protocol one.
 
-**This document applies to infra operators too.** An operator is an ordinary
-participant who also runs infrastructure, and their own user actions happen in a
-participant client, so a complete operator deployment satisfies this document as well
-as `infra-client-requirements.md` (design Appendix A). Reaching your own instance from your
-own client is a matter of user interface, not of protocol.
+Ask the user only where design Appendix A.3 says to (a live two-person
+interaction or configuring their own node/settings); everything else runs from
+standing policy. These are conformance requirements for the reference client,
+not protocol rules; other implementations may differ and remain conforming.
 
-**Ask the user only where design Appendix A says to.** *What a client does without asking*
-fixes the line: a live interaction where two people must both act, or the user
-configuring their own things. Everything else runs from policy they set earlier.
-
-**These are conformance requirements for the reference client, not protocol
-rules.** Another implementation may differ and remain conforming (design Appendix A). They
-are collected here because they were otherwise scattered through the design
-document, where an implementer had to find them by search.
-
-**This document states no protocol rules of its own.** Where it repeats one for context it cites the section that owns it, and the cited document governs on any disagreement. Where a requirement depends on how
-something works, it cites the design section rather than restating it, a restated
-fact is one that will drift.
-
-**On the force of these requirements**: commitments, not enforceable rules —
-`network-design.md` Appendix A.2 states why, once, for all three requirements
-documents. Where a requirement leaves a visible artifact, that is noted in place.
+This document states no protocol rules of its own, citing `network-design.md`
+rather than restating facts that could drift. On the force of these requirements
+(commitments rather than enforceable rules), see `network-design.md` Appendix
+A.2; where a requirement leaves a visible artifact, it is noted in place.
 
 ---
 
@@ -45,7 +36,7 @@ at this first contact (design §12.3; `wire-format.md` §14.3.1), and a later
 code naming anyone else is refused. Nothing you were told beforehand names
 the counterparty; the code does.
 
-**Provisional, until the second shell exists** [author, 2026-10-08]: **two
+**Provisional, until the second shell exists**: **two
 shells cross the optical channel only if they share one framing.**
 `wire-format.md` §14.3.1 fixes the bytes and pins no symbology, so how those
 bytes are cut into codes, what each code's header carries and how a receiver
@@ -59,7 +50,7 @@ shell exists.
 ### 1.1 Nomination
 
 - **Nominate witnesses from your own contacts, up to eight, before the
-  counterparty has accepted anything** [author, 2026-10-19]. The pool is the
+  counterparty has accepted anything**. The pool is the
   acting subnet's trust horizon — held as contacts you reach directly (§4.2) —
   and the parties you have met in person anywhere; your horizons in other
   subnets, and any node you have ever learned of, widen it at the person's
@@ -77,14 +68,13 @@ shell exists.
   or not running at ceremony time, so availability is something you discover
   after selecting. A node that solicits nomination is self-selecting, and the
   counterparty's prune is what it now has to get past (design §7.1.1).
-  **Engaging is where you discover it, and it is retried, not decided once**
-  [author, 2026-10-19]: a nominee you hold no introduction for is asked
+  **Engaging is where you discover it, and it is retried, not decided once**: a nominee you hold no introduction for is asked
   for on the first attempt and reached on a later one, so a transient
   absence is not an unavailable witness. **The set you offer the prune is
   the nominees the engagement reached** — one still unreached when the
   ceremony-id fixes was unavailable, and is a witness that does not appear
   (design §7.1), never an entry the counterparty is asked to keep blind.
-- **Stream the opening to your nominees as it happens** [author, 2026-10-19]:
+- **Stream the opening to your nominees as it happens**:
   the intent; then the optical exchange's shape — the number of blocks you
   have to transmit, the number the counterparty declares, the index of each
   inbound block as it lands and of each outbound block as the counterparty's
@@ -94,7 +84,7 @@ shell exists.
   it to each nominee against the engagement's handle, so what they watched
   binds to the record they may later sign.
 - **Exchange witness sets by locator over the local channel, then prune the
-  counterparty's to three** [author, 2026-10-19] — `min(3, offered)` — keeping
+  counterparty's to three** — `min(3, offered)` — keeping
   spread rather than convenience, since their locators are in your hand
   exactly so your choice can be blind to their loyalties and sighted on their
   diversity. Relay survival or dismissal to your own nominees yourself: they
@@ -107,8 +97,7 @@ shell exists.
   outnumbered: a record attested only by the counterparty's survivors is a
   record your side of the story did not witness, which design §6.1.1 leaves
   visible rather than mandatory.
-- **Refuse to sign a record attributing to you a witness you did not nominate**
-  [author, 2026-09-03]. Your client knows exactly which witnesses it nominated
+- **Refuse to sign a record attributing to you a witness you did not nominate**. Your client knows exactly which witnesses it nominated
   and which survived the counterparty's prune; an entry claiming
   `nominated_by = you` outside that set is the counterparty dressing its own
   curation in your name. The wire cannot check this (`nominated_by` is a
@@ -118,7 +107,7 @@ shell exists.
   to every surviving witness either of you engaged** (`wire-format.md`
   §7.10.1): the consent each query needs, the fishing proposals, the witness
   request and answer, the responses you gathered, your back-pointers, the
-  proposed body, your signature entry and the finalised record — **as each
+  proposed body, your signature entry and the finalized record — **as each
   happens, never batched**, because the arrival pattern on the witnesses'
   clocks is the evidence (design §7.1). The consent request alone goes to its
   subject only: it carries the fuzzed profile, which reaches the one verifier
@@ -131,12 +120,11 @@ shell exists.
   and the chronology bound (`wire-format.md` §3.3) is worth nothing unless
   witnesses apply it. No later validator can check that you did: set the
   tolerance you can defend and refuse outside it.
-- **Attest from what reached you, and from when it reached you** [author,
-  2026-10-19]. The ceremony's conversation is sent to you as it runs
+- **Attest from what reached you, and from when it reached you**. The ceremony's conversation is sent to you as it runs
   (`wire-format.md` §7.10.1): the engagement before the counterparty accepted,
   the optical exchange's block trace at screen-and-camera pace, the
   ceremony-id when it is fixed, the request, the channel outcomes, the queries
-  and responses, the proposed body and the finalised record. What you sign is
+  and responses, the proposed body and the finalized record. What you sign is
   that the protocol ran and both parties were responsive as the sequence you
   received shows (design §7.1) — the arrival pattern on your own clock being
   the one thing a replay cannot cheaply counterfeit — without asking your
@@ -144,7 +132,7 @@ shell exists.
   ends your part: keep nothing you were sent except what your own records
   policy keeps of anything.
 - **Do not sign before four minutes of ceremony have passed on your own
-  clock** [author, 2026-10-06]. Four minutes, whatever the participants, the
+  clock**. Four minutes, whatever the participants, the
   other witnesses or the verifiers say, and however early the conversation
   reaches you complete: the ceremony is priced in human time (design §7.1) and
   your clock is one of the few at a ceremony the parties do not hold. An eager
@@ -153,19 +141,19 @@ shell exists.
   **Nobody can check that you waited**, as nobody can check the tolerance
   above, so this is a commitment and not something a reader of the record
   enforces. **Measure from your own receipt of the request, against your own
-  clock, with no fudge factor** [author, 2026-10-06]: the arrival is the only
+  clock, with no fudge factor**: the arrival is the only
   instant of the ceremony your clock witnessed, where `started_at` is a claim
   the parties made. The participants will have been at it longer than four
   minutes by then — the engagement and the codes precede your request, while
   the channels, the capture and the verification run inside the interval you
-  are timing [author, 2026-10-19] — and that is the intended shape, so do not
+  are timing — and that is the intended shape, so do not
   discount your four minutes by what they claim to have already spent. **And withhold your
-  reply rather than refuse** [author, 2026-10-08]: your answer to the request
+  reply rather than refuse**: your answer to the request
   acknowledged the ceremony; your signature, once your clock has matured and
   you have seen the by-products of the steps you were sent, is your readiness.
   No reply names waiting (`wire-format.md` §7.10.2), and the proposer waits
   on an unanswered signer.
-- **Answer both participants the request names** [author, 2026-11-15]. You
+- **Answer both participants the request names**. You
   hold a locator for the one that nominated you; the other's the request
   carries, as an introduction beside your nominator's (`wire-format.md`
   §7.10.2 field 6), taken as any introduction is (§4.3). Decline a request
@@ -179,7 +167,7 @@ shell exists.
 ### 1.3 Capture
 
 - **Hold the counterparty present for the whole enforced duration, with the
-  camera** [author, 2026-10-06]. The check that a face is in front of the lens
+  camera**. The check that a face is in front of the lens
   rather than a blank wall is one the capture needs anyway (design §7.5); over
   the four minutes of design §7.1 it is also how this device establishes that
   it met one person continuously, and **it is the user's own interest it
@@ -187,7 +175,7 @@ shell exists.
   can tell that it ran, and a client that skips it weakens the standing of
   nobody but its own user. So:
     - **Probe for a valid face throughout**, not only at the capture.
-    - **Sample the frames where one is present**, at a frequency you state.
+    - **Sample the frames when one is present**, at a frequency you state.
     - **Compare the samples across the meeting**, so what is established is
       one person's continuous presence and not a sequence of strangers.
     - **Abandon the meeting** where no face is visible for longer than the
@@ -196,7 +184,7 @@ shell exists.
       four minutes.
     - **Take the captures to be archived from across the whole window**,
       rather than in one burst: the prompts fall at random through it and the
-      retained images are the ones taken at them [author, 2026-10-06], so one
+      retained images are the ones taken at them, so one
       mechanism spreads the archive and makes it a liveness check.
     - **Hold nothing of the rest once the ceremony closes.** A continuity
       sample is compared and discarded; design §7.5.2's commitment — that a
@@ -209,16 +197,15 @@ shell exists.
       archived capture comes from the last minutes of the meeting, which is
       the one stretch a sample of the whole was supposed not to be.
   The reference parameters are **four minutes, a ninety per cent presence
-  ratio and a twenty-second maximum gap**, and they are the client's to adjust
-  [author, 2026-10-06]. **A client that sets no duration holds the window the
-  capture itself takes** [author, 2026-10-18], which is the setting to use
+  ratio and a twenty-second maximum gap**, and they are the client's to adjust. **A client that sets no duration holds the window the
+  capture itself takes**, which is the setting to use
   while a bench is run often: the loop and its three rules are unchanged, and
   the only difference is the length of what they run over. Note what follows
   from it rather than meeting it by surprise — against a window of ten to
   fifteen seconds a twenty-second maximum gap cannot be exceeded, so the
   presence ratio is what catches a long absence there and the gap rule bites
   only once the window is longer than it. **Use the profile and the matcher verification already
-  needs** (design §7.3, §7.5) [author, 2026-10-06]: comparing two of your own
+  needs** (design §7.3, §7.5): comparing two of your own
   samples taken seconds apart is the same question a verifier answers, at its
   easiest — one camera, one light, one minute — against the cross-device
   matching across months that the protocol already rests on. So this needs no
@@ -228,7 +215,7 @@ shell exists.
   counterparty, so the stored image tracks the person rather than the first
   meeting (design §7.5).
 - **Run the capture loop for the whole capture portion, and retain 3–5 of what
-  it takes** (design §7.5) [author, 2026-10-06]. **The randomised prompts are
+  it takes** (design §7.5). **The randomised prompts are
   the requirement; the ten-to-fifteen-second window was not** — turn, smile,
   frown, whatever the interface comes to show the person in front of the
   camera — so spread the prompts through the capture and **sync the retained
@@ -258,7 +245,7 @@ shell exists.
   use — presenting an archive to a prospective patron. Revealing offers the geohash
   series that supports an impossible-travel check; withholding is visible and declines
   to offer that evidence. **Both are legitimate**, and the same series is what P21
-  turns into a behavioural record, so the user is choosing between being checkable and
+  turns into a behavioral record, so the user is choosing between being checkable and
   being trackable rather than between honest and evasive.
 - **Keep one sealed capture per presence record**, ageing each independently. A
   grant names which one opens (`wire-format.md` §7.3); when you are the subject
@@ -291,7 +278,7 @@ shell exists.
   what precision to disclose, and an unstripped photograph beside it settles the
   question differently (design §19.8, C17).
 - **Capture is not a photograph of a place.** Where framing can be influenced, a
-  tight crop reduces recognisable background; where it cannot, the residual is
+  tight crop reduces recognizable background; where it cannot, the residual is
   real and belongs in what the user is told at capture time.
 
 ### 1.4 Verification
@@ -317,7 +304,7 @@ shell exists.
   cannot repair it.
 - **The bundle you hand is introductions to prior counterparties you choose
   to name, each with the most recent locator you hold for them**
-  (`wire-format.md` §5.4) [author, 2026-10-11] — a handful meant to
+  (`wire-format.md` §5.4) — a handful meant to
   suffice, never your meeting history. **Fish one candidate at a time, in
   turns, and only where the bundles left the criterion unmet**: each
   proposal is one disclosure decision through the same interface that
@@ -330,13 +317,12 @@ shell exists.
   available candidates to pull more names out of you is visible as exactly
   that.
 - **Withhold your envelope signature from a proposed body omitting a verifier
-  response you hold** [author, 2026-09-03]. Verifiers deliver a copy of each
+  response you hold**. Verifiers deliver a copy of each
   response about you to you (`wire-format.md` §5.6); a proposed final record
   missing one is the counterparty editing your evidence, and your signature is
   the veto (design §7.4.2). A response you never received is the thin-record
   case and signs normally.
-- **Read each response copy against the retention its verifier declared**
-  [author, 2026-09-30]. You chose the grant, so you know which prior record
+- **Read each response copy against the retention its verifier declared**. You chose the grant, so you know which prior record
   that verifier should still hold and the retention it committed to there
   (design §7.5.1); an `unavailable` inside that window is your private
   signal about that verifier's caching compliance. It is yours alone to
@@ -355,14 +341,14 @@ shell exists.
   history.** Those are different answers and a caller may act on the difference.
 - **Look at the candidate population you are sampling, not only at the answers it
   returns.** You enumerate the counterparty's prior counterparties in order to select
-  from them, so you can see whether you recognise any of them before you see a single
-  reply. **Tell the user when you recognise none of it**: a `match` from strangers
+  from them, so you can see whether you recognize any of them before you see a single
+  reply. **Tell the user when you recognize none of it**: a `match` from strangers
   establishes nothing, however many you queried, and a candidate set holding
   nobody you know defeats the shared-identity check outright rather than merely
-  weakening it (design §7.3). **And ask anyway** [author, 2026-10-30]: recognition
+  weakening it (design §7.3). **And ask anyway**: recognition
   is how you rank the offered, never a reason to query nobody. Ask at least one
   prior counterparty wherever one is offered, never more than the criterion
-  allows (design §8.1), those you recognise first and strangers after, marked as
+  allows (design §8.1), those you recognize first and strangers after, marked as
   your discretion; a subject with one prior counterparty is asked of that one,
   and the record stands with or without the answer.
 
@@ -377,37 +363,34 @@ job.
 - **Tell participants what the record will contain and who will be able to read
   it**, at the moment of capture, not in a policy document.
 - **The number a device reports for itself crosses at a meeting, both
-  ways, and nobody is asked for it** [author, 2026-11-10]. Read it off the
+  ways, and nobody is asked for it**. Read it off the
   handset at meeting time and carry it to the counterparty **on the local
   bearer, beside the intent** (`wire-format.md` §14.3.2), so that an
   invitation to a node a patron stands up later can arrive without waiting
   for the next meeting (design §12.6.3's code is the alternative). **No
   control collects it and no screen explains it**: a number is plumbing,
   and the people meeting are doing something else.
-  - **The patron's handset hands the invitation to the patron to send**
-    [author, 2026-11-17]: fill it into the platform's messaging app,
+  - **The patron's handset hands the invitation to the patron to send**: fill it into the platform's messaging app,
     addressed to that number, and leave the sending to the person, the same
     on every platform. One per member per node address, the next offered when
     the person comes back from the last. It carries a member's **first**
     invitation to a node stood up after the adoption, and a move by a patron
     who is a root, whose members have no sibling or node above to fail over
     to; any other member learns of a move on the failover session (§4).
-  - **The serving node crosses at the adoption, beside the intent**
-    [author, 2026-11-21]. A patron adopting the other party into a subnet
+  - **The serving node crosses at the adoption, beside the intent**. A patron adopting the other party into a subnet
     carries, in the same intent (`wire-format.md` §14.3.2), where the node
     serving it there answers and who it answers as, so a member whose
     number nobody holds is invited at the meeting and needs no message:
     the patron's own node, already running or chosen at that meeting (§7),
     or, where it runs none there, its own patron's, which is as far up as
-    a serving node can be (design §3.3) [author, 2026-11-22]. **For its patron's node it
+    a serving node can be (design §3.3). **For its patron's node it
     hands over its own adoption by that patron and that patron's key
     material, and nothing else**: not its contacts and not its history,
     which only the party being adopted shares. The record proves the chain
     and the material is what it and the node are checked under; a member
     verifies both before it holds the invitation, and **keeps the material
     with the invitation, then with the agreement the invitation becomes,
-    across a restart**, letting it go with the last of the two [author,
-    2026-11-22]: that patron is no contact of the member's, and the
+    across a restart**, letting it go with the last of the two: that patron is no contact of the member's, and the
     material is what every later dial of its node binds by.
     Once the adoption placing it under the sender is recorded, the member
     holds it as an invitation on that subnet, asked as §4 asks any
@@ -440,7 +423,6 @@ job.
     (design §7.5.2); a number is text in another person's phone. Design
     §19.8's C25 registers what holding many of them composes into.
 
-
 ---
 
 ## 2. Archive
@@ -464,7 +446,7 @@ job.
   locator, indefinitely and with no other source of truth available to them. One
   self-signed locator at the maximum counter; no patron needed.
 - **The identity's key material comes in and goes out as bytes, from a source
-  the application names** [author, 2026-10-17]. A new identity is made the way
+  the application names**. A new identity is made the way
   it always was, and a second signing device comes to hold it because its
   holder put the material there and not because a device sent it (design
   §23.3). **Everything below the application takes it as bytes** — handed in at
@@ -474,20 +456,19 @@ job.
   people's devices among them (design §7.5.2.6); what it does not restore is
   the archive, which comes from the backup or not at all (design §10.2; §6).
   Say both. **Take where you sit under a node from the record it hands you
-  at attach** [author, 2026-11-19, 2026-11-20]: the adoption that placed you
+  at attach**: the adoption that placed you
   under it, sent unasked where its operator is your patron and the slot is
   still yours (`wire-format.md` §8.2). Check both signatures yourself and
   compile your position from its locator, which is standing and not history
   (design §23.3); the subnet's profile reaches you as it reaches any member.
-  **And from the node that serves you, where your patron runs none**
-  [author, 2026-11-25]: it hands you the adoption you and your patron
+  **And from the node that serves you, where your patron runs none**: it hands you the adoption you and your patron
   signed. Take one naming another patron from no node but the one that
   answers as serving you, and keep it only once your patron's signature
   checks: their material comes in that node's replay, carried in its own
   adoption of them, and until it does the record is kept nowhere.
 
 - **A seed phrase, if you offer one, is a feature of its own and nothing
-  depends on it** [author, 2026-10-17]. It encodes the identity's key material
+  depends on it**. It encodes the identity's key material
   as words for a person to store, and reads those words back into the same
   bytes; **that is the whole of its contract**. It lives above the kernel, has
   no surface inside it, and **deleting it must leave the client working** with
@@ -511,7 +492,7 @@ job.
   later, up to what is retained. Deleting is the one-way door, and it caps every
   future disclosure, so it belongs behind its own deliberate control, never as a
   side effect of choosing what to show today. **Say that it takes the window's
-  capture keys with it** [author, 2026-10-17]: those derive from ceremony
+  capture keys with it**: those derive from ceremony
   pre-commitments you keep beside the records and nothing serves one back
   (design §7.5.2.6), so deleting a window makes every capture sealed in it
   permanently inert on every counterparty's device. That is the one way to put
@@ -523,9 +504,7 @@ job.
   what verifier selection counts, and discarding them lowers your own verification
   threshold, which is a thing an evaluator can see you did (design §10.1).
 
-
-- **Offer a way to take an identity off the device, as its own control**
-  [author, 2026-11-07]. Starting a new identity and removing the one held
+- **Offer a way to take an identity off the device, as its own control**. Starting a new identity and removing the one held
   are both necessary and they are **two functions, not one**: fused, the
   only way to start fresh would be a destruction and the only way to
   destroy would be a fresh start, and a person confirming one control
@@ -540,17 +519,17 @@ job.
   **And what comes after is a genuinely-new user, vouched for afresh** —
   not a person who lost a status they hold, which is a different claim and
   a false one (design §9.0, PRD-03). **Do not assume one identity per
-  device** [author, 2026-11-07]: supporting key rotation means supporting
+  device**: supporting key rotation means supporting
   more than one, so removal is of *an* identity and adding one is another
   way into the same door that starts a new one.
-- **There are two doors, and each says which it is** [author, 2026-11-11].
+- **There are two doors, and each says which it is**.
   A device holding several identities can be asked for either act, and a
   control that said *this identity* while taking the device would have a
   person confirm the wrong one:
   - **Take one identity off, leaving the others.** Its key, its archive,
     its store and the captures sealed to it go; the other identities are
     untouched, and the device keeps acting as one of them. **Refuse where
-    it cannot be honoured rather than half-doing it**: the only identity
+    it cannot be honored rather than half-doing it**: the only identity
     held (the other door's act, which also clears the wrapping key), and
     an identity whose storage is the device's own rather than its own
     directory, where singling it out would mean inventing a list of files
@@ -562,8 +541,7 @@ job.
   - **Take the device**, which is every identity on it and the wrapping
     key with them, leaving a device holding none. The words say *every
     identity* and *their keys*, since one of them is not what goes.
-- **Hold several identities at once, and divide what they may do**
-  [author, 2026-11-07]. A key rotation replaces the key one subnet knows
+- **Hold several identities at once, and divide what they may do**. A key rotation replaces the key one subnet knows
   and leaves every other subnet untouched (design §9.0, §13.6), so a
   device that has rotated holds a key that is still live elsewhere: the
   rotated-away key **stays usable to join new subnets and to act in any
@@ -579,11 +557,11 @@ job.
     neither has to ask which key it belongs to. **Chosen by press and
     hold on the nameplate at the foot of the home screen**, which opens a
     scrollable list of the identities held. **The list carries the door to
-    another identity as its last row** [author, 2026-11-09], so it always
+    another identity as its last row**, so it always
     has something to offer and the only way to add one is not a control of
     its own somewhere else.
   - **An identity is one name, and each subnet it holds a position in is
-    an address of that name** [author, 2026-11-11]: *"Each ID:Subnet is
+    an address of that name**: *"Each ID:Subnet is
     effectively a unique FN address. Work, school, home."* An address has
     its own node — the one serving the identity in that subnet — its own
     path and its own mail. A party you met in one subnet holds your
@@ -596,8 +574,7 @@ job.
     one such session described alone: the wire level speaks of one client
     and one node, and this is the dimension it does not carry (design
     §12.9).
-  - **The key is a name, and identities are the unit of unlinkability**
-    [author, 2026-11-11]. The same key is on every address's card, so
+  - **The key is a name, and identities are the unit of unlinkability**. The same key is on every address's card, so
     two nodes comparing notes can link an identity's addresses by its
     key: intended, and often the point of using one name. Where audiences
     must not be linked, that is a second identity, never a second key.
@@ -606,26 +583,24 @@ job.
     receiving is every identity's, at every address, in or out of focus —
     as a browser out of focus keeps its tabs open and its notifications
     arriving.
-  - **Each identity has a colour, and what the focus changes wears it**
-    [author, 2026-11-12]. The nameplate, the door to the person's options
-    and the door to a meeting take the colour of the identity in focus;
-    each subnet's door takes the colour of the identity that holds it;
-    each thread in the list of direct messages is marked with the colour
-    of the identity it is held as. The colour is a choice in that
+  - **Each identity has a color, and what the focus changes wears it**. The nameplate, the door to the person's options
+    and the door to a meeting take the color of the identity in focus;
+    each subnet's door takes the color of the identity that holds it;
+    each thread in the list of direct messages is marked with the color
+    of the identity it is held as. The color is a choice in that
     identity's options, and a new identity takes one no identity on the
     device uses.
   - **A row a screen shows carries the identity that holds it, and acting
-    on that row acts through that identity** [2026-11-07]. The merged
+    on that row acts through that identity**. The merged
     lists are the point of the first rule, and a screen that acted on a
     merged row through whichever identity happens to be active would act
     as the wrong key — an act nothing would refuse, since the key it used
     is one the device holds. Say the wrong thing and a reader can correct
     it; sign the wrong thing and they cannot.
   The reason for the division is the author's and is not restated here.
-- **A rotation makes a new identity beside the old one** [author,
-  2026-11-07]: *"just start a new archive for the new identity … The old
+- **A rotation makes a new identity beside the old one**: *"just start a new archive for the new identity … The old
   archive should show the old ID leaving the subnet that rotated, but
-  should otherwise remain unchanged."*  So the new key gets storage and a
+  should otherwise remain unchanged."* So the new key gets storage and a
   history of its own rather than the old one's, and from the person's own
   standpoint it is a new identity that arrived already holding the roles
   and state the old one had in that subnet — which the patron's adoption
@@ -652,16 +627,14 @@ job.
   §13.7.1's envelope is what makes any of them safe to use.
 - **Scan any imported backup for expired retention** and delete what is past its
   window. Import is exactly where an over-retention leak occurs (design §13.7.1).
-- **Hold a peer's backup as ciphertext, and give a peer only what a peer holds**
-  [author, 2026-09-29]: the contacts and the transaction records, under design
+- **Hold a peer's backup as ciphertext, and give a peer only what a peer holds**: the contacts and the transaction records, under design
   §13.7.1's envelope. Not the sealed captures — those go to a desktop or
   third-party backup with the archive (design §23.3) — and never your identity
   seed, which leaves the device that performs ceremonies for nowhere (design
   §23.3). Peering is priced in a
-  meeting and memorialised in a record (design §6.3); the backup is what the
+  meeting and memorialized in a record (design §6.3); the backup is what the
   record entitles the two of you to, and nothing else does.
-- **Keep your peers' endpoints current, and tell them yours** [author,
-  2026-09-29]. A peering record's endpoint is a snapshot; send your peers your
+- **Keep your peers' endpoints current, and tell them yours**. A peering record's endpoint is a snapshot; send your peers your
   newest signed locator when your position changes and, when you add an
   instance, its endpoint record (`wire-format.md` §4.4, §7.6), each on the
   end-to-end channel and verified by them under the key the peering already
@@ -705,8 +678,7 @@ job.
 - **Serve archive requests for your own archive** (`wire-format.md` §7.9). The
   subject holds their archive, so a patron evaluating you fetches from you — this
   is peer-to-peer payload, not something an infra node serves on your behalf.
-  **Serving is owed in the initial release; reviewing what was served is not**
-  [author, 2026-11-09]. A patron forming an initial trust state by reading a
+  **Serving is owed in the initial release; reviewing what was served is not**. A patron forming an initial trust state by reading a
   candidate's presence records is deferred past it (design §16.7, §23.1) —
   *"it demands a level of platform sophistication which an initial adopting
   public won't have"* — so a client serves, and a client that fetches verifies
@@ -737,29 +709,26 @@ encryption key and to a key the recipient's serving node holds for them, and
 opens only with both (`wire-format.md` §7.8.1). The client implements it; it
 does not reinvent its parts.
 
-- **Wipe key material rather than leaving it in freed memory** [author,
-  2026-09-26]. Message keys, shared secrets, the node's halves as they arrive
+- **Wipe key material rather than leaving it in freed memory**. Message keys, shared secrets, the node's halves as they arrive
   and the encryption key's private parts are wiped when they go. This is not
   observable to a peer and §1.1 cannot reach it; it is stated because **no
   expert review is coming** and an obligation nobody wrote down is one nobody
   implements.
-- **Seal to the person, never to a device** [author, 2026-11-19]. A direct
+- **Seal to the person, never to a device**. A direct
   message goes to the recipient's serving node in every case, sealed to the
   encryption key on their introduction and the node's newest key for them;
   you know nothing of their devices and the wire gives you nothing to know it
   by (design §14.2.2).
-- **Do not name yourself to the recipient's node** [author, 2026-11-19].
+- **Do not name yourself to the recipient's node**.
   Fetch its key and submit under a transport key you mint for that
   connection, never your identity's (`wire-format.md` §7.8, §7.10), **and do
-  so where you are attached to that node yourself** [author, 2026-11-19]: the
+  so where you are attached to that node yourself**: the
   session you hold there names you. Your card rides inside the seal on your
-  messages to a recipient until you have had a reply from it [author,
-  2026-11-20, 2026-11-25], so a stranger you write to can answer from the
+  messages to a recipient until you have had a reply from it, so a stranger you write to can answer from the
   message alone; where you hold no record of where your anchor answers and
   can compose no card, your introduction rides in its place.
 - **Every identity is a leaf.** A patron is a person on devices that may be
-  offline, and a patron who runs no node is a light client like any other
-  [author, 2026-11-14]: a message to one takes this construction, through
+  offline, and a patron who runs no node is a light client like any other: a message to one takes this construction, through
   the node that serves them, and never rides a session to a node as material
   for the node. Only a resource is reached without it: a session to a
   resource terminates at an endpoint that is online by definition and already
@@ -773,15 +742,15 @@ does not reinvent its parts.
   key changed, not that you meant to write. Fetching on demand instead
   announces each intended conversation to whoever serves the key (design
   §19.8, C11).
-- **Put a fetch to the node that serves the subject** [author, 2026-10-05].
+- **Put a fetch to the node that serves the subject**.
   Only that node holds its keys for them, so the intent a targeted fetch
   discloses reaches the party that is about to be handed the message and not
   your patron (design §19.4, P26).
 - **Keep a message that waits on a node key, and ask for the key again while
-  a session is held** [author, 2026-11-23]. A fetch nobody answered leaves the
+  a session is held**. A fetch nobody answered leaves the
   message unsent and with you, not lost, and routine maintenance asks again,
-  **less often the longer it waits** [author, 2026-11-23].
-  **A message that did not go never undoes an attach** [author, 2026-11-23]:
+  **less often the longer it waits**.
+  **A message that did not go never undoes an attach**:
   *"An undelivered message should not affect the attach. Once attached, it
   should retry, but there should be no dropped sessions."*
 - **Open, then attribute, then believe.** A message opens under your
@@ -789,10 +758,10 @@ does not reinvent its parts.
   tag verifies for (`wire-format.md` §7.8.1), and a message that does not open
   or whose tag fails is discarded and shown as nothing. A message you have
   already opened is not opened twice.
-- **Show what you cannot attribute as unverified** [author, 2026-11-19]. A message whose sender you hold no introduction for,
+- **Show what you cannot attribute as unverified**. A message whose sender you hold no introduction for,
   and which carries none — mail still queued when you were restored — is
   shown under the alias it carries and marked unverified, never as the person.
-  **Reply only to a sender you hold as a contact** [author, 2026-11-20]: the
+  **Reply only to a sender you hold as a contact**: the
   header's alias and keyhash index the thread and reach nobody, so a
   stranger's message cannot be answered, which is the resistance to spam and
   impostors it is meant to give (`wire-format.md` §7.8.1). A refusal for a
@@ -805,22 +774,21 @@ does not reinvent its parts.
 
 **Said of one session.** Everything here is one address's session with the
 node serving it; an identity holds one such session per subnet it has a
-position in (§2), each dialled, kept and failed over on its own, and
+position in (§2), each dialed, kept and failed over on its own, and
 nothing below reaches across them.
 
 - **Dial the serving infra node**, which is the nearest infrastructure node on the
   patron chain and not necessarily the patron (design §14.1.2).
-- **Serve from a node at an address the person agreed to, and nowhere else**
-  [author, 2026-11-16]. A node's endpoint record (`wire-format.md` §7.6) at a new
+- **Serve from a node at an address the person agreed to, and nowhere else**. A node's endpoint record (`wire-format.md` §7.6) at a new
   address reaches your horizon and does not move where you dial it: a move reaches
   the person as an invitation they accept. **For the node serving you, the record
-  is one** [author, 2026-11-17]: a record naming that node at an address your
+  is one**: a record naming that node at an address your
   agreement does not hold is taken as an invitation to it at that address, held,
   proved and asked as below, on the subnet the record's line is in. It reaches you
   on a failover session from the siblings and the node above (design §14.1.2),
   which is how a member learns of a move with no message from the patron's handset.
 - **An invitation reaches the person as a mark on its subnet's orb and one
-  question, and as nothing else** [author, 2026-11-17]: *"the invite should
+  question, and as nothing else**: *"the invite should
   manifest in the UI only in the notification counter on the subnet
   shield."* Show no page for it and no account of what serving from a node
   means. An invitation to a node you do not serve from yet is held, proved
@@ -837,7 +805,7 @@ nothing below reaches across them.
   §§8.2, 9.1), opening no session. Until it proves itself there, change nothing.
   Once it has, ask the person whether the server at the new address is their home
   for that patron's subnet — **the subnet the invitation names**, where you hold
-  it, the question being keyed to it [author, 2026-11-16] — and **use the node at
+  it, the question being keyed to it — and **use the node at
   neither address until they answer**: *"someone might hijack a device or identity to launch an alternate node
   and so the user should have the option to not trust a new node, but they can not
   keep interacting with the old node as if it were active."* Accepting makes the new
@@ -845,7 +813,7 @@ nothing below reaches across them.
   unused, with the question still standing, until they accept it or a newer
   invitation replaces it.
 - **An invitation whose address answers as someone else is the operator's to
-  hear about, not the person's** [author, 2026-11-16]: *"No notification on a
+  hear about, not the person's**: *"No notification on a
   failed check to the user. User sends notification of the failed invite to the
   operator."* Change nothing, say nothing to the person, and tell the patron which
   address the invitation named and what answered there. So a link alone shuts
@@ -867,7 +835,7 @@ nothing below reaches across them.
   only when a session dies mid-flight. The three-missed-intervals rule presupposes
   an established session; a client that waits for one can never fail over from a
   cold start.
-- **Siblings first, then the node above** [author, 2026-11-17]. Try the cached
+- **Siblings first, then the node above**. Try the cached
   siblings in order, then the serving node's own serving node, the next
   infrastructure node up the patron chain, found in your own view of your horizon
   (design §14.1.2). Each is a degraded session.
@@ -910,7 +878,7 @@ nothing below reaches across them.
   exists, to whoever serves it (design §19.4, P26). Do not resolve
   speculatively, the same reasoning that makes a node-key fetch a batch.
 - **Ask it of any infra node whose address you hold**, not only of your serving
-  node (`wire-format.md` §7.7.1) [author, 2026-10-05]. The addresses above are
+  node (`wire-format.md` §7.7.1). The addresses above are
   what that choice is made from, and a client whose serving node will not answer
   has somewhere else to ask. What a resolution came to is a cache like the
   others: give it a lifetime and say what it is.
@@ -924,21 +892,16 @@ nothing below reaches across them.
   hands over what is newer and keeps no record of which device took what
   (design §14.1.6). A device restored or new says nothing and is handed
   everything still held.
-- **Attach again after a loss, without the person's hand** [author,
-  2026-11-04: *"all horizon members should re-attach every time they become
-  detached"*]. A session lost to the node serving one of your addresses,
+- **Attach again after a loss, without the person's hand**. A session lost to the node serving one of your addresses,
   or an attach at start that got no answer, is tried again with backoff
   (seconds growing to minutes, then steady) until it holds; a restart is
   not the way back. Each address is tried on its own.
-- **Keep your sessions while you are not on the screen** [author,
-  2026-11-14]. A mobile platform may refuse network to an application the
+- **Keep your sessions while you are not on the screen**. A mobile platform may refuse network to an application the
   person is not looking at; the client takes whatever standing the platform
   offers a process that must keep a connection (on Android, a foreground
   service and the notification it costs), so that mail arrives while the
   phone is in a pocket. **And works without it.** The platform, a vendor's
-  build of it or a utility the person installed may refuse that standing
-  [author: *"it seems like the kind of thing a mobile OS vendor or
-  performance utility might choose to block in the future"*]: a client so
+  build of it or a utility the person installed may refuse that standing: a client so
   refused runs the same, its sessions re-attached the moment it is visible
   again, and nothing is lost but the time it was away. Both states are
   tested, not the first alone.
@@ -965,7 +928,7 @@ nothing below reaches across them.
   delegation the staple carries is what joins that key to the issuer whose
   material you hold; a staple whose delegation names a different key is
   malformed, not merely stale.
-- **Count a staple only from an issuer you can place** [author, 2026-11-29].
+- **Count a staple only from an issuer you can place**.
   What you hold must put the issuer in the role the attestation claims for
   that subject: your own records of the subject's relationships, or the
   subject's locator, walked from the anchor its introduction carries. One you
@@ -989,7 +952,7 @@ nothing below reaches across them.
 ### 4.2 What you keep of your horizon, and what you hand your own other devices
 
 - **Bring another device of your own identity up to date when the two are
-  side by side** [author, 2026-10-16; the carriage ruled 2026-11-15]. A
+  side by side**. A
   device that can see another is behind hands over what the other lacks —
   design §10.3's merge where the two have forked, a plain append where one is
   simply short — **across the local interface alone** (`wire-format.md`
@@ -1004,15 +967,14 @@ nothing below reaches across them.
   arises. What remains for a screen is the residual alone: what one device
   signed while the other was away (design §23.3).
 
-- **Hand over everything you hold of it, not the archive alone** [author,
-  2026-10-16]. The other device is brought to your whole state: the archive,
+- **Hand over everything you hold of it, not the archive alone**. The other device is brought to your whole state: the archive,
   the view you keep beside it — your contacts and the aliases you have fetched
   for them (§4.3), the locators you hold, the profiles you publish (§4.4) —
   and your sealed captures, which cross as the ciphertext they are. **And the
-  nodes you agreed to, with their addresses** [author, 2026-11-23]: the other
+  nodes you agreed to, with their addresses**: the other
   device takes each as its own agreement, replacing its own for that node and
   withdrawing none it holds, and attaches where you do (§4). **Not your
-  catalogue view** [author, 2026-11-15]: the other device sweeps each patron it
+  catalog view**: the other device sweeps each patron it
   attaches to for what is available now (§8), which also tells that node of
   it (design §23.3). **The identity seed does not cross**:
   a new signing device comes to hold the identity because its holder put the
@@ -1031,12 +993,12 @@ nothing below reaches across them.
   is a copy of what your patron infrastructure gave you; where the two differ,
   the propagated version wins and yours is rewritten. Never present yours as
   authority, to a user or to a counterparty.
-- **Materialise it, so a wake does not replay your transaction history**
+- **Materialize it, so a wake does not replay your transaction history**
   (design §15.1.1). Store the derived shape as derived, with a watermark saying
   which transactions produced it, and on waking fold in only what arrived
   since.
 - **Evaluate a transaction you are no party to, and keep what the evaluation
-  came to rather than the act** [author, 2026-09-23]: the shape, the parties
+  came to rather than the act**: the shape, the parties
   you can now reach, what a patron's determination moved. The transaction is
   the archive's of everyone party to it, and not yours to retain. A node keeps
   one thing more, the record in force for each relationship in its horizon
@@ -1051,16 +1013,14 @@ nothing below reaches across them.
 - **Keep it bounded by the horizon** (design §15.1). Nodes leave it, and a copy
   that only ever grew would hold topology about parties you no longer have a
   reason to know anything about.
-- **Hold the delegations of the parties in it, as a node does**
-  [author, 2026-09-21]. A `Delegation` pushed through your serving node whose
+- **Hold the delegations of the parties in it, as a node does**. A `Delegation` pushed through your serving node whose
   delegating keyhash falls within your horizon is stored, the newest by
   `not_before` per keyhash and the rest dropped (`wire-format.md` §10.1.1). It
   is what binds a delegated peer on a direct path without waiting for its
   frame, a desktop under an identity you know being the ordinary case, and it
   is current state like the rest of the view, never a history of keys.
 
-- **Candidates may be offered and taken on the ceremony's local interfaces**
-  [author, 2026-09-25], where the two parties are in front of each other
+- **Candidates may be offered and taken on the ceremony's local interfaces**, where the two parties are in front of each other
   (§1.3, design §12.6.3). A route obtained this way was carried by no patron,
   which is what it is for: it makes reaching a counterparty cost proximity
   rather than a patron's cooperation, and so survives one that is
@@ -1068,12 +1028,11 @@ nothing below reaches across them.
   handed over is an IP the counterparty keeps (design §19.4, P40), whoever
   hands it — and open nothing from candidates that did not come from the
   party they name. **A candidate taken this way opens under the same rule as
-  any other** [author, 2026-10-24; the horizon override of 2026-09-25 is
-  subsumed]: the counterparty is a contact from the exchange on, and a party
-  held as a contact may be dialled (design §12.6.3). One that arrived any
+  any other**: the counterparty is a contact from the exchange on, and a party
+  held as a contact may be dialed (design §12.6.3). One that arrived any
   other way opens only for a party held as a contact. What it discloses is
   design §19.4's P40, and §5's rule covers saying so.
-- **Recommended, and not required** [author, 2026-09-25]: when a local
+- **Recommended, and not required**: when a local
   connection is being established, prefer the transport that exposes the least
   of the address behind it — a link-local duplex channel such as Bluetooth
   first, a shared wireless network second, and the cellular interface last. The
@@ -1086,10 +1045,10 @@ nothing below reaches across them.
 
 ### 4.3 Contacts
 
-**[author, 2026-10-11]** A client keeps **contacts**: for every party it
+**** A client keeps **contacts**: for every party it
 has learned a locator for, the most recent `SignedLocator` it holds for
 them, the key material that verifies it and the encryption key a message
-to them is sealed to [author, 2026-11-20] — the parts of an introduction
+to them is sealed to — the parts of an introduction
 (`wire-format.md` §2.3) — with when it last dealt with them. This is the
 "local table" design §12.3 Case 1 has you look an
 anchor up in, and it is what you hand onward in a bundle (§1.1,
@@ -1101,7 +1060,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   they say. A locator names an anchor and a path and never an address, so
   this is what makes design §12.3 Case 1's "address to start from"
   available at all — and your horizon is not the place for it, since a
-  horizon holds endpoints for its own neighbourhood and refuses a record
+  horizon holds endpoints for its own neighborhood and refuses a record
   for a node further off, which is its purpose rather than a limitation.
   Order two records of one node by seqno as you order locators.
 - **Take an introduction, and take it with its anchor.** A person must be
@@ -1129,8 +1088,8 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   addresses are the referrer's assertion**: keep them as that, apart from
   a record the node signed, and never hand them on in a card
   (`wire-format.md` §2.4). **A hop whose referral carried no key material
-  is kept by keyhash alone** [author, 2026-10-14] — a name and a place to
-  try, never verified by, never dialled bound (`wire-format.md` §9.1) and
+  is kept by keyhash alone** — a name and a place to
+  try, never verified by, never dialed bound (`wire-format.md` §9.1) and
   never introduced. **The session does not supply what the referral
   omitted**: reaching the hop presents its classical key, where key
   material is the classical and post-quantum pair whose whole encoding the
@@ -1146,8 +1105,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   replaces whatever you held; one handed by a third party replaces only a
   held locator of the same series with a lower counter, since series do
   not rank against each other (`wire-format.md` §2.3).
-- **Bound the store, and prune toward what still resolves** [author,
-  2026-10-11]. The storage limit is yours. As it is approached: rank the
+- **Bound the store, and prune toward what still resolves**. The storage limit is yours. As it is approached: rank the
   contacts you have had least to do with — some combination of when you
   last dealt with each and how often you have — and for each, read its
   path for the infrastructure above it that you also hold; **remove the
@@ -1159,8 +1117,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   a contact with no upstream among your holdings goes last, because
   pruning it is losing it: that party you will need introduced again,
   which is the ordinary way of meeting anybody (design §12.3 Case 0).
-- **Take a cold call** [author, 2026-10-30; 2026-11-25: *"cold calls are
-  expected behavior from any user holding your card"*]: anyone holding your
+- **Take a cold call**: anyone holding your
   card can write to you first, and their first message carries their own
   (`wire-format.md` §7.8.1). Take it where the material hashes to the
   keyhash the channel names — it is what a scanned code carries, presented
@@ -1183,8 +1140,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   met them in person or scanned a card. Records beyond two hops are refused and
   pin no material.
 - **Show a contact by the alias and image it published for the subnet its
-  locator is in, and by keyhash where none has reached you** [author,
-  2026-10-15]. A locator names a subnet (`wire-format.md` §2.3), and a
+  locator is in, and by keyhash where none has reached you**. A locator names a subnet (`wire-format.md` §2.3), and a
   profile is published per subnet and hosted where the locator leads
   (`wire-format.md` §7.11), so holding a locator is what lets you fetch one:
   fetch it when you take the locator and again when the party's counter
@@ -1225,7 +1181,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
 ### 4.5 The subnet's board
 
 - **Show each subnet's board with that subnet, and nothing of one subnet's
-  on another's** (design §14.4) [author, 2026-10-27]. The board is your
+  on another's** (design §14.4). The board is your
   serving node's in that subnet and reaches you over the session you keep
   there.
 - **A post is bytes you sign, and everything a reader needs is inside them**
@@ -1235,15 +1191,15 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   signature can be relied on by whoever reads it, the count it was carried
   with excepted, which can only lower what was written (below).
 - **Hand a post to your serving node with its reach, `+2/-2` unless the
-  person changes it** [author, 2026-10-27], either count moving a level at a
+  person changes it**, either count moving a level at a
   time. **A reply carries its thread's reach**, stated and not offered. Your
   node may carry a post less far upward than you wrote (design §14.4), and
   says how far when it hands the post back to you.
-- **Show a reach from where the reader stands** [author, 2026-10-27]: the
+- **Show a reach from where the reader stands**: the
   writer's `+3/-3` is your `+2/-4` one level above them. The position a post
   names is its writer's own statement, and the arithmetic is yours.
 - **Show another's post with its reach as it was carried, not as it was
-  written** [author, 2026-11-24]. The node that hands you a post says the
+  written**. The node that hands you a post says the
   upward count its first node carried it with (`wire-format.md` §10.3): show
   the lesser of that and the count written, keep it with the post, and give a
   reply that band. **A post of your own is not held to this**, no node
@@ -1258,12 +1214,12 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   not an act the signing table keeps for the identity key: it enters no
   archive.
 - **Keep a pool of posts for each subnet, bounded by storage and not by
-  time** [author, 2026-11-18], 50 MB unless the person sets another, and at
+  time**, 50 MB unless the person sets another, and at
   the bound drop the oldest by the post's own date. Read that date as no later
   than the moment the post reached you, since a post dated ahead would
   otherwise outlive every honest one. One post is one hash, however many times
   it arrives.
-- **What is unread is yours to count** [author, 2026-11-23]: you hold the pool
+- **What is unread is yours to count**: you hold the pool
   and know what you have shown, and no node is told. Show the count with the
   subnet, beside what waits at its resources (§8).
 - **On attaching, ask your node for what you missed** (`wire-format.md` §10.3
@@ -1272,7 +1228,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   means nothing at another. A post arriving on the session carries its number
   too, and moves yours once you have caught up.
 - **Attached to a sibling's node in failover, expect less of the board and
-  say nothing of it** [author, 2026-11-24]: that node carries what reaches it
+  say nothing of it**: that node carries what reaches it
   for you and sends your posts on as far as it can (`wire-format.md` §10.3),
   with no promise of either. Post and ask as you would; what was missed is at
   your own node when it returns, or has fallen out of its queue.
@@ -1282,17 +1238,16 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
 ## 5. Path selection
 
 - **Direct is preferred and the relay is the fallback, and neither is a user
-  choice** [author, 2026-09-27]. The direct path opens between contacts
+  choice**. The direct path opens between contacts
   where one can (design §12.6.3) — dial any party you hold a contact for, and
   open the path to one that holds you — and payload falls back to the relay
-  where none is held; the client offers no override and raises no
+  when none is held; the client offers no override and raises no
   per-connection warning. The trade each path carries — an IP to a contact,
   a communication graph to the serving node — is recorded where trades are
   (design §19.4, P17), not put to the person.
 
-- **The relayed path's first term is the recipient's own node** [author,
-  2026-10-05]. Where no direct path is held, hand the payload to the node that
-  serves the recipient — dialled at an address you hold, or one resolved for it —
+- **The relayed path's first term is the recipient's own node**. Where no direct path is held, hand the payload to the node that
+  serves the recipient — dialed at an address you hold, or one resolved for it —
   because that is the party which queues for its own client while the client is
   away and gives it over on return (design §§12.6.3, 14.1.4). **A light client
   does not need its patron or infra node to address a distant node for which it
@@ -1301,7 +1256,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   node that already serves you is reached on the session that is up rather than
   dialled a second time, **except for a node-key fetch and a sealed message**,
   which go to it under a key minted for the connection as to any other node
-  (§3) [author, 2026-11-19].
+  (§3).
 - **Bound what you keep open to nodes that do not serve you, and close an idle
   one.** An open connection to a stranger's node is a standing statement about
   who you are talking to (design §19.4), and the bound is yours to choose and
@@ -1311,8 +1266,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
 
 ## 6. Warnings before irreversible or surprising actions
 
-- **Say that a rotation restores standing and not history** [author,
-  2026-10-16]. A presence-anchored key rotation returns the key; the archive comes
+- **Say that a rotation restores standing and not history**. A presence-anchored key rotation returns the key; the archive comes
   from the person's own backup or not at all, because a protocol path that
   restored it would hand the same history to whoever completes the same
   rotation (design §10.2, §22). So a client that has rotated an identity
@@ -1322,7 +1276,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
 - **Encourage a second independent adoption early**, while the user can still reach
   one freely. Subnet plurality is what defeats patron eclipse (design §18.4), and
   establishing it *after* an eclipse costs a physical meeting rather than a message
-  — at the moment the user is least placed to recognise the need.
+  — at the moment the user is least placed to recognize the need.
 
 - **Before any user-initiated change that ends or alters an authority relationship,
   warn if the resulting topology change will revoke access to resources the user
@@ -1330,7 +1284,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   people (design §11.2). Departure is the common case, not the only one.
 - **When accepting a new patron, list any resources whose policy reaches upward.**
   Predicates are relative to the owner, so an upline predicate matches the new
-  neighbourhood after a move. The move is deliberate and the policy is the
+  neighborhood after a move. The move is deliberate and the policy is the
   operator's own, so this is a reminder rather than a warning, but the consequence
   is easy to forget at the moment of accepting (design §11.2).
 - **Before a user chooses an identity path that does not cryptographically link
@@ -1365,7 +1319,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
 ## 7. Cycle handling
 
 - **The kind is the inviter's, and the side reading the code carries no
-  direction of its own** [author, 2026-11-03]. Two participants cannot propose
+  direction of its own**. Two participants cannot propose
   authority in opposite directions within one meeting: the invitation states
   what the meeting is, and the other person accepts or refuses it at the brief
   (§1.5). So there is no opposition to resolve here, nothing deferred past the
@@ -1401,7 +1355,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   the adoption rested on is complete without it, and either side may propose
   again.
 - **Ask for a peering at the invitation, as a choice beside the plain
-  meeting, and never as the adoption's alternative** [author, 2026-10-19]. A
+  meeting, and never as the adoption's alternative**. A
   peering joins two parties where neither is over the other (design §6.3), so
   there is no direction for the two to settle and nothing to ask beyond
   whether to make one — which makes it a box to tick on the regular meeting
@@ -1425,7 +1379,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   holds the material that makes it. A body carrying somebody else's `Recovery`
   block is not one you were shown to sign.
 - **A transfer is your person's to agree to, whichever of the three you are**
-  (design §6.2; `wire-format.md` §7.10.4) [author, 2026-11-28]. As a patron,
+  (design §6.2; `wire-format.md` §7.10.4). As a patron,
   let them propose one, releasing a subordinate to a new patron or asking a
   node's patron to release it to you, and show them one proposed to them, with
   the node and both patrons named. As the node, show the adoption offered:
@@ -1437,15 +1391,14 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   patron's; the patron's position is the one your horizon holds for it, since
   no meeting handed you its locator.
 - **Ask which subnet before you invite, and say which subnet before you
-  accept** [author, 2026-10-15]. A patron holding positions in several subnets
+  accept**. A patron holding positions in several subnets
   adopts into one of them (design §3.1.1), so an invitation to be adopted asks
   the inviter which, by the label the client gives each: *the patron's alias
   in that subnet, and the subnet's own* — *Dana's Bowling League*. The party
   invited is shown that label in the brief it accepts or refuses, from the
   claim the invitation carried until the signed profile replaces it
   (`wire-format.md` §7.11), and a regular meeting shows none.
-- **Offer an unassigned node to the subnet an adoption is into** [author,
-  2026-11-21]. A node launched before its operator held any subnet serves none
+- **Offer an unassigned node to the subnet an adoption is into**. A node launched before its operator held any subnet serves none
   (`infra-client-requirements.md` §4.4). Wherever the would-be patron holds
   such a node, whether it adopts into a subnet it holds or into a new one
   under its own key, ask whether that subnet is served from it, as the choice
@@ -1456,15 +1409,14 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   every such adoption until no node is unassigned, and the operator's screen
   offers the same assignment, to any subnet the operator holds, at any time.
   A patron holding no unassigned node is asked nothing more.
-- **Say who you have met is in that subnet** [author, 2026-11-20]. A subnet
+- **Say who you have met is in that subnet**. A subnet
   is named by its id (design §13.8), which a lookalike cannot copy as it can a
   name and a picture, and there is no registry to check one against. Where
   the invitation names the subnet by its id, the brief names the contacts
   whose locators place them in it, or says that none does. It corroborates
   and proves nothing: a real subnet nobody you met is in reads the same, and
   a contact's locator is as fresh as the last one handed to you.
-- **Ask which scope to submit as, before you are adopted** [author,
-  2026-10-15]. A party rooting a scope may bring it under the patron, every
+- **Ask which scope to submit as, before you are adopted**. A party rooting a scope may bring it under the patron, every
   position in it coming to show the patron's subnet, or join as an
   individual with its scopes standing as they were (design §13.8); the
   choice is the party's, made before the body is proposed, carried to the
@@ -1487,7 +1439,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   host answers from it directly.
 - **Build your catalog view by sweeping the horizon, and cache it** (design §11.5).
   Refresh at every connection to a node and whenever the person opens a subnet
-  it serves [author, 2026-11-23: *"Sweep when the user opens the subnet"*].
+  it serves.
   **Between those, show the cache and query nothing.**
 - **Treat an unreachable node as staleness in its portion of the view**, not as a
   general catalog failure. The other nodes' answers are unaffected, and telling the
@@ -1508,7 +1460,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
 - **Expand a role predicate into names before the operator binds it, and keep the
   names the primary view.** A predicate is a macro over a table of individual grants
   (design §11.4); what the operator is deciding is who gets in, and a list of people
-  they recognise is the form in which a wrong answer is obvious. Show the count
+  they recognize is the form in which a wrong answer is obvious. Show the count
   beside it, never instead of it.
 - **For a relative rank predicate (a percentile, a median, any quantile), show the
   population it is a fraction of, and say that the line moves when the org does.**
@@ -1521,7 +1473,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   absolute.
 - **The network can stop new establishment; it cannot reach into a session already
   running on someone else's terms** (design §11.2). **Say nothing of this to the
-  member** [author, 2026-11-05]: ending a session protects the resource from the
+  member**: ending a session protects the resource from the
   person, not the person from anything, so a member who keeps access they were not
   cut off from has lost nothing and has nothing to act on. What the limit bears on
   is an owner's belief that revoking a membership was complete, and that belongs
@@ -1529,7 +1481,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   not on the member's first use.
 - **Confirm a brokered service matches the signed `CatalogEntry`** before routing
   traffic to it, and show the user which owner published it (design §11.5). That
-  binding is the whole of what the network offers about a gateway; beyond it the
+  binding is all that the network offers about a gateway; beyond it the
   user's remedy is to avoid the resource.
 - **Show which roles the user holds on each resource** they can reach. Without it,
   a user cannot distinguish *denied by policy* from *broken*, and will not connect
@@ -1538,19 +1490,18 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   catalog page by what the viewer holds; the client should not re-expand it.
 - **Sweep each node at every connection and whenever the person opens a
   subnet it serves, unasked: its catalog and its page** (`wire-format.md`
-  §6.9) [author, 2026-11-23]. A package that node hosts is on
+  §6.9). A package that node hosts is on
   the page of everyone granted it whether or not an entry was registered for
   it, and on no catalog unless one was.
 - **Show what a subnet's node offers as launchers on that subnet's page, and
-  never as a catalog** [author, 2026-11-23]: *"I don't want either app to have
+  never as a catalog**: *"I don't want either app to have
   the user interact with the 'resource' or 'catalog' abstractions."* One card
   for each resource the node serving you in that subnet offers, which is what
   opens it; its count is what waits for the person there, and those counts roll up
   into the subnet's own beside a move of its node to answer. Nothing asks the
   person to sweep, and no screen draws their attention to the node beyond
   their answer to its invitation.
-- **Count what waits as the resource counts it** [author, 2026-11-23: the
-  resource keeps the count, one line beside it, and the node nudges]. A
+- **Count what waits as the resource counts it**. A
   launcher's count is the resource's own for this identity, carried on the
   node's page (`wire-format.md` §6.9 fields 5 and 6), plus the asks it made
   of this client that are not yet answered (§8.1); the subnet's count rolls
@@ -1564,17 +1515,12 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   line, while no screen of yours is showing it; a count that fell, or one
   with no line, tells nothing.
 - **Open no channel and run no code for a resource the person has not
-  opened at least once** [author, 2026-11-25: *"Vetting occurs at the
-  operator level, but clients must not open channels or execute code for
-  resources the user has not opened at least once with the exception of
-  displaying the notification count."*]. Before that first opening a
+  opened at least once**. Before that first opening a
   resource is a launcher and nothing more: no page of its is fetched, no
   script of its runs, no ask of its is put to the person and no live session
   is made. What the launcher shows comes from the node and not from the
   resource: its name and its count on the node's page, and its icon, below.
-- **Badge each launcher with the resource's icon, asked of the node**
-  [author, 2026-11-23: *"Resource cards should be badged with a favicon image
-  determined by the resource"*; 2026-11-25]. Ask the node serving you, once
+- **Badge each launcher with the resource's icon, asked of the node**. Ask the node serving you, once
   in the client's run for each resource a sweep finds, for `GET
   /favicon.ico` on that resource, the path the web's own browsers try. **The
   node answers it from the file the package's installation delivered and
@@ -1591,7 +1537,7 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   the case worth warning about, since the user is acting deliberately and the
   consequence is elsewhere.
 
-**What a resource answered, and what may be shown of it.** `wire-format.md` §11
+What a resource answered, and what may be shown of it. `wire-format.md` §11
 delivers the application's reply as one HTTP/1.1 message, so a client that means
 to show a resource's page has to read one.
 
@@ -1605,7 +1551,7 @@ to show a resource's page has to read one.
   header, a duplicated length, a length beside a transfer-encoding, an encoding
   other than chunked, bytes after the declared body. **A node that sent you one
   of those did not do its half** — `wire-format.md` §11 has it parse and
-  re-serialise the response
+  re-serialize the response
   too — so name the refusal rather than guess, and show none of the message
   rather than some of it.
 - **The declared media type decides what is rendered, and nothing else does.**
@@ -1615,7 +1561,7 @@ to show a resource's page has to read one.
   page as something the user did not agree to look at, and *could not display*
   tells them nothing where *this is a PDF of 40 kB* tells them what happened.
 - **Frame a resource's page so that it reaches its own resource and nothing of
-  the user's** [author, 2026-11-15]: no bridge into the client, no file or
+  the user's**: no bridge into the client, no file or
   content access, no reach to another resource or to the network. This is
   `infra-client-requirements.md` §8.3's argument for framing a node's own
   pages: a resource is an application its owner packaged, hosted by a node that
@@ -1626,7 +1572,7 @@ to show a resource's page has to read one.
   - **Give the page an origin of its own**, minted by the client under a name
     no network resolves, so it is same-origin with its own resource and
     nothing else, and its storage is its own. **One for each identity that
-    opens the resource** [author, 2026-11-26]: what a page stored as one
+    opens the resource**: what a page stored as one
     identity is not there as another, and two identities with the same
     resource open are two pages, neither in the other's place. *"Even though
     we publish core resources, those will be widely customizable, so a shared
@@ -1636,13 +1582,11 @@ to show a resource's page has to read one.
   - **Carry every load and navigation inside that origin through the kernel**,
     to the same resource by the same node, and answer every other one with
     nothing. The kernel stays the only network and sees every exchange, as it
-    does a form's. **And carry one only for that origin's own page**
-    [2026-11-26]: where one route answers for every page you have framed, a
+    does a form's. **And carry one only for that origin's own page**: where one route answers for every page you have framed, a
     request another page made of this origin would be asked as this page's
     identity, so refuse whatever the engine does not mark as the origin's own
     page asking.
-  - **Leave the frame's engine no network but that one** [author,
-    2026-11-25]. A load the engine offers you is the least of what a page can
+  - **Leave the frame's engine no network but that one**. A load the engine offers you is the least of what a page can
     ask of it: a socket, from its window, from a window it makes for itself or
     from a worker; a link that only asks for a connection to be opened ahead
     of use, which needs no code; a transport over datagrams; a peer
@@ -1659,7 +1603,7 @@ to show a resource's page has to read one.
     against is content riding in an application its operator had reason to
     trust**, a tracking pixel grown up, and not a package written to deceive:
     the core's packages are trusted, and one from elsewhere is its operator's
-    to judge and its community's to vet [author, 2026-11-25].
+    to judge and its community's to vet.
   - **Run script only where the page declared it and the user allowed it.** The
     declaration is the page's own `content-security-policy` naming
     `script-src`, read by the kernel and handed to the frame's engine to
@@ -1670,7 +1614,7 @@ to show a resource's page has to read one.
     the same resource, with a body where there is one — since a frame's engine
     hands the client a request's method and path and never its body, a page
     that posts has nowhere else to go. It takes a method, a path, a type and
-    a body, and **no header of the page's choosing** [author, 2026-11-24].
+    a body, and **no header of the page's choosing**.
     Nothing of the client is reachable through it.
   - **Keep what a page stores, under its origin**, across screens, and wipe it
     when the user forgets the resource. Nothing of one resource reaches
@@ -1683,9 +1627,8 @@ to show a resource's page has to read one.
 
 ### 8.1 What a resource may ask of the client
 
-**A page that reaches nothing cannot take anything, so what needs the
-device is asked for** [author, 2026-10-30: wanted, for the utilities named
-below]. A scan, a photograph with its provenance, a place, a tag read, a
+A page that reaches nothing cannot take anything, so what needs the
+device is asked for. A scan, a photograph with its provenance, a place, a tag read, a
 signature over a document: each needs a capability of the device under the
 person's consent, and the frame above has no bridge a page could reach one
 through. **The resource asks instead, in one typed ask; the kernel reads
@@ -1721,8 +1664,8 @@ client carried would be.
 | `location` | a place, as a geohash at the precision asked, sent once |
 | `check-in` | presence at a place, read from a tag on a proximity channel |
 | `tag` | a tag read: the code on a thing |
-| `sign` | a signature over the exact payload the ask carried, authorised by the person — the platform's own unlock where it has one |
-| `live` | a live session: a real-time connection through a channel the resource's package declared (`resource-requirements.md` §3) — the port it holds on its host, an endpoint it named, or another member's device — for the seconds asked, whether or not anything of this device's is sent [author, 2026-11-24, 2026-11-25], with its own consent, duration and indicator |
+| `sign` | a signature over the exact payload the ask carried, authorized by the person — the platform's own unlock where it has one |
+| `live` | a live session: a real-time connection through a channel the resource's package declared (`resource-requirements.md` §3) — the port it holds on its host, an endpoint it named, or another member's device — for the seconds asked, whether or not anything of this device's is sent, with its own consent, duration and indicator |
 | `notify` | standing permission to be shown that resource's notifications |
 | `export` | a copy of what the resource holds, handed to the person as a file |
 | `import` | a file the person picks, handed to the resource |
@@ -1742,7 +1685,7 @@ client carried would be.
   one stated exception to *results, not streams*, and is a distinct ask
   with its own display rather than a quiet relaxation of the rule.
 - **A live session is the page that answers its approval, and nothing
-  wider** [author, 2026-11-25]. Put it to the person with its length and
+  wider**. Put it to the person with its length and
   with what it opens: for that many seconds the resource's page may connect
   past you, and whoever it connects to sees this device's network address.
   Where they agree, the page the resource answers the approval with is
@@ -1779,14 +1722,13 @@ client carried would be.
   own and no two can be matched. **It is never the network identity**, and
   the identity's keys sign nothing here — publishing that key to a
   resource would undo the resource layer's pairwise separation. The secret
-  is kept with the device's own state (§9) and **never in the backup**
-  [author, 2026-10-31]: a device restored from its phrase signs under a
+  is kept with the device's own state (§9) and **never in the backup**: a device restored from its phrase signs under a
   new key, which is the rotation policy — an application key is not the
   identity and comes back with nothing. Deriving it from the identity root
   instead would bring it back with the phrase and tie every claim a
   resource holds to the one recoverable secret, which is the opposite of
   what a key per audience is for. **The media type above and this array
-  are fixed** [author, 2026-10-31], being what a resource is written
+  are fixed**, being what a resource is written
   against: the claim is a signature over the CBOR array `["rhtn/utility@1",
   audience, utility, token, digest, at]` — the resource's keyhash, the
   utility's name, the ask's token, SHA-256 of the result (of the payload,
@@ -1796,7 +1738,7 @@ client carried would be.
   which the platform vouches the holder to the device; an *application
   signature*, by which the device vouches a payload to a stated audience;
   and a *ceremony claim*, the presence machinery of design §7, untouched by
-  any of this. `sign` is the second, authorised by the first where the
+  any of this. `sign` is the second, authorized by the first where the
   device offers one, and is never the third — the key says so.
 - **What crosses the interface** (§9): the ask crosses outward as the
   question, the person's capture crosses inward as their act, and the
@@ -1824,7 +1766,7 @@ on the wire.
   ceremony's optical exchange is the case that arises here: the screen and the
   camera are the transport, so the kernel hands over what to display and takes
   back what was read. **The application relays it and does not read it** —
-  which is what keeps the two layers separable, and is the whole of the
+  which is what keeps the two layers separable, and is the entire
   obligation.
 - **Payload is decrypted before it crosses**, and ciphertext never does. The
   application receives what was written and the party the material attributes
@@ -1838,8 +1780,7 @@ on the wire.
   application obtains it from the service the user picked (§4.1) and hands it
   in; the kernel holds no relationship with that service and obtains nothing
   itself.
-- **The kernel seals what it persists; the application keeps the key**
-  [author, 2026-09-26]. What is persisted is the archive, the
+- **The kernel seals what it persists; the application keeps the key**. What is persisted is the archive, the
   threads and the identity's keys — **key material among it** — so it is
   encrypted before it reaches the platform's storage, in the kernel, under a
   storage key the kernel mints. The kernel stays platform-agnostic
@@ -1858,13 +1799,12 @@ on the wire.
   rest. Sealed state that fails to open refuses the start — beginning fresh
   over unreadable state would mint new material and silently lose every
   message queued for the old.
-- **And seals for the application what the application keeps** [author,
-  2026-11-14]. The kernel offers the application, and nothing else, a
+- **And seals for the application what the application keeps**. The kernel offers the application, and nothing else, a
   service that encrypts and decrypts bytes it is handed under keys that
   never leave the kernel, so the application defines its own files and
   conventions and they are sealed at rest all the same. The service is
   general. **The conversation store was its first use, and is the kernel's
-  own** [author, 2026-11-29]: the store is the same on every platform, so
+  own**: the store is the same on every platform, so
   it sits behind the boundary, where a shell written next holds no copy
   of it, and the platform's storage takes an append and a ranged read for
   it. It is sealed under the same key, and its shape is the one to follow:
@@ -1889,9 +1829,7 @@ on the wire.
 
 ### 9.0 What the kernel keeps, as relations
 
-**The kernel's state at rest is six relations, each its own blob**
-[author, 2026-11-14: the schema is the light client's own and belongs
-here, not on the wire]. Each is written `[version, body]`, the version a
+The kernel's state at rest is six relations, each its own blob. Each is written `[version, body]`, the version a
 word the reader checks first and refuses whole where it does not know it;
 each is written when it changes and read whole or refused whole, so a
 message sent does not rewrite the archive and a bad write loses one
@@ -1903,8 +1841,8 @@ has a retention window (design §7.5.1). The names are the storage names.
 |---|---|---|
 | `archive` | the records this identity signed or holds, each as its bytes; loaded in chain order whatever order they were kept in | design §10 for the chain, design §7.5.1 for the captures kept apart |
 | `store` | contacts, hints, the pruning checkpoint, the captures held and their windows (§2) | §2, design §7.5 |
-| `payload` | the queue position held per address, the opened messages' hashes, what waits for a node key, the parties a message has been attributed from, the identity's encryption secrets where a pairing handed them over, the nodes agreed to, the attachments, where each party's last message came by. **Never the node keys**, which are fetched when a sender connects to write and kept no longer [author, 2026-11-20] | §3, §4.1 |
-| `horizon` | what has been seen (txid and effective time) and the snapshot the horizon materialises from | design §8, and §4.2 above |
+| `payload` | the queue position held per address, the opened messages' hashes, what waits for a node key, the parties a message has been attributed from, the identity's encryption secrets where a pairing handed them over, the nodes agreed to, the attachments, where each party's last message came by. **Never the node keys**, which are fetched when a sender connects to write and kept no longer | §3, §4.1 |
+| `horizon` | what has been seen (txid and effective time) and the snapshot the horizon materializes from | design §8, and §4.2 above |
 | `delegations` | the delegations held for this device's keys | `wire-format.md` §8.2 |
 | `holder` | whose this state is (the keyhash), the provider credential, the application secret | §4.2, §10 |
 
@@ -1916,7 +1854,7 @@ store) is beside these and not among them.
 
 ### 9.1 The nouns the kernel offers
 
-**What crosses outward is one vocabulary** [author, 2026-10-29]: the kernel
+What crosses outward is one vocabulary: the kernel
 holds each of the following as one record, the application reads it as that
 record and shows what it chooses of it, and a second client — a desktop, an
 operator's console — reads the same. **Identities cross whole**: a keyhash is
@@ -1933,13 +1871,13 @@ a display decision.
 | **Line** | A patron relationship this key holds (§6), as the subordinate holds it | The patron; the series it runs on; the anchor and depth it puts this key at |
 | **Instance** | An infra node whose endpoint record this client holds (§4; §10 where this operator runs it) | Its keyhash; the addresses it answers at |
 | **Resource** | An entry as a catalog served it (§8; `wire-format.md` §6.4) | The node that served the entry, which is the node asked for the resource; the resource; its owner; its service type and instance name; its endpoint; its data practice where stated; whether the portion it came in was truncated, and whether it was stale |
-| **Profile** | What a party or a subnet published about itself (§4.4; `wire-format.md` §7.11) | The subject; the subnet; whether it is the subject's own or the subnet's; the alias; the image where one is carried; when it was published |
+| **Profile** | What a party or a subnet published about itself (§4.4; `wire-format.md` §7.11) | The subject; the subnet; whether it is the subject's own or the subnet's; the alias; the image when one is carried; when it was published |
 | **Cost** | What ending a line costs (§6), computed before the act and never retained | What goes, each with why — the node serving it leaves the horizon, or its owner does; how many stay; who leaves the horizon; and every reason the list is a floor rather than a total — a predicate no client holds, a node whose portion is stale, one whose portion was truncated, one never swept, several lines to the one patron, this key's own adoption not yet in its table |
 | **Connection** | Where each of this client's addresses stands with the node serving it (§4; one per subnet, §2) | Detached; attached, to whom, and whether as a member of that node's subtree; reconnecting, from whom; lost, from whom and why |
 | **Board** | A subnet's board as this client keeps it (§4.5) | Its threads, each named by the hash of the post that began it, with its title and who began it where that post is held, how many of its posts are held, how many of those are unread, and when the newest was written. And each post: its hash and thread, its writer on the signature's word, the alias it carried, whether this client wrote it, the words, its date read as no later than its arrival, its reach read from where this client stands, and whether it has been shown |
-| **Meeting** | A presence ceremony this client took part in, as its outcome (design §7.1, §8.1) | The presence record; the counterparty; when it finalised; every witness that signed it; the adoption or the peering that rested on it, where this client holds one. **The ceremony's own state is not a noun**: the step, the optical exchange, the window and the nominees' answers are the client's in-flight state, bound to a camera and a window of minutes, and nothing of them outlives the process or should |
+| **Meeting** | A presence ceremony this client took part in, as its outcome (design §7.1, §8.1) | The presence record; the counterparty; when it finalized; every witness that signed it; the adoption or the peering that rested on it, where this client holds one. **The ceremony's own state is not a noun**: the step, the optical exchange, the window and the nominees' answers are the client's in-flight state, bound to a camera and a window of minutes, and nothing of them outlives the process or should |
 
-**And the kernel says which of these changed.** After each exchange it names
+And the kernel says which of these changed. After each exchange it names
 the nouns it altered, once each, so an application keeping a copy refreshes
 those and no others, and never learns of a change by polling the status
 line. A copy is the application's convenience; the kernel's record is the
@@ -1949,8 +1887,7 @@ one that is true.
 
 ## 10. The instances you run
 
-- **Administer every instance you run, and assume nothing from running one**
-  [author, 2026-10-15]. An instance serves one subnet (design §3.3), so an
+- **Administer every instance you run, and assume nothing from running one**. An instance serves one subnet (design §3.3), so an
   operator bound in several subnets who serves more than one runs an instance
   in each, and this client is where all of them are administered
   (`infra-client-requirements.md` §8.2): a list of instances, each with the
@@ -1964,21 +1901,21 @@ one that is true.
   operator with two instances needs to know which is which by something other
   than an address.
 - **Launch an instance from this client, at a provider the operator
-  chose, with a credential the operator holds** [author, 2026-10-25].
+  chose, with a credential the operator holds**.
   The provisioning pages (`infra-client-requirements.md` §8.3) are where
   an instance comes from as well as where it is enrolled: the client mints
-  the enrolment token, composes the configuration the instance cannot
+  the enrollment token, composes the configuration the instance cannot
   supply for itself, hands both to a fresh machine at the provider as the
-  script it runs once, and enrols it at the address that comes back. **No
+  script it runs once, and enrolls it at the address that comes back. **No
   broker stands between the client and the provider**: the client speaks
   to the provider's own interface with a credential the operator obtained
   there, and that credential is identity state — carried in design
   §13.7.1's envelope under the identity, beside the archive it protects,
   and never in the archive (§2) — so a replacement device launches as the
   same operator. The operator's recourse for a credential that leaked is
-  the provider's own console, where it is cancelled; this client offers no
+  the provider's own console, where it is canceled; this client offers no
   other. **The credential is a token the operator makes at the provider's
-  own console and pastes** [author, 2026-10-25]: the client opens the
+  own console and pastes**: the client opens the
   provider's token page and shows the steps there — what to name it, what
   expiry to give it, which scopes the launch needs and no more — and takes
   the token pasted back; the person signs up or in and works through the
@@ -1986,25 +1923,23 @@ one that is true.
   mail between. No application is registered with any provider on the
   project's behalf, so the client ships nothing that names the project to a
   provider. A token the operator gave an expiry is replaced the same way
-  when it lapses. **Say so when the provider refuses the token itself**
-  [author, 2026-11-28]: a provider that no longer accepts it, or says it
+  when it lapses. **Say so when the provider refuses the token itself**: a provider that no longer accepts it, or says it
   does not allow the act, is answered with that in a sentence and the
   steps for making another, the provider already chosen, rather than
   with the refusal as the provider worded it. **The image is pulled from the reference registry unless the
   operator names another**, which is how a custom or third-party node is
   launched by the same pages. Order the providers and zones offered as §6
   says, by concentration inside this operator's own horizon. **And record
-  where the machine was put** [author, 2026-11-06]: the provider's ASN and
+  where the machine was put**: the provider's ASN and
   that provider's own zone label ride in the endpoint record and the anchor
-  entry this client signs at enrolment, or at assignment for a node launched
+  entry this client signs at enrollment, or at assignment for a node launched
   unassigned (`infra-client-requirements.md` §4.4; `wire-format.md` §4.4,
   design §3.4), because the ordering above is only as good as what records carry
   — an operator ordering by concentration is reading what other operators'
   launches wrote down. A machine enrolled by hand is in a place only its
   operator can state, so the pair is theirs to give or to omit, and a zone
   is never written without its ASN.
-- **Install a resource on your own instance from here, not from a shell**
-  [author, 2026-11-02]. An operator's only window on their machine may be
+- **Install a resource on your own instance from here, not from a shell**. An operator's only window on their machine may be
   this client, so installing a package is an act on the administration
   surface (`infra-client-requirements.md` §8.2) rather than a command
   somebody types. A package that runs as a service of its own has to be
@@ -2020,7 +1955,7 @@ one that is true.
   machine at all. Keep neither key: both come back from the phrase
   wherever the identity does.
 - **What the install act carries is the operator's choices and the
-  package's own declaration** [author, 2026-11-02]. The resource, its
+  package's own declaration**. The resource, its
   owner, the authority it answers under, the name its members see it by,
   the image and the port are the operator's, taken on this screen. **The manifest is the package's, and
   this client relays it**: `infra-client-requirements.md` §9.1 puts the
@@ -2034,14 +1969,13 @@ one that is true.
   package's roles start bound to nobody, and an operator who has just
   installed something will otherwise look for why it refuses them.
 - **Offer to seal a package's storage when it is installed, and reopen it
-  on every attach** [author, 2026-11-22: *"every ordinary connection to the
-  node"*]. Offer the choice on the install screen with what it costs:
+  on every attach**. Offer the choice on the install screen with what it costs:
   **that package — not the instance, and not its other packages — is
   unavailable after the machine restarts or is restored from a backup,
   until this identity next attaches to the instance**
   (`infra-client-requirements.md` §9.4). The install act carries the
   choice and no key. **Whenever you attach to an instance you run**, which
-  is every new network connection, the acknowledgement names the sealed
+  is every new network connection, the acknowledgment names the sealed
   packages that are closed (`wire-format.md` §8.2 field 8); answer each, on
   that session and without asking, with its key (control frame 8), derived
   from the signing seed under its own label and the resource's identity, so
@@ -2051,7 +1985,7 @@ one that is true.
   at the address your records name, so an image served anywhere else is
   never given one. Keep none of it.
 - **Upgrade an instance in place, and give its machine a newer runner when
-  you carry one** [author, 2026-11-04; 2026-11-16; 2026-11-17]. An operator does not own
+  you carry one**. An operator does not own
   the address their instance answers at, so a new node image goes onto the
   machine already serving: the instance declares the act, and this client
   brings the host key for it as for an install. The machine's runner — the
@@ -2066,8 +2000,7 @@ one that is true.
   predates refreshing cannot take one; where an act needs a newer runner
   than it has, say that the machine was launched by an earlier client, and
   that a fresh node is the remedy.
-- **Carry the adopted node's key material in the adoption you compose**
-  [author, 2026-11-03]. `wire-format.md` §4.1's field 5 is what it is for, and a
+- **Carry the adopted node's key material in the adoption you compose**. `wire-format.md` §4.1's field 5 is what it is for, and a
   patron composing one has **just met that node in person**, so it already holds
   their material. Fill it.
   - **Because a record is unverifiable until every signer's identity is known**,
@@ -2084,7 +2017,7 @@ one that is true.
     to fill the field from now on and not a reason to invent a second way to
     distribute material.
 - **A launch that does not come up says why, as far as it can establish, and
-  says where the rest of the truth is** [author, 2026-11-02]. A machine is
+  says where the rest of the truth is**. A machine is
   created, an engine installed and an image pulled before any node answers, and
   every one of those can fail on a machine that is otherwise healthy. **A client
   that reports only that the surface did not answer has told its operator
@@ -2094,14 +2027,13 @@ one that is true.
     container engine and pulls the node's image; an operator watching a blank
     screen cannot tell that from a failure.
   - **Have the machine try again before it gives up, and keep a record of
-    where it got to** [author, 2026-11-28]. In the script it runs once, each
+    where it got to**. In the script it runs once, each
     step that reaches the network, the engine's install and the image's pull,
     is tried a bounded number of times with a pause that lengthens, so a
     mirror or a registry that fails once does not leave a machine with no
     node. The machine writes one line saying which step it is on, or which
     step failed for good and the last thing that step printed.
-  - **Read that record over the machine's own ssh, and say what it says**
-    [author, 2026-11-28]. While the boot is still coming, say which step it
+  - **Read that record over the machine's own ssh, and say what it says**. While the boot is still coming, say which step it
     is on. Where a step failed for good, stop waiting, name the step and
     show what it printed as text, and offer the two things there are to do:
     try again, which runs the boot again on the same machine, or destroy the
@@ -2120,8 +2052,7 @@ one that is true.
   - **Keep the verdict with the instance**, not only in the line that was on
     screen: an operator who looked away should still find out what became of a
     machine they are paying for, and what is theirs to destroy.
-- **Draw the acts the instance declares, and make them yourself** [author,
-  2026-11-02]. `infra-client-requirements.md` §8.3 divides the surface: the node's
+- **Draw the acts the instance declares, and make them yourself**. `infra-client-requirements.md` §8.3 divides the surface: the node's
   page shows what it knows, framed and read-only, and **what may be asked arrives
   as a declaration you draw** — a name, a label, a sentence, and parameters from a
   closed set. Ship no screen of your own for an act: a native screen per node
@@ -2141,12 +2072,12 @@ one that is true.
     came from the node, a seized node is planned for (design §18.1, §23.3), and a
     page that could make an act happen could grant itself a role.
   - **Draw a member as people to choose from, and an expiry as never, a
-    span or a date** [author, 2026-11-28], and fold away the acts the
+    span or a date**, and fold away the acts the
     declaration marks as maintenance. Nobody types a keyhash to name a
     person, or a number of seconds to name a time.
   - **Read a refusal back to them.** An act is one request and its answer
     is the instance's own words; show them rather than a spinner that stops.
-- **Take a package offering from a link or a code** [author, 2026-11-02]. A
+- **Take a package offering from a link or a code**. A
   distributor publishes the image, a suggested name, authority and port, and **the
   package's own manifest** (`infra-client-requirements.md` §9.1, §9.4) as one
   string; register for it at the device's own level so "open with this client" is
@@ -2165,7 +2096,7 @@ one that is true.
     will read. A label that is not one line, an image reference that reads as a
     flag, a manifest that is not text: each is refused where the person is
     standing rather than carried to the instance to be refused there.
-- **Teach the node you attach to what you hold** [author, 2026-11-01].
+- **Teach the node you attach to what you hold**.
   Attaching is two replays, not one: the node replays its store to you
   (`wire-format.md` §10.1.3), and **you replay the records you were party
   to** on the same edge, as the topology pushes `wire-format.md` §10.1
@@ -2173,7 +2104,7 @@ one that is true.
   not always older than the subnet it serves — an operator launches one
   into a subnet that already exists, moves hosting, or replaces a machine
   — and a node that has never heard of a member can resolve no position
-  for them and materialise no role row, so the subnet would be invisible
+  for them and materialize no role row, so the subnet would be invisible
   on its own infrastructure. **Your own acts and nothing else**: what you
   keep of a transaction you were no party to is that you took it and the
   shape it produced (§4.2), and the party
@@ -2182,7 +2113,7 @@ one that is true.
   outside its store is offered again next time, by which point it may be
   inside.
 - **Install a way in to every machine you launch, derived from the
-  signing secret** [author, 2026-10-31]. An operator needs a way in to a
+  signing secret**. An operator needs a way in to a
   machine they rent — taking the machine apart is theirs to do, and a
   package is installed through their client rather than a shell
   (`infra-client-requirements.md` §9.4) — and a key the provider holds or a device keeps is a key that dies with
@@ -2201,10 +2132,9 @@ one that is true.
   public line is on the machines already, and the private half is derived
   again wherever the identity is, so a copy is never the only one and a
   screen that shows it says what holding it means.
-- **Reach an instance's administration surface over that way in**
-  [author, 2026-11-27]. The surface is a socket on the machine and no port
+- **Reach an instance's administration surface over that way in**. The surface is a socket on the machine and no port
   (`infra-client-requirements.md` §9.3), so every exchange with it, an
-  enrolment's, a renewal's and every act, goes through an ssh session
+  enrollment's, a renewal's and every act, goes through an ssh session
   opened with the derived key, on a phone as on a desktop. Derive the key
   for the session and keep it nowhere; a device that holds no seed derives
   none and administers nothing. **Mint the machine's ssh host key at
@@ -2213,9 +2143,7 @@ one that is true.
   knows the machine it reaches. Refuse a machine that shows another key,
   and say so. Where no key is held for a machine, as on a device restored
   from the phrase, keep the one it shows first.
-- **Do what your instances are owed when you attach, and from no screen**
-  [author, 2026-10-27]. A run renewed inside its last thirty days [author,
-  2026-11-28], the horizon an instance is told, and its records re-signed where its address moved are
+- **Do what your instances are owed when you attach, and from no screen**. A run renewed inside its last thirty days, the horizon an instance is told, and its records re-signed where its address moved are
   each this client's to sign or to state, and an operator who never opens
   the screen that lists their instances owes them all the same. So make
   the visit whenever the identity that runs an instance attaches, with
@@ -2223,21 +2151,19 @@ one that is true.
   could not be done. **An invitation is not among them**: it goes through
   the person's own messaging app, and stays with the screen they are
   looking at.
-- **Renew a run before it lapses, from where it ends** [author,
-  2026-10-16]. An instance holds 45 credentials of 48 hours and signs none
+- **Renew a run before it lapses, from where it ends**. An instance holds 45 credentials of 48 hours and signs none
   of them: it tells its operator before the last one
   (`infra-client-requirements.md` §7) and **this client is the only thing
   that can answer**, since the key that signs a credential stays on the
   ceremony device (design §23.3). The next run opens exactly where the
   held run ends, which the instance reports, so the run stays contiguous
   (`wire-format.md` §8.2) and nothing guesses from a clock. **Sign it only
-  over a transport key this identity has already signed for** [author,
-  2026-11-28]: the instance shows the last credential of the run it holds
+  over a transport key this identity has already signed for**: the instance shows the last credential of the run it holds
   (`infra-client-requirements.md` §9.3), you check your own signature on
   it, over the key the instance offers, and the next run opens where that
   credential ends. A renewal is no more an occasion to sign for a
-  stranger's key than an enrolment was, and it needs nothing kept from
-  the enrolment, so a device restored from the phrase renews as the one
+  stranger's key than an enrollment was, and it needs nothing kept from
+  the enrollment, so a device restored from the phrase renews as the one
   that launched the machine did. Neither record of
   `infra-client-requirements.md` §4.4 is re-signed, a renewal being about
   the credential alone.

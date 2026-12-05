@@ -1,38 +1,28 @@
 # Infrastructure client — requirements
 
 **What an infra node operator's software must do.** Companion to
-`network-design.md`, which is authoritative on protocol; this document is
-authoritative on operator-side behaviour. Resource conformance is in
-`resource-requirements.md`.
+`network-design.md` (protocol authority) and `resource-requirements.md`
+(resource conformance); this document covers the server side only. Because an
+operator is also an ordinary participant, their presence ceremonies, catalog
+browsing, and resource requests are governed by `light-client-requirements.md`
+(design Appendix A).
 
-**It is not the whole of what an operator runs.** An operator is an ordinary
-participant who also runs infrastructure, so their presence ceremonies, catalog
-browsing and resource requests happen in a participant client and are governed by
-`light-client-requirements.md` (design Appendix A). This document covers the server side
-only.
+The infra node runs unattended (design Appendix A.3): it serves sessions, holds
+queues, issues currency, hosts resources, and evaluates access from standing
+policy, interrupting its operator only for a live two-person act or node
+configuration. Because it is the one component holding both topology and trust
+state, role assignment belongs here and nowhere else.
 
-**Your node runs unattended.** Design Appendix A.3 (*What a client does without asking*) is
-the rule: serve, queue, acknowledge, replicate and issue credentials from standing
-policy, and interrupt your operator only for a live two-person act or for
-configuring their own node.
-
-**The infra node is the front door.** It serves sessions, holds queues, issues
-currency, hosts resources, and decides who may use them. It is the one component
-holding both topology and trust state, which is why role assignment belongs to it
-and to nothing else.
-
-**This document states no protocol rules of its own.** It cites design sections rather
-than restating them.
-
-**On the force of these requirements**: commitments, not enforceable rules —
-`network-design.md` Appendix A.2 states why, once, for all three requirements
-documents. Where a requirement leaves a visible artifact, that is noted in place.
+This document states no protocol rules of its own, citing `network-design.md`
+rather than restating them. On the force of these requirements (commitments
+rather than enforceable rules), see `network-design.md` Appendix A.2; where a
+requirement leaves a visible artifact, it is noted in place.
 
 ---
 
 ## 1. Serving
 
-- **An instance serves one subnet** [author, 2026-10-15]. Its position is in
+- **An instance serves one subnet**. Its position is in
   one (`wire-format.md` §2.3 field 4), and so is everything it serves, holds
   and forwards for its subordinates; an operator who serves two subnets runs
   two instances (design §3.3). Nothing here is partitioned by subnet because
@@ -41,7 +31,7 @@ documents. Where a requirement leaves a visible artifact, that is noted in place
 - **Accept attachment from any node whose nearest infrastructure ancestor is this
   node**, and from siblings' clients in failover (design §14.1.2).
 - **Hold the key material of everyone you may admit, and hold it from the
-  records** [2026-11-12]. A client binds at the handshake by a key you have
+  records**. A client binds at the handshake by a key you have
   pinned (`wire-format.md` §8.2, §4.1: full `KeyMaterial` on first contact,
   pinned thereafter), so an identity you have not pinned cannot attach
   whatever its position. Your operator and the peers you were started with
@@ -51,8 +41,7 @@ documents. Where a requirement leaves a visible artifact, that is noted in place
   requirements.md` §2) is admitted on the strength of the adoption that made
   them a member, and nothing else is handed to you for it.
 - **Determine the attachment mode from local topology.** A client is in failover
-  unless this node is the nearest infrastructure node on its patron chain
-  [author, 2026-11-17], and report it: a sibling's client is not in this node's
+  unless this node is the nearest infrastructure node on its patron chain, and report it: a sibling's client is not in this node's
   subtree, and one failed over to the node above is beneath another
   infrastructure node in it. The client may hold stale topology and not know
   which state it is in.
@@ -63,7 +52,7 @@ documents. Where a requirement leaves a visible artifact, that is noted in place
 - **Push the sibling list at attach.** A client cannot discover failover targets
   after its serving node is already dark (design §14.1.2).
 - **Keep the state that serving needs and no history of the requests that
-  produced it, whatever the request class** [author, 2026-09-18]. A resolution says whom a client
+  produced it, whatever the request class**. A resolution says whom a client
   wants to reach, a single-subject key request that a message is coming, a filtered
   catalog query what kind of service it seeks, a currency fallback whom it is
   evaluating, a publication that it is making itself reachable. Each
@@ -81,11 +70,9 @@ documents. Where a requirement leaves a visible artifact, that is noted in place
 - **Hold ciphertext for offline clients** (design §14.1.4, design §14.1.6).
 - **Queue an undelivered message indefinitely, bounded by a per-subordinate
   storage cap** (design §14.1.6). No time limit: a message survives an absence
-  of any length. **Keep a delivered one thirty days from its first delivery**
-  [author, 2026-11-19], your own to change, so that every device of the
+  of any length. **Keep a delivered one thirty days from its first delivery**, your own to change, so that every device of the
   identity collects it and not only the first to connect.
-  **The cap is the disk you lend, not the bytes you hold** [author,
-  2026-11-06]: count each queued message as the blocks it occupies, because
+  **The cap is the disk you lend, not the bytes you hold**: count each queued message as the blocks it occupies, because
   that is what it costs you and what an operator sizing a machine from your
   caps is counting on. A cap read against content over-lends by the ratio of
   your block size to your messages' size, which for small messages is most of
@@ -94,8 +81,7 @@ documents. Where a requirement leaves a visible artifact, that is noted in place
   mailboxes, a client attached to a sibling collects from its own serving node when
   that node returns.
 - **At the cap, remove the oldest message already delivered; when everything
-  held is undelivered, refuse the newest and tell the sender** (design §14.1.6)
-  [author, 2026-11-19]. Never drop an undelivered message: it destroys one the
+  held is undelivered, refuse the newest and tell the sender** (design §14.1.6). Never drop an undelivered message: it destroys one the
   sender believes was accepted, and it lets anyone who can reach the queue
   flush what is already in it. **Count the incoming message in blocks too**,
   as the held ones are counted.
@@ -104,15 +90,14 @@ documents. Where a requirement leaves a visible artifact, that is noted in place
   tombstone, no crash-recovery copy that outlives the delete. Durable storage for your
   own crash recovery is your backup problem and must not extend a message's life.
   **This bounds what your node retains, not what your hosting provider can**
-  (design §14.1.6, design §18.1) [2026-09-03]: a provider snapshotting below your guest
+  (design §14.1.6, design §18.1): a provider snapshotting below your guest
   keeps what you deleted, and your deletion is hygiene against that party — the
   real bound against everyone above the hypervisor.
 - **Hold the minimum while a message waits**: ciphertext, recipient keyhash, the
   node key it was sealed to, its position, arrival time and first delivery.
   Nothing further, and nothing per device: a device says what it holds when it
   attaches (`wire-format.md` §8.2), and you hand it what is newer.
-- **Stop serving a binding you have verified superseded** (design §12.6.5)
-  [2026-09-03]: authenticated supersession evidence — a verified reissue chain,
+- **Stop serving a binding you have verified superseded** (design §12.6.5): authenticated supersession evidence — a verified reissue chain,
   a validated rotation — ends the old credential's service. Terminate its
   sessions and deliver nothing further to it, its queue included. Fail-open is
   for staleness you cannot resolve, never for knowledge you hold.
@@ -147,17 +132,17 @@ operation (design §12.6.1, `wire-format.md` §7.7).
 
 ### 4.1 What you must hold
 
-**Your attached light clients, by path.** Every light client beneath you attaches
+Your attached light clients, by path. Every light client beneath you attaches
 to you, not only your direct subordinates, since design §14.1.2 has a client walk up past
 light-client patrons to the nearest infrastructure. **You resolve their paths
 yourself**; nothing routes through an intermediate light-client patron.
 
-**A child table for your infra children: index → keyhash, endpoints.** These are the
+A child table for your infra children: index → keyhash, endpoints. These are the
 only parties you refer to. Bounded at f, and holding only this keeps per-node state
 constant regardless of network size — the aggregation argument design §12.6.1 rests on.
 
 **The shape of your downline, by position** (design §15.2.2;
-`wire-format.md` §10.2.5) [author, 2026-11-23]: which positions beneath you
+`wire-format.md` §10.2.5): which positions beneath you
 are filled and which of them run a node, built from the topology you store and
 the memos that pass through you, and kept across a restart. It holds no
 identity. This one grows with your subtree where the two above do not, and it
@@ -166,7 +151,7 @@ the tables above you** (`wire-format.md` §10.2): say of yourself that you run,
 by memo, when your session upstream comes up, and send the memo each light
 member you serve is owed when a slot of theirs changes.
 
-**An anchor table, which your operator supplies at launch** [author, 2026-11-15]
+**An anchor table, which your operator supplies at launch**
 and gossip adds to. The entries you are handed at launch are the other subnets'
 your operator holds out of band; the rest arrive gossiped and **their signatures
 cannot be checked on receipt** — an entry carries the anchor's keyhash, not its
@@ -192,10 +177,10 @@ with no symptom.
   failure are different replies; conflating them leaves a requester with nowhere
   to go.
 
-**Referring past several indices is optional, and needs state above the floor.**
+Referring past several indices is optional, and needs state above the floor.
 §4.1's child table supports one-index referrals only. A node that chooses to cache
 deeper can refer further and save the requester round trips — **that is an
-optimisation, not a requirement**, and it does not weaken the constant-state
+optimization, not a requirement**, and it does not weaken the constant-state
 guarantee, which is a floor rather than a ceiling.
 
 ### 4.3 Maintenance
@@ -214,9 +199,9 @@ guarantee, which is a floor rather than a ceiling.
   *forward if and only if you stored it* (`wire-format.md` §10.1), so duplicate
   suppression is a property of the store rather than of a separate cache. A node
   that forgets what it held replays a forwarding wave into every cycle in its
-  horizon, which is correct behaviour and a cost your neighbours pay for you.
+  horizon, which is correct behavior and a cost your neighbors pay for you.
 - **Keep, for each relationship in your horizon, the record in force and
-  nothing behind it** [author, 2026-11-25]. Out to the two-hop boundary your
+  nothing behind it**. Out to the two-hop boundary your
   store is drawn at (`wire-format.md` §10.1.1), and whoever signed it: the
   adoption that placed a member under a patron, the most recent alone; and
   once a departure or a disavowal has ended it, that record in the
@@ -228,40 +213,38 @@ guarantee, which is a floor rather than a ceiling.
   another. A later record takes an earlier one's place on disk as in memory,
   so what you hold is the current state of every identity in your horizon at
   the smallest archive that proves it, and never the sequence that led
-  there: topology persists as the updated topology [author, 2026-09-21].
+  there: topology persists as the updated topology.
 - **Keep an ending for as long as either party to it is in your horizon, and
-  drop what you keep of a relationship when neither is** [author,
-  2026-11-25]. No clock ends it. A departure or a disavowal is a deliberate
+  drop what you keep of a relationship when neither is**. No clock ends it. A departure or a disavowal is a deliberate
   act of consequence: forgetting a disavowal costs more than holding it, and
   such acts are slow to accumulate.
 - **Keep the most recent peering between two identities, either of whom is
-  in your horizon** [author, 2026-11-25]. Whoever signed it and across a
+  in your horizon**. Whoever signed it and across a
   restart, as you keep an adoption in force: a later peering of the same two
   takes the earlier one's place, and it goes when neither of them is in your
   horizon any longer. It is what you say an identity's peers are from, and
   where they were when they peered (design §12.7.5).
 - **Those records are proof of where an identity stands, and your table is
-  still the reference** [author, 2026-11-25]. Do not fold them, and do not
+  still the reference**. Do not fold them, and do not
   rebuild a table you have lost from them. One of them is what you answer an
   attach with where the member was placed by a patron that runs no node
   (`wire-format.md` §8.2).
 - **Evaluate a transaction you are no party to, and keep what the evaluation
-  came to rather than the act** [author, 2026-09-23]. That you stored it,
+  came to rather than the act**. That you stored it,
   its effect on the topology, the counterparties it adds to what you can
   reach, and what it moves in your own representation of their trust: those
   you keep. The transaction you do not, past the record in force. Where a
   key is later rotated, what connects to the new key is those accumulated
   representations and not a history of the acts behind them.
 - **A copy of a transaction sits in the archive of every node party to it,
-  and none is authoritative over the others** [author, 2026-09-23]. So file
+  and none is authoritative over the others**. So file
   what you co-signed in your own archive, and read your own position from
   there; and where you need an act you were no party to and did not keep,
   fetch it from one of them (`wire-format.md` §7.9) rather than expecting a
-  neighbour to have kept it for you.
-- **Replay your current state and your own acts, and nothing else**
-  [author, 2026-09-23]. `wire-format.md` §10.1.3 makes reconciliation a
+  neighbor to have kept it for you.
+- **Replay your current state and your own acts, and nothing else**. `wire-format.md` §10.1.3 makes reconciliation a
   replay of the same frames; what you have to replay is the current-state
-  objects you hold — endpoint records, delegations, acknowledgements — and
+  objects you hold — endpoint records, delegations, acknowledgments — and
   the transactions you signed. A record of other parties that you keep is
   kept and not replayed, and a party that attaches after a flood has passed
   is not handed it again from here.
@@ -278,7 +261,7 @@ guarantee, which is a floor rather than a ceiling.
   for.
 - **Discard a derived view that cannot account for your store, and repair.**
   Never a view kept because it is probably close: one that fails the
-  watermark is discarded whole and begun again, and your neighbours' replay
+  watermark is discarded whole and begun again, and your neighbors' replay
   of the same frames (`wire-format.md` §10.1.3) fills it, never your records
   in force, which are proof and not the fold's input (above). Write it after
   the store it claims to account for, so it is never the newer of the two.
@@ -291,20 +274,20 @@ A light client's endpoints arrive when it attaches (§1); an infra child does no
 attach to you — it serves itself, so without this record nothing delivered its
 address, and **without that you cannot refer**.
 
-**An instance cannot mint its own.** The signature on an endpoint record is its
+An instance cannot mint its own. The signature on an endpoint record is its
 operator's, not its delegation's (`wire-format.md` §7.6), and the anchor entry is
 the same (`wire-format.md` §7.2), so a change of address is something an
 operator's client signs. Both are rare by construction, an endpoint record being re-signed
 when the address set changes and an anchor entry when the subtree size does. The
 consequence to plan for is that an instance whose address moves while its
 operator is unreachable publishes nothing until they are. **Both are signed at
-enrolment** [author, 2026-10-25]: the endpoint record naming the address the
+enrollment**: the endpoint record naming the address the
 instance serves on, and the anchor entry stating the subtree beneath it, which
-at enrolment is nothing. The size is a fact about the node, not a choice its
+at enrollment is nothing. The size is a fact about the node, not a choice its
 operator is asked to make, so the client states it and re-signs the entry as
 the subtree grows.
 
-**Except for a node that serves no subnet yet** [author, 2026-11-21]. Both
+Except for a node that serves no subnet yet. Both
 records are signed on the line of the subnet the instance serves
 (`wire-format.md` §7.6), and an operator launching one before it holds any
 subnet has no line to name: the line under its own key becomes the subnet its
@@ -318,8 +301,7 @@ offers at any time for any subnet the operator holds
 which one a node serves is chosen, never inferred from where its operator
 happens to be. Until then it is in no subnet, and nobody is invited to it.
 
-**So the instance states the count and its client signs it** [author,
-2026-10-26]. **Count what you hold of your own subtree** — the nodes at or below
+So the instance states the count and its client signs it. **Count what you hold of your own subtree** — the nodes at or below
 you over open bindings, the clients attached to you, and the occupants your memo
 table has accumulated (design §15.2.1), each once and not yourself — **and state it on
 the fetch your operator's client already makes**, beside what your standing
@@ -331,7 +313,7 @@ wants it for an estimate with hysteresis either side. A client finding the count
 and the claim different signs a new entry over the same addresses at the next
 counter **in the same series**, since a sequence number orders two entries only
 within one (`wire-format.md` §2.3). **It may take the place its operator
-states beside each of those addresses** [author, 2026-11-06] — the ASN and
+states beside each of those addresses** — the ASN and
 the provider's own zone label (`wire-format.md` §4.4) — the reason being
 *"error correction and upgradability for the entry to accept new fields
 after upgrade"*: a node launched before the pair existed, or placed
@@ -340,17 +322,17 @@ stated replaces what was carried. **The addresses themselves do not change
 here.** A different address is the separate act above, and a zone beside
 the same address is not one. **Say on your administration surface (§8.3)
 that one is owed**, with both numbers, as you say the records are owed at
-enrolment. The renewal of §7 is where a client does this, being the visit its
+enrollment. The renewal of §7 is where a client does this, being the visit its
 operator already makes; an instance whose subtree moves between renewals carries
 a stale claim until the next one, which costs an estimate's accuracy and nothing
 else.
 
-**You accept it on the same terms as an anchor entry.** The signature is verifiable
+You accept it on the same terms as an anchor entry. The signature is verifiable
 only once you hold the node's key material, so it gives attribution after contact
 rather than authentication before it. Treat the record as unverified gossip until you
 reach the address and confirm the keyhash.
 
-**Unverified does not mean unusable: refer from it.** A referral you give is not a
+Unverified does not mean unusable: refer from it. A referral you give is not a
 credential — the requester authenticates the *subject it meant to reach*, so a wrong
 address costs it a failed dial rather than misdirecting it silently (design §12.6.1).
 **Withholding referrals until you have confirmed a child yourself would make a live
@@ -365,14 +347,12 @@ number is publishing an equal-`seqno` disagreement with itself, which is malform
 number — reconciliation is a replay of the same frames, and a number spent on
 identical contents buys nothing. **Bound under two patrons, publish one record
 per relationship line** (`wire-format.md` §7.6), each carrying that line's own
-`seqno` [2026-09-02].
-
-
+`seqno`.
 
 #### A node takes its own operator's replay as its own state
 
-**An instance is its operator on another device, and a replay from it is
-not gossip** [author, 2026-11-03]. §4.4 already has you run on a credential
+An instance is its operator on another device, and a replay from it is
+not gossip. §4.4 already has you run on a credential
 your operator's client signed and hold no seed; design §23.3 is why. So a
 topology push whose sender bound as **your own keyhash** is this identity's
 state arriving from its other device — *"the operator's own node is not a
@@ -395,7 +375,7 @@ should hold.
   credential you run on and can direct you outright; that it can also fill
   your store is not a power it gained here.
 
-**Why this is not optional** [2026-11-03]. A node launched into a subnet
+Why this is not optional. A node launched into a subnet
 older than itself holds an empty table. Without this it refuses its
 operator's whole replay — some records for reach, the rest held for key
 material the refused ones carried — so it learns no member, can bind none
@@ -405,9 +385,8 @@ requires it to.
 
 #### Learn key material from pushes within your horizon
 
-**A record is unverifiable until every signer's identity is known, and a
-subnet's records are signed by the members they introduce** [author,
-2026-11-03]. So a node that knows only its operator can verify nothing of
+A record is unverifiable until every signer's identity is known, and a
+subnet's records are signed by the members they introduce. So a node that knows only its operator can verify nothing of
 the subnet it was launched into — and the material it needs is **in the
 records themselves**: `wire-format.md` §4.1 has an adoption's field 5
 carry *the adopted node's* key material. Read it, and keep it.
@@ -420,7 +399,7 @@ carry *the adopted node's* key material. Read it, and keep it.
   an identity **under its own hash and under no other**, and a liar
   registers a key nobody will ever look up — which is why reading it
   unverified costs nothing.
-- **From a sender within your horizon** [author, 2026-11-18]: *"All
+- **From a sender within your horizon**: *"All
   identities within the trust horizon are trusted."* Your operator's
   replay is the first case — the sender bound as your own keyhash. A
   patron's node relaying a sibling's adoption is another, and the one
@@ -437,13 +416,9 @@ carry *the adopted node's* key material. Read it, and keep it.
   waiting for, and the record that introduces them is often the next one
   in the replay.
 
-**Without this the other two are not enough.** The bench's node had the
-reach test answered and the held set draining, and still learned nothing:
-two of its operator's four records were presence records, refused on
-**class** and rightly — the topology store is for topology objects — and
-the two adoptions behind them were held for signers whose material the
-node had no way to obtain. The identities were never the store's to
-supply; they were the records' to carry.
+Without key material carried in the adoption records themselves, relaxing the
+reach test and draining held records still leaves a freshly launched node unable
+to verify the adoptions whose signers it has not yet met.
 
 #### Drain what you hold for a prerequisite
 
@@ -478,8 +453,8 @@ with no identity, and never read when you answer or refer.
 siblings share your position without sharing your knowledge, because each of you has
 different history with users outside the subtree.
 
-**Transactions with unknown counterparties can be ignored; those where the
-counterparty is known can contribute to the joining user's initial trust state.**
+Transactions with unknown counterparties can be ignored; those where the
+counterparty is known can contribute to the joining user's initial trust state.
 How you weigh an archive is your policy — the rest of this section is what the
 design expects of a patron who follows it, not a conformance requirement.
 
@@ -487,7 +462,7 @@ design expects of a patron who follows it, not a conformance requirement.
 no evidence**, and treating them as weak is what makes fabricated history worth
 manufacturing.
 
-**Do not compute a total.** Archive length, transaction count and counterparty
+Do not compute a total. Archive length, transaction count and counterparty
 count are not inputs to an adoption decision. What you are looking for is whether
 specific claims are supported by people you can ask.
 
@@ -500,22 +475,22 @@ holds, so that a ciphertext recorded anywhere outlives every key that opens
 it. That node is you.
 
 - **Keep a key for each identity you serve, and rotate it** (`wire-format.md`
-  §7.8) [author, 2026-11-19]: one a day as shipped, your own to change
+  §7.8): one a day as shipped, your own to change
   (design §14.2.4.3). One per recipient and never one shared between them, so
   that no subordinate's mail keeps a key alive for another's.
 - **Hold a private half while any message sealed to it is queued, and delete
   it with the last one** (design §14.1.6). **Accept a submission sealed to your
   newest key, and to the one before only within a grace of generous network
-  latency after the rotation** [author, 2026-11-19], thirty seconds as
+  latency after the rotation**, thirty seconds as
   shipped, so that nothing is replayed into the queue past its key's day.
-- **Hand the shared secret and never the key** [author, 2026-11-19]. On
+- **Hand the shared secret and never the key**. On
   delivery, open your own half of each message and hand its 32-byte secret
   with the ciphertext (`wire-format.md` §7.10), so a delivery opens that one
   message and no other.
 - **Serve keys for the recipients you serve, to whoever asks**, singly or as
   a batch, and nothing for anyone else. A key is not consumed by being
   served, so there is nothing to ration.
-- **Do not know who asks** [author, 2026-11-19]. A fetch and a submission
+- **Do not know who asks**. A fetch and a submission
   arrive under a transport key minted for them (`wire-format.md` §7.8,
   §7.10), and nothing in either names the sender; do not try to learn it.
   **You cannot filter by sender, and that is accepted**: the per-subordinate
@@ -536,21 +511,19 @@ it. That node is you.
 - **Hold at most one wake endpoint per relationship, and post nothing but a
   doorbell to it** (design §14.1.5). The body carries no payload, no sender and
   no count: it says only that there is something to come back for.
-- **The key you sign that post with is the client's, lent to you for it**
-  [author, 2026-11-06]. It arrives with the endpoint (`wire-format.md` §7.10
+- **The key you sign that post with is the client's, lent to you for it**. It arrives with the endpoint (`wire-format.md` §7.10
   field 5) because the push service refuses a post signed by any other, and
   the seed it came from stays on the client. So **use it for that endpoint's
   doorbell and nothing else, keep it no longer than the endpoint it belongs
   to, and forget it with the endpoint** — the rule below applies to the key
   as much as to the URL, and more sharply, a borrowed secret being worse to
   keep past its reason than a routable identifier. It is a narrow key: what it
-  authorises is a content-free post to one address, which is the act you were
+  authorizes is a content-free post to one address, which is the act you were
   given it for. **Keep it where only you can read it**, which on a host with
   file modes means the endpoint's own file and directory closed to everything
   else: it is a secret of somebody else's sitting on your machine, and the
   default is usually readable.
-- **And keep it, rather than holding it only while you run** [author,
-  2026-11-07]. A doorbell that lapsed whenever you restarted would make the
+- **And keep it, rather than holding it only while you run**. A doorbell that lapsed whenever you restarted would make the
   layer above you degrade on your circumstances — *"breaking resource
   functionality if a patron's phone goes offline for a few days"* — and the
   client whose tokens would have to be topped up is the one that is away,
@@ -602,8 +575,7 @@ it. That node is you.
   (`wire-format.md` §8.2) and what you present in a handshake is the key that
   credential names. The key that signs as your operator stays on the device that
   performs ceremonies.
-- **At rest, your store's protection is your operating environment's**
-  [author, 2026-09-26]. A daemon that restarts unattended cannot hold a
+- **At rest, your store's protection is your operating environment's**. A daemon that restarts unattended cannot hold a
   secret its own disk does not, so this document issues no sealing rule it
   could not enforce (design §1.1): disk encryption and file permissions on
   an operator's box are the operator's own arrangements, stated here so the
@@ -615,11 +587,11 @@ it. That node is you.
   that exposure, and the client store's own sealing is the client's
   obligation wherever it runs (`light-client-requirements.md` §9). **The
   one store sealed against an image is a package's whose operator chose it**
-  (§9.4) [author, 2026-11-22], and it is because its key is not on the disk
+  (§9.4), and it is because its key is not on the disk
   that it waits for its operator's next attach after the machine restarts,
   where you and your other packages do not.
 - **Sign what you emit unattended under that same key, and push the credential
-  so your horizon can check it** [author, 2026-09-21]. A subtree acknowledgement
+  so your horizon can check it**. A subtree acknowledgment
   (`wire-format.md` §7.5) and a currency attestation (`wire-format.md` §7.1)
   are topology state and yours to issue while your operator sleeps, so the
   delegated key signs them; push each credential as it comes into force
@@ -630,18 +602,18 @@ it. That node is you.
 - **Present your delegation before anything else on every connection you
   accept, and refuse a session whose delegation does not name the key the
   handshake presented.** A delegation is public and travels on every
-  connection; that one check is the whole of what stops a captured one being
+  connection; that one check is all that stops a captured one being
   replayed onto another. A party that reaches you by referral from outside
   your horizon holds your key material and not your delegation, so the
   delegation is the first thing it hears from you. Present encoding:
   `AttachAck` field 6 on a session, control frame type 7 first on stream 0 on
-  a connection that opens none (`wire-format.md` §8.2) [author, 2026-09-21].
+  a connection that opens none (`wire-format.md` §8.2).
 - **Mint your own transport keypair, and send only its public half to be
-  signed** [author, 2026-09-21]. The private half never leaves you; your
+  signed**. The private half never leaves you; your
   operator's client signs every credential of the run over the one key, and
   the key changes only when you are re-provisioned (`wire-format.md` §8.2).
 - **Hold the run you were given, and say so while it is still long.** A run is
-  **45 credentials of 48 hours each** [author, 2026-09-16], 90 days end to end,
+  **45 credentials of 48 hours each**, 90 days end to end,
   contiguous: each credential's `not_before` is the previous one's `not_after`,
   so there is no moment the run does not cover and no moment two credentials
   are both current beyond a receiver's leeway.
@@ -675,8 +647,8 @@ it is bound by the same line.
 
 ### 8.2 How an operator reaches their own instance
 
-**An operator administering their node is not one network role addressing
-another.** A participant's client and an infra node are distinct roles and the
+An operator administering their node is not one network role addressing
+another. A participant's client and an infra node are distinct roles and the
 protocol governs what passes between them; a person configuring the machine
 they own sits beside that rather than inside it. No request type carries a
 command (`wire-format.md` §9.2), and none is owed one.
@@ -698,10 +670,10 @@ command (`wire-format.md` §9.2), and none is owed one.
 
 ### 8.3 The administration surface ships with the node
 
-**A node develops and serves its own administration pages; a client provides the
-frame they are presented in.** Third-party implementations of both roles are
+A node develops and serves its own administration pages; a client provides the
+frame they are presented in. Third-party implementations of both roles are
 expected, and an administration surface agreed between them would have to be
-defined universally — constraining what either may build, and fixing behaviour
+defined universally — constraining what either may build, and fixing behavior
 that has no reason to be common to begin with. Serving its own, each
 implementation administers itself with a surface that matches its software and
 stays in step with it as that software changes.
@@ -719,7 +691,7 @@ stays in step with it as that software changes.
 
 #### What is shown and what may be asked are different halves
 
-**The page shows; the client asks** [author, 2026-11-02]. The division above
+The page shows; the client asks. The division above
 held while a form could act, and a form cannot: your surface is reached over
 your machine's own ssh (§9.3), with a key derived from a signing seed, and
 **the frame is deliberately isolated from that seed**, which is the paragraph
@@ -737,10 +709,10 @@ not.
 the mechanism §9 already has one level down: a name, a label, a sentence, and
 parameters from a closed set — a flag, a bounded number, length-limited text, one
 of a list, any of a list, a keyhash. **A member and an expiry are declared as
-what they are** [author, 2026-11-28]: to you each is a keyhash and a number of
+what they are**: to you each is a keyhash and a number of
 seconds, and your own acts declare them apart so a client draws people to choose
 from, and never, a span or a date, rather than a field for hex or for an epoch.
-Nothing of markup, layout or behaviour is
+Nothing of markup, layout or behavior is
 agreed between you and a client, which is what the paragraph above declined to
 fix universally. **Only the field types are common**, and they were already a
 closed set because you had to render every one of them yourself.
@@ -763,11 +735,10 @@ closed set because you had to render every one of them yourself.
   the grants that may be narrowed are the ones that stand. A declaration is of
   this instant, which is also what lets a client show an accurate bound instead of
   a guess.
-- **Name a grant by what it says, never by where it stands** [author,
-  2026-11-28]. A place in a list names another grant once one before it is
+- **Name a grant by what it says, never by where it stands**. A place in a list names another grant once one before it is
   withdrawn; a grant's own words name that grant or, once it has changed, none.
-- **Declare which acts are maintenance** [author, 2026-11-28]. Re-reading
-  your hosting file, stopping, the standing acknowledgement policy and the
+- **Declare which acts are maintenance**. Re-reading
+  your hosting file, stopping, the standing acknowledgment policy and the
   host's own program keep a machine running and are not what an operator comes
   for. Mark them, so a client draws what an operator comes for and folds the
   rest away; the mark changes nothing about what an act does or who may ask.
@@ -775,7 +746,7 @@ closed set because you had to render every one of them yourself.
   reads and the list their client reads cannot drift apart, because there is one.
 
 **A control on your page is a link that bounces the act to the client**, in a
-scheme the frame recognises as not yours and takes rather than follows. **What
+scheme the frame recognizes as not yours and takes rather than follows. **What
 rides in it is a hint and never an instruction**: the resource of the tab they
 are on, the grant beside the button in its own words, so nobody retypes
 what they are reading. A client treats every value in it as text to put in a
@@ -783,7 +754,7 @@ field the person confirms — a seized node is a case this design plans for (des
 §18.1), and a page that could make an act happen would be a page that could grant
 itself a role.
 
-**One route invokes any declared act, named by its name.** Everything beneath it
+One route invokes any declared act, named by its name. Everything beneath it
 is yours: which of your own routes implements an act, and how, is the software the
 paragraph above says your surface should match.
 
@@ -794,20 +765,20 @@ paragraph above says your surface should match.
 **Distributed as a container or VM image**, so the client must be set up at the OS
 level to load additional packages (`resource-requirements.md` §8).
 
-**The machine under your image installs its operating system's security
-updates by itself** [author, 2026-11-20]. Your node runs unattended on a
+The machine under your image installs its operating system's security
+updates by itself. Your node runs unattended on a
 machine its operator may never open a shell on (§9.4), so nobody stands
 by to apply a fix by hand: the host takes them as they are published,
 unasked. A machine your operator's client launches
 (`light-client-requirements.md` §10) is set up so by the script it runs
 once; a machine set up by hand is its operator's to set up the same way.
 
-**Accepting extensions is not accepting arbitrary programs.** A package must
+Accepting extensions is not accepting arbitrary programs. A package must
 declare its roles, accept the node's credential and run as you start it
 (`resource-requirements.md` §5; §9.3). A package that cannot declare roles gives
 predicates nothing to bind to.
 
-**You may decline to host a package you cannot support.** Storage, compute, a
+You may decline to host a package you cannot support. Storage, compute, a
 persistent address, a hardware capability: **not meeting a package's requirements is
 ordinary capacity, not a conformance failure**, and it says nothing about you or the
 package. Failing to understand the credential contract would be. The package's side of
@@ -822,49 +793,48 @@ distribution problem rather than a protocol one:
 - Update channel and its trust model
 - Capability declaration in the manifest
 
-**Until those exist, one thing you can do already: install an image by its
-digest and never by a tag** [author, 2026-11-15]. A tag names whatever the
+Until those exist, one thing you can do already: install an image by its
+digest and never by a tag. A tag names whatever the
 registry holds under it at the moment you pull, which is nothing anybody
 looked at; a digest names the bytes the publisher showed your operator, and
 it is what a signature or a provenance record will pin to when there is one.
 Refuse an install that names no digest, with the form it should have.
 
-**It also creates a trust relationship the trust model does not represent:** a
+It also creates a trust relationship the trust model does not represent: a
 subnet's members trust their patron's judgment about which packages to run.
 Nothing in design §16 expresses that, and it is not obviously reducible to the
 existing metric.
 
 ### 9.2 What a package is not given, and whose trust it runs on
 
-**No host binding exposes network transaction primitives to a package.** This
+No host binding exposes network transaction primitives to a package. This
 is not a matter of granting narrow scopes carefully: **the hooks do not exist.**
 design §11 already states the rule — *the resource never reads network state*, and
 a hosted package is a resource. It receives its credential (`resource-requirements.md`
 §2) and its own request traffic, and nothing else: no topology, no liveness state,
 no queue contents, no node-key requests, no role-evaluation inputs.
 
-**Why this matters more than ordinary containment.** Those datasets are minimised
+Why this matters more than ordinary containment. Those datasets are minimized
 individually and separated deliberately, and a single process holding all of them
 reproduces the endpoint-aggregation problem (design §19.8, C9) on the
 infrastructure side. **Offering a binding and scoping it narrowly would still be
 offering it**, and the narrow scope would then be a policy decision an operator
 could widen.
 
-**A plugin runs inside the trust boundary regardless.** The design works to ensure
+A plugin runs inside the trust boundary regardless. The design works to ensure
 a patron sees metadata and not content (design §14.2); code the operator installed
 sits inside that boundary, and **the threat model has no account of it** — the
 operator selects that code with less information than they have about their own
 conduct.
 
-**A hosted package is software its operator chose to run** [author,
-2026-11-29]. You start it in a container with no capabilities, a read-only root
+A hosted package is software its operator chose to run. You start it in a container with no capabilities, a read-only root
 and a share of your machine (§9.3), on your machine's own network, and you hand
 it nothing of the network's state, which is the rule above. **That is the whole
 of what is claimed**: those bound what a package takes and what it is told, and
 this document makes no claim that a hostile package is confined.
 
-**What you hand a package besides its callers' traffic goes through the same door,
-on paths that are yours** [author, 2026-10-26]. `resource-requirements.md` §3.3
+What you hand a package besides its callers' traffic goes through the same door,
+on paths that are yours. `resource-requirements.md` §3.3
 reserves `/.rhtn/` for the node: refuse a member's request naming such a path
 before it reaches any backend, so that a resource seeing one is seeing you. On
 those paths you carry the hosting side of application federation for the instances
@@ -878,7 +848,7 @@ further**: an envelope whose origin is not a relationship of the receiving insta
 is refused, and one addressed to an instance that is not a relationship of the
 sender is held, visible, and not forced through.
 
-**Authenticate the sender before you touch the record state** [2026-10-27]. An
+Authenticate the sender before you touch the record state. An
 envelope says which instance it comes from; a handshake establishes which *node* is
 speaking, and the two are different claims. Bind them: **the key the caller
 presented must be the key your operator configured for the node hosting the origin
@@ -891,7 +861,7 @@ legitimate revision after it classified as older and never delivered, which
 nothing the application checks afterwards undoes. **Authenticating the node is not
 authenticating the instance**, and it is the narrower claim.
 
-**It is the whole of the guarantee** [author, 2026-10-27; 2026-11-16]. A node
+It is the entire guarantee. A node
 speaks for the instances it hosts, which is no concession: it runs their code and
 holds their store, so a dishonest one could make its own instance say anything
 whatever a signature said. **So an envelope carries no instance signature and you
@@ -900,7 +870,7 @@ not cover is anything that outlives the connection carrying it — a record
 verifiable at a node it did not come from, a receipt an operator holds up
 afterwards, an envelope restored from a backup — and none of those is offered.
 
-**And so an envelope travels one hop, by construction rather than by rule.**
+And so an envelope travels one hop, by construction rather than by rule.
 Ingress requires the caller to be the origin's *own* node, so no third party can
 deliver on another instance's behalf; an envelope therefore cannot arrive
 forwarded, and an instance may only emit envelopes it originated. A receiver two
@@ -914,9 +884,9 @@ administration surface** (§8.3), per instance: the relationships, what is held 
 whether it stands, what waits, what is pending for an instance elsewhere, and any
 conflict, and the work you stopped carrying with the reason — so that what was
 pushed to an instance and from whom is legible to its operator, and so is what was
-cancelled.
+canceled.
 
-**Deliver at least once, in order, and say so** [2026-10-27]. Retry what an
+Deliver at least once, in order, and say so. Retry what an
 instance did not take; **supersede a queued older snapshot** rather than delivering
 it after the newer one that replaced it, and discard one in flight when a newer is
 taken; stop a delivery retried to exhaustion, visibly, and queue it afresh if the
@@ -924,13 +894,13 @@ identical envelope is offered again, so neither side has to invent a revision to
 retry one. **Mark the record stopped whatever stopped it** — exhaustion, a
 relationship withdrawn, a configuration that moved under the answer — because a
 record left waiting with nothing queued takes the next offer of it for a duplicate
-and suppresses it, and nobody is then able to retry. **A relationship removed revokes the work it authorised**, ingress and
+and suppresses it, and nobody is then able to retry. **A relationship removed revokes the work it authorized**, ingress and
 egress alike, and the relation an envelope arrives under is read when it is handed
 over rather than when it arrived. **Re-announce the relationships when a backend is
 rebound**, a new backend having been told nothing, and **forget the plane of a
 resource you no longer host**.
 
-**Never call a resource while your own state is locked** [2026-10-27]. A hosted
+Never call a resource while your own state is locked. A hosted
 package or a socket service may take as long as it likes to answer, and a pass that
 called them under the lock guarding your topology, your queue and your
 administration surface stopped all of it for that long — for every hosted instance
@@ -942,7 +912,7 @@ rather than everyone's; a cap on the exchanges in flight; a deadline on the whol
 of an exchange rather than on each read of it; a bound on a body before it is
 allocated; and checked arithmetic on any length a caller sent you.
 
-**Keep what you have taken where a restart finds it** [2026-10-27]. An answer
+Keep what you have taken where a restart finds it. An answer
 that admits an envelope tells the sender it may forget its copy, so **write it
 down and flush it before you answer**, not on a later tick: the rest of your state
 can accept losing an interval, and this cannot. Keep, per hosted instance, the
@@ -958,15 +928,15 @@ same item. **Say on your operator's page whether you are keeping custody at all*
 and do not federate without it: every answer such a node gives is a promise it
 cannot keep across a restart.
 
-**What that does and does not buy, said plainly.** A 2xx from an instance means
+What that does and does not buy, said plainly. A 2xx from an instance means
 that instance took responsibility, and nothing weaker should be read as custody. A
-redelivery is ordinary — an acknowledgement can be lost on either hop — so
+redelivery is ordinary — an acknowledgment can be lost on either hop — so
 **application idempotence is required and is not a remedy for loss**: it makes a
 redelivery harmless and cannot recreate a message that no surviving component
 knows to resend. What is still owed is the atomicity the application needs where
 it shares a store: its own record change, its deduplication and its outbox entry
 committed together. **An envelope for a related instance another node hosts is carried to
-that node over TLS, node to node** [author, 2026-10-26]: where you opened a
+that node over TLS, node to node**: where you opened a
 federation listener it presents the raw public key your transport presents, and
 where your operator wrote the far node's listener and key beside a related
 instance you deliver there, presenting your own key and refusing a listener that
@@ -982,34 +952,31 @@ and deliverable at the other node's surface by hand.
 
 ### 9.3 What a host provides a package
 
-**The host surface is versioned, and this is `rhtn/host@1`** [author,
-2026-10-30]. A package's manifest names the versions it tolerates
+The host surface is versioned, and this is `rhtn/host@1`. A package's manifest names the versions it tolerates
 (`resource-requirements.md` §8); you offer the ones you implement; **a
 package whose tolerances meet none of yours is refused at installation
 with both lists named**, which is ordinary capacity (§9) said before any
 request. Bindings are only ever added within a version, and a removal is a
 new one.
 
-**Four bindings, and the list is closed.** Each is answered here against
+Four bindings, and the list is closed. Each is answered here against
 §9.2's test — *does this give the package anything of the network?* — and
 a binding that cannot answer it is not in the surface.
 
 | Binding | What it is | The §9.2 answer |
 |---|---|---|
 | **request and response** | the gateway's door as §3 and `resource-requirements.md` §3 have it, and the exchanges on your own paths (`resource-requirements.md` §3.3) | unchanged: the credential-bearing request traffic and nothing else |
-| **the storage block** | a durable region of your own storage, provisioned per instance when you bind it and destroyed only by an operator's act, never by a reload; flat files under names of the package's choosing — or, for a package on a socket of its own, a filesystem of its own mounted into its container where you can bound one (below) [author, 2026-11-15]; a **byte ceiling the package declared and you enforce on every write**, the refusal naming the ceiling; `sync` as the whole of the durability discipline — when it returns, the bytes are on stable storage | instance-local data the package wrote; you read none of it, keep no persistence logic for it, and share it with no other instance |
+| **the storage block** | a durable region of your own storage, provisioned per instance when you bind it and destroyed only by an operator's act, never by a reload; flat files under names of the package's choosing — or, for a package on a socket of its own, a filesystem of its own mounted into its container where you can bound one (below); a **byte ceiling the package declared and you enforce on every write**, the refusal naming the ceiling; `sync` as the whole of the durability discipline — when it returns, the bytes are on stable storage | instance-local data the package wrote; you read none of it, keep no persistence logic for it, and share it with no other instance |
 | **the log** | lines the package writes for its operator, each stamped by you, kept per instance within the bytes the package declared, the oldest going first, shown on your administration surface (§8.3) | outward only: the package writes, the operator reads; it is for operators and never carries member content, which is the package's rule to keep |
-| **notices** | what the package counts as waiting for one member, by the principal it was given for them (`resource-requirements.md` §3.3) [author, 2026-11-23]: a count and one line of at most 128 bytes, the latest replacing the last and a count of 0 withdrawing it; **you keep only that, in memory**, put it on that member's catalog page and no one else's (`wire-format.md` §6.9), and send `PageChanged` to each session the member holds here; refuse a principal that is no member granted the package here, and a line that is empty, too long or more than one line | the package's own count of its own members, carried to those members; it learns nothing back, not even whether a member holds a session |
+| **notices** | what the package counts as waiting for one member, by the principal it was given for them (`resource-requirements.md` §3.3): a count and one line of at most 128 bytes, the latest replacing the last and a count of 0 withdrawing it; **you keep only that, in memory**, put it on that member's catalog page and no one else's (`wire-format.md` §6.9), and send `PageChanged` to each session the member holds here; refuse a principal that is no member granted the package here, and a line that is empty, too long or more than one line | the package's own count of its own members, carried to those members; it learns nothing back, not even whether a member holds a session |
 
 **A package has its own clock, its own timers and its own network**, and asks
 you for none of them.
 
 **Where the surface lives.** A package reaches the block, the log and its
-notices on a surface of yours rather than on your filesystem [author,
-2026-11-05]. **Establish one secret per instance when you start it, hand it
+notices on a surface of yours rather than on your filesystem. **Establish one secret per instance when you start it, hand it
 over as an argument, present it as `rhtn-secret` on every request you relay to
-its socket, and take it on its requests to your surface** [author,
-2026-11-15]: one secret both ways (`resource-requirements.md` §§3.1, 3.3;
+its socket, and take it on its requests to your surface**: one secret both ways (`resource-requirements.md` §§3.1, 3.3;
 `wire-format.md` §11.2), kept where only you read it and surviving your
 restart, since the runner (below) restarts the instance with the arguments it was
 started with. **You tell it where its block and its log are, and
@@ -1022,7 +989,7 @@ own**, one block and one log per instance, named to it; a node that keeps
 no such directory cannot host a package that needs one, and says so at
 installation.
 
-**Why a surface and not a path** [author, 2026-11-05]. The ceiling above is
+Why a surface and not a path. The ceiling above is
 yours to enforce *on every write*, and a package writing your filesystem
 directly is one you do not interpose on: the rule would bind nobody, and
 what named the ceiling would be your operating system's refusal rather than
@@ -1030,7 +997,7 @@ your own. Reaching the block over a surface of yours puts your
 enforcement behind every write, and reserves nothing in
 advance on a machine whose storage is finite.
 
-**And where a path after all** [author, 2026-11-15]. Software ported into
+And where a path after all. Software ported into
 a package on a socket of its own wants a filesystem and not a surface: a
 database keeps its own files. So where your host's filesystem can bound a
 directory — ext4 mounted for project quotas, the ceiling then the kernel's
@@ -1042,8 +1009,8 @@ set by you and enforced beneath the package, which is what the paragraph
 above asked for. It is asked for and answered on the same act that starts
 the instance, and a removal leaves it, as it leaves the surface's.
 
-**A package on a socket of its own takes a share of your machine, and no
-figure** [author, 2026-11-28]. It runs on the machine you run on, beside
+A package on a socket of its own takes a share of your machine, and no
+figure. It runs on the machine you run on, beside
 every other package you host, and one that took all of the machine's
 memory or its processors would stop you and them. So start each under
 ceilings that are a part of what the machine has: half its memory, with no
@@ -1052,12 +1019,12 @@ started, so a larger machine gives each package more. Bound its processes
 at 1024, a figure because a machine has no count of its own to take a part
 of.
 
-**The ceilings are each package's own and are not summed.** Two packages
+The ceilings are each package's own and are not summed. Two packages
 at their ceilings have the machine's memory and its processors between
 them, and you have what is left; how many packages a machine holds is your
 operator's to size it for.
 
-**The terms of that surface.** It takes the block's own operations — list,
+The terms of that surface. It takes the block's own operations — list,
 read, write, `sync`, size and remove, under the flat names the package
 chose — and for the log a write alone, the log being outward only (above):
 a package reading its own log back is not something you owe it. **Bind it
@@ -1066,13 +1033,13 @@ is with the facts above, so nothing has to agree on a number in advance.
 **What says which instance is calling is a secret you generate for it**,
 handed over the same way — not the path, and not a header naming one: an
 instance that could name another's block by addressing it is one you would
-have to defend against, where one that cannot ask for it needs no defence.
+have to defend against, where one that cannot ask for it needs no defense.
 Neither where you bound it nor what it is called is a secret, and a port a
 local process can open is on its own proof of nothing
 (`resource-requirements.md` §3.3).
 
-**A package may hold one port of your machine for what must arrive as it
-happens** [author, 2026-11-24]. A call, or a broadcast watched as it is made,
+A package may hold one port of your machine for what must arrive as it
+happens. A call, or a broadcast watched as it is made,
 cannot go as one request and one answer (`resource-requirements.md` §3), so a
 package on a socket of its own may declare one UDP port in its manifest,
 `media_port`, 1024 or above: a member's client reaches it there directly, and
@@ -1095,7 +1062,7 @@ carry is the ceiling. **And the declaration is not a confinement.** A package
 on a socket of its own has its own network (above), and you do not hold it to
 the port it declared: the declaration is what your operator reads and what you
 check for a clash. **What else a manifest says of where its pages stream is the
-package's statement, and yours only to read back** [author, 2026-11-25]:
+package's statement, and yours only to read back**:
 `media_endpoints`, the endpoints elsewhere, and `media_members`, that its pages
 stream between its members' own devices. Refuse a manifest whose endpoints are
 ill formed — each is `host:port`, the host a name or a public address and never
@@ -1104,7 +1071,7 @@ none of it. Your operator reads them at installation with the rest: whether to
 trust a package that streams is theirs to decide, and vetting one that nobody
 wrote for this network's core is their community's.
 
-**You are not always older than the subnet you serve** [2026-11-01]. An
+You are not always older than the subnet you serve. An
 instance is launched into a subnet that already exists, replaces a machine,
 or takes over hosting from another; its store starts empty either way, and
 nothing in its configuration carries a subnet. **It learns from the clients
@@ -1112,14 +1079,13 @@ that attach**: each replays the records it was party to on the serving edge
 (`wire-format.md` §10.1.3, `light-client-requirements.md` §4), you store
 what your own rule admits and forward it as you forward anything, and the
 union of a subnet's members is the subnet. Until a member has attached once,
-you can resolve no position for them and materialise no role row naming
+you can resolve no position for them and materialize no role row naming
 them, and a request of theirs is refused as a stranger's — which is correct
 and is why the first thing an operator does with a new instance is attach
 to it.
 
-**What authorises an act on your surface is having arrived on it**
-[author, 2026-10-08], **and it is a socket reached over your machine's own
-ssh** [author, 2026-11-27]. §8.2 puts administration out of band with
+**What authorizes an act on your surface is having arrived on it**, **and it is a socket reached over your machine's own
+ssh**. §8.2 puts administration out of band with
 everything else about the host, and where the surface binds is the whole
 of the access decision. **So bind a socket in a directory that is yours
 alone, and no port**: you share your machine's network with every package
@@ -1134,7 +1100,7 @@ no proof and no signature, and you hold no secret to check one under.
 **Refuse a configuration that names an address and port for the
 surface.**
 
-**The enrolment fetch still proves you.** Before a client signs a run
+The enrollment fetch still proves you. Before a client signs a run
 over the transport key you minted, you show that you hold the token your
 configuration carried: `HMAC-SHA256` under it over the client's nonce and
 the key, so a client told nothing yet knows the key is yours and not
@@ -1142,14 +1108,14 @@ whatever answered. **The token is never sent**, and it answers a fetch and
 nothing else.
 
 **And show the last credential of the run you hold**, as your operator
-signed it [author, 2026-11-28]. Their client renews only over a transport
+signed it. Their client renews only over a transport
 key its identity has already signed for, which it checks on that
 credential, and opens the next run where it ends; so a renewal needs
-nothing kept from your enrolment. A credential is what you present to
+nothing kept from your enrollment. A credential is what you present to
 every client in any case (§7), so showing it discloses nothing, and a
 copy of it names only the key you hold.
 
-**What you may ask of your own host, and what may ask it** [2026-11-02].
+What you may ask of your own host, and what may ask it.
 You hold no standing authority over the machine you run on: no engine
 socket, no privilege, nothing that would let a seized instance reach its
 host. What you have instead is a door your operator opens per act. Their
@@ -1166,7 +1132,7 @@ nothing you ask can name your own container. **Keep the key no longer
 than the act**, and nothing of it on disk: the authority was the
 operator's, lent for one request.
 
-**Your operator reaches this machine as themselves** [2026-10-31]. A
+Your operator reaches this machine as themselves. A
 launched instance takes one `authorized_keys` line: the ssh key its
 operator's client derives from their own signing seed
 (`light-client-requirements.md` §10). That shell is their way in to the
@@ -1176,13 +1142,13 @@ controls it again from their phrase**. The surface of §8.2 is not that
 shell and does not become one: it carries what an operator's client
 signs, not what an operator types.
 
-**Budgets are the package's claims and your enforcement.** The manifest
+Budgets are the package's claims and your enforcement. The manifest
 names the block's bytes, the log's bytes and requests a minute; you bound what you have built, name the one exceeded
 on your operator's surface, and treat the rest as the package's own
 accounting above your ceiling. Their first values are the package author's,
 unmeasured, and the field is where they become measured. **A request past
 the minute's `requests_per_minute` you answer for the package, in its own
-shape** [author, 2026-11-15]: an HTTP 429 naming the ceiling, with the
+shape**: an HTTP 429 naming the ceiling, with the
 seconds to the next minute as `retry-after`, delivered as the resource's
 answer (`wire-format.md` §11) — the budget is the package's claim about
 itself, so a refusal under it is the application's and not the network's,
@@ -1191,19 +1157,18 @@ Count what you answered this way beside the resource on your surface.
 
 ### 9.4 Installing a package from your operator's client
 
-**The operator this is written for has no shell on the machine** [author,
-2026-11-02]. Their only window on it is their light client, so an install
+The operator this is written for has no shell on the machine. Their only window on it is their light client, so an install
 cannot be a thing they do with a terminal: **installing a package is an
 act on your administration surface** (§8.2), and for that act **you are
 the package manager**.
 
-**It is not a protocol act.** No request type carries it, no frame is
+It is not a protocol act. No request type carries it, no frame is
 composed and no signature is made: it writes configuration of yours and
 asks your host to start an image. §8.1's rule is untouched.
 
-**What arrives, and whose each part is.** The operator chooses the
+What arrives, and whose each part is. The operator chooses the
 resource, its owner, the authority it answers under, where it listens, and
-the name its members see it by [author, 2026-11-26], which their launcher
+the name its members see it by, which their launcher
 shows where no catalog entry names it (`wire-format.md` §6.9).
 **The package's own manifest is relayed rather than composed**: §9.1 puts
 the capability declaration in the manifest that ships with the package, so
@@ -1212,7 +1177,7 @@ read it — a node that wrote role names of its own would be declaring them
 on the package's behalf. And the act carries **the one key that opens your
 host**, described below.
 
-**What you do with it, in an order that leaves nothing half-done.** Fetch
+What you do with it, in an order that leaves nothing half-done. Fetch
 the image first, so a reference the machine cannot fetch changes nothing on
 it. Write the manifest, the entry and your record of it. **Re-read your
 own configuration before the package is started**, so a manifest you will
@@ -1220,8 +1185,7 @@ not admit leaves nothing running. Then start the package. **Either leg
 failing puts your configuration back as it was and re-reads it**: what is
 in force is what is on disk, as it is for a grant (§10.2).
 
-**Take the package's icon at installation, and answer for it yourself**
-[author, 2026-11-25]. After the image is fetched, ask your host for the
+Take the package's icon at installation, and answer for it yourself. After the image is fetched, ask your host for the
 icon it carries (`resource-requirements.md` §8): the host reads the file
 out of the image without starting it, and you keep it beside the manifest,
 in the place of any icon an earlier installation left, so a package
@@ -1236,12 +1200,12 @@ who has opened nothing (`light-client-requirements.md` §8), so nothing of
 the package may run to badge it; the icon is yours once delivered, as a
 desktop's launcher icon is the desktop's.
 
-**Who may reach it afterwards: nobody.** §7 has a package's roles start
+Who may reach it afterwards: nobody. §7 has a package's roles start
 bound to nobody, and that is where an install leaves them. Say so in the
 answer, because an operator who has just installed something will otherwise
 look for why it refuses them.
 
-**The hosting file has two owners from here on.** The lines your operator
+The hosting file has two owners from here on. The lines your operator
 wrote by hand are theirs and you never touch them; the entries you
 generated from your own record are yours and you rewrite them whole
 whenever a package comes or goes. **Say which is which in the file
@@ -1249,7 +1213,7 @@ itself**, so an operator editing the generated half learns it will be lost
 before they lose it. A resource they wrote by hand is theirs to remove by
 hand.
 
-**Removal keeps what the operator decided.** Stop the package, drop the
+Removal keeps what the operator decided. Stop the package, drop the
 entry, re-read. The grants, the storage block and the log stay:
 a removal and an install of the same resource is **how a package is
 upgraded**, and an upgrade that silently dropped who may reach it, or its
@@ -1262,14 +1226,14 @@ for it and the client makes it: that is how the key gets in without ever being
 in the frame. Say that the act brings the host key, and the client that draws it
 will know to derive one and to ask the person first.
 
-**And an operator should not be typing five fields off a web page.** A package's
-distributor may publish the whole of what they can say as one string — a link
+And an operator should not be typing five fields off a web page. A package's
+distributor may publish all that they can say as one string — a link
 where the operator is reading, a code on a screen where they are not — carrying
 the image, a suggested name, authority and port, and **the package's own manifest**,
 which §9.1 puts with the package and which therefore has to come from them.
 `light-client-requirements.md` §10 has the client's half of it.
 
-**What such a string cannot carry is the install.** No resource identity, no
+What such a string cannot carry is the install. No resource identity, no
 owner, no instance, no key: those are the operator's, and a string that arrived
 with them would be an installation somebody else composed. What it does is fill
 a screen its reader confirms — **with what the package declares shown before
@@ -1278,11 +1242,8 @@ judgment about access and that judgment is what the manifest states.
 
 #### Storage sealed against an image
 
-**Your operator may seal a package's storage when they install it**
-[author, 2026-11-22], so that an image of the machine, a snapshot or a
-backup holds that package's data as ciphertext [author, 2026-11-22: *"to
-prevent the replay of resource data from an image not served at the
-designated endpoint"*]. The cost is the package's alone: **after the machine
+**Your operator may seal a package's storage when they install it**, so that an image of the machine, a snapshot or a
+backup holds that package's data as ciphertext. The cost is the package's alone: **after the machine
 restarts, or comes back from an image or a backup, that package is
 unavailable until its operator's client next attaches to you**, and you and
 every other package you host serve as before.
@@ -1313,15 +1274,14 @@ every other package you host serve as before.
   for it, which its sender keeps as it keeps any its far side has not
   taken; start nothing of it. Show it on your surface
   as sealed and waiting for its operator.
-- **Your operator's signing client reopens it whenever it attaches to you**
-  [author, 2026-11-22: *"every ordinary connection to the node"*], which is
+- **Your operator's signing client reopens it whenever it attaches to you**, which is
   every new network connection it makes (`light-client-requirements.md`
   §10). A paired desktop holds no identity seed and therefore reopens no sealed
   package (design §23.3). Because a host kernel security update takes effect
   only after a machine restart, applying a kernel fix closes every sealed
   package on that machine until the operator's signing client next attaches.
   Tell them, and nobody else, which sealed packages are closed, in
-  your acknowledgement (`wire-format.md` §8.2 field 8), and take each key
+  your acknowledgment (`wire-format.md` §8.2 field 8), and take each key
   they answer with (control frame 8) for a package installed sealed and for
   nothing else. **The first key a package is given seals its storage**,
   and every later one reopens it: your host's kernel refuses a key that is
@@ -1351,35 +1311,20 @@ every other package you host serve as before.
 
 #### The door onto your host, and why it is not a standing one
 
-A socket-backed package has to be **started by something with control of
-the machine**, and that is deliberately not you: your container is given
-no engine socket and no privilege, because a seized instance must not
-reach its host (design §18.1).
+Because a socket-backed package must be started by the host while the node's own
+container holds no engine socket or privilege (design §18.1), the node uses the
+per-act runner door of §9.3: the operator's client sends the derived runner key
+with the request, bound by `authorized_keys` to the single runner program on the
+host (§9, OPS-024), and **you keep it no longer than the act** — not in state,
+configuration, or backups. An instance seized between acts holds nothing that can
+command its host.
 
-**So you ask your own host, and your operator opens the door for the one
-act.** The key is derived from their signing seed, installed on the machine
-at launch beside their own, and bound by the machine's `authorized_keys` to
-**one program whose vocabulary is written down on the host** (§9, OPS-024).
-Their client hands you the private half with the request; **you keep it no
-longer than the act** — not in your state, not in your configuration, not
-in your backup. An instance seized between two acts holds nothing that
-would let it ask its host for anything, which is what makes having the door
-at all defensible.
+Reach the host over shared loopback and nowhere else (plain ssh without host-key
+pinning is acceptable only on loopback, never to a remote host). **A node with no
+way to reach its host installs nothing, and says which line of its configuration
+is missing** — ordinary capacity (§9), never a fabricated failure reason.
 
-**You reach your host over the loopback you share with it and over nothing
-else.** The session is plain ssh to a host key you pin nothing about, which
-is a reasonable thing between a container and the machine it is running on
-and is not a reasonable thing to anywhere else. An operator whose shell is
-elsewhere is told so rather than having their key sent there.
-
-**A node with no way to reach its host installs nothing, and says which
-line of its configuration is missing.** That is §9's ordinary capacity
-again — *not meeting a package's requirements is ordinary capacity, not a
-conformance failure* — and it is the state of every instance launched
-before this door existed. What it must not do is fail an install for a
-reason it made up.
-
-**Upgrading yourself is an act of the same kind** [author, 2026-11-04].
+Upgrading yourself is an act of the same kind.
 Your operator does not own the address you answer at, so a new image goes
 onto the machine already serving rather than onto a new launch: declare the
 act, bring the host key, and ask your host to pull the image first — a pull
@@ -1388,19 +1333,16 @@ and state, putting back what was serving where the replacement will not
 start. You may be gone before you can answer, and your page answering again
 is the answer.
 
-**The runner is your host's, and you do not rewrite it** [author,
-2026-11-16]. It is the limit on what you may ask your host, so a newer one
+The runner is your host's, and you do not rewrite it. It is the limit on what you may ask your host, so a newer one
 reaches the machine only signed by your operator's own host key — the one
 that opens a shell, which is never handed to you — and the machine checks
 that signature, and refuses a runner older than its own or one that does not
 parse, before it writes anything. You carry the bytes and cannot forge them.
 A machine whose runner predates the check cannot take one, and a relaunch
-gives it the current runner. **Your operator is never asked to give one**
-[author, 2026-11-17]: their client gives the machine its own before an act
+gives it the current runner. **Your operator is never asked to give one**: their client gives the machine its own before an act
 that asks the machine, so this act is not a control on your page.
 
-**Moving to another of your operator's machines is an act of the same kind**
-[author, 2026-11-16: *"a deliberate re-homing of the node"*]. Your state and
+Moving to another of your operator's machines is an act of the same kind. Your state and
 your packages' blocks go machine to machine in one stream: declare the act,
 bring the host key, and ask your host to send you to the address you are given,
 **pinned to the host key you are given with it** — the receiving machine's,
@@ -1423,18 +1365,18 @@ because it is signed by the operator, and its packages are installed anew.
 
 ### 10.1 Membership is the outer gate
 
-**Read authorisation state once per request and decide from that snapshot.** A
-membership check, an acknowledgement, a role row and an availability flag read at
+Read authorization state once per request and decide from that snapshot. A
+membership check, an acknowledgment, a role row and an availability flag read at
 four different instants can describe a state that never existed, and the request
-either was authorised or was not.
+either was authorized or was not.
 
-**An in-flight request completes under the state it started with.** A row that
+An in-flight request completes under the state it started with. A row that
 changes mid-request terminates the *session* (§10.5), which stops the next request;
 it does not reach into one already running, and a node that tried would be tearing
 down work whose result the resource may already have committed.
 
-**Evaluate in the order `wire-format.md` §11 gives**: existence, membership,
-acknowledgement, the role row, the carried request's own well-formedness, then
+Evaluate in the order `wire-format.md` §11 gives: existence, membership,
+acknowledgment, the role row, the carried request's own well-formedness, then
 availability. **Existence comes first because membership is owner-relative** — a
 keyhash you do not host has no owner, so there is no membership question to ask
 about it, and it is answered with the same `refused` either way. **Availability
@@ -1442,7 +1384,7 @@ last is the load-bearing part**: a role-holder learns the service is down, and
 someone with no role never does, which keeps operational information about the
 owner inside the set entitled to it.
 
-**Answer a member specifically and a stranger opaquely.** The gate has already told
+Answer a member specifically and a stranger opaquely. The gate has already told
 you which you are talking to, so use it: a member lacking a `SubtreeAck`, or whose
 role row grants no `connect`, gets the reason (`wire-format.md` §11), because they
 can act on it and already hold the topology it describes. **You answer from the row,
@@ -1450,7 +1392,7 @@ not by evaluating a predicate** (§10.2). **A non-member gets `refused` for
 everything**, including a resource keyhash that names nothing: otherwise a stranger
 enumerates what you host by watching which lookups differ.
 
-**Above the patron level, membership alone does not admit.** A node adopted into
+Above the patron level, membership alone does not admit. A node adopted into
 your subtree lands inside your trust horizon automatically, which means **a subordinate
 can put strangers inside your gate without asking you**. Require your own
 `SubtreeAck` (`wire-format.md` §7.5) before granting such a node access to
@@ -1476,41 +1418,39 @@ resources you host (design §11.2.1).
   stricter policy sets one.
 - **Treat it as lapsed when the relationship it describes ends**, without waiting
   for a revocation that does not exist. If the acknowledged node's patron departs
-  or is disavowed, the acknowledgement described a subtree the node is no longer
+  or is disavowed, the acknowledgment described a subtree the node is no longer
   in.
 - **It says nothing about identity.** The adoption's signatures carry that. Do not
   let a `SubtreeAck` stand in for evidence about who someone is.
 
-
-**Current membership in the owner's trust horizon is a precondition for all resource
-access.** Every other predicate sits behind it, and no grant of any kind reaches
+Current membership in the owner's trust horizon is a precondition for all resource
+access. Every other predicate sits behind it, and no grant of any kind reaches
 outside it (`resource-requirements.md` §7.1.1). Departure therefore revokes
 everything, uniformly.
 
 ### 10.2 Hold a role table; treat predicates as a macro over it
 
-**Materialise role assignments per resource, one row per member of the trust horizon**
+**Materialize role assignments per resource, one row per member of the trust horizon**
 (design §11.4). **Authorisation at request time is a lookup**, never a predicate
 evaluation; that makes it deterministic, a single table read, and readable by the operator who
 configured it. **A row carries at most 64 roles**
-(`resource-requirements.md` §3); refuse to materialise one wider [2026-09-02] —
+(`resource-requirements.md` §3); refuse to materialise one wider —
 the operator hears about it at configuration time, never a requester at request
 time.
 
-**Re-evaluate predicates at four moments, none of them a request**: when an
+Re-evaluate predicates at four moments, none of them a request: when an
 operator is configuring roles; in a background pass when a node enters or leaves
 the horizon; when evidence about a standing member arrives, since the span is
 narrow enough that re-scoring on events is affordable (design §11.4); and
 periodically for time-dependent predicates, whose values move with time alone —
 a scheduled whole-table pass, not a continuous recomputation. A new member is
 scored against standing predicates and given rows; a departing one has theirs
-removed. **The table is current state, and no history of its rows is kept**
-[author, 2026-09-18]: a row replaced is gone, and what a member's roles used to be is a classification
+removed. **The table is current state, and no history of its rows is kept**: a row replaced is gone, and what a member's roles used to be is a classification
 history no lookup needs, the time axis C22's matrix would otherwise gain
 (design §19.8).
 
-**Scoring the changed member alone is correct for every predicate class but two,
-and both are rank predicates.** A *relative* rank predicate (a percentile, a
+Scoring the changed member alone is correct for every predicate class but two,
+and both are rank predicates. A *relative* rank predicate (a percentile, a
 median, any quantile) has a cutoff that is a fraction of the population, so a
 membership change moves it for **every** row rather than for the entrant. An
 *absolute* rank predicate — *my ten most trusted* — has a fixed cutoff and a
@@ -1525,22 +1465,21 @@ withholding where it has fallen.
 **A table change is what terminates sessions** (§10.5 below), not a predicate change
 in the abstract. The row moved or it did not.
 
-**Your predicate language is yours, and so is the table.** Neither crosses the wire
+Your predicate language is yours, and so is the table. Neither crosses the wire
 and no other party evaluates either — **the network never sees a role**. The user
 sees theirs only as the resource's interface reflects it.
 
-**The one contract that must be stable is node-to-resource**: principal, roles,
+The one contract that must be stable is node-to-resource: principal, roles,
 audience, session (`resource-requirements.md` §2). It must be **legible to any
 implementation**, so a package reads the same credential wherever it runs; that is
 portability, not interoperability, and it binds you to the packages you host rather
 than to another node.
 
-**Mint the session identifier per resource, not per connection.** One caller
+Mint the session identifier per resource, not per connection. One caller
 reaching three resources over one session gets three identifiers. A single identifier
 shared across them would re-link that caller between resources and undo what the
 pairwise principal was derived to separate (design §11.0.2) —
 `resource-requirements.md` §3 states the resource-facing half.
-
 
 ### 10.3 Predicates
 
@@ -1556,7 +1495,7 @@ Affordances the UI must offer:
   none, after which its rows go on the periodic pass (§10.2) with no message
   having arrived (`resource-requirements.md` §7.1.2)
 
-**Trust thresholds are expressed as rank or percentile, never raw score.** A raw
+Trust thresholds are expressed as rank or percentile, never raw score. A raw
 threshold is denominated in units meaningful only within one metric family, so
 switching families silently changes who has access, which is not what the
 operator intended when they changed metrics (`resource-requirements.md` §7.2).
@@ -1582,12 +1521,12 @@ automatic** or the federation pattern does not happen
 
 ### 10.5 Terminate hosted sessions when a principal's roles change
 
-**When a principal's authorisation state changes for any reason, end the affected
-sessions rather than notifying the relying party.** Departure, disavowal, a
+When a principal's authorization state changes for any reason, end the affected
+sessions rather than notifying the relying party. Departure, disavowal, a
 predicate ceasing to match, an operator revoking a grant, the cause does not
 matter, and enumerating causes would mean missing one. Present encoding: drop that
 principal's sessions to hosted resources, and **the session dropped is the
-resource-facing one** [2026-09-02]. A hosted session is the node-held identifier
+resource-facing one**. A hosted session is the node-held identifier
 under which the resource sees a principal's requests
 (`resource-requirements.md` §2), not the caller's rhtn/1 transport session,
 which may be carrying sessions to other resources and control traffic besides.
@@ -1596,33 +1535,27 @@ resource is evaluated afresh and, where it still passes, arrives under a new
 identifier —
 which is how the resource observes the change, since there is no teardown
 message on the hosting path. The transport session is untouched: an
-authorisation change at one resource is not a connectivity event. If the roles
+authorization change at one resource is not a connectivity event. If the roles
 are gone, so is the access. **A request already in flight is not reached into**
 (§10.1): the identifier is retired for what comes next rather than withdrawn from
 underneath work the resource may already have committed.
 
-**This is local behaviour, not a network promise.** No protocol rule compels it and
+This is local behavior, not a network promise. No protocol rule compels it and
 none could: the network cannot reach into an operator's node. **For sessions this
 node holds it is nonetheless mandatory conduct**: the node is already the party
-holding and dropping them, and nothing is gained by making the drop optional
-[author, 2026-09-02].
+holding and dropping them, and nothing is gained by making the drop optional.
 
-**Termination requires no protocol, no acknowledgement, no latency budget and no
-rule for in-flight requests, which is why it is preferred here.** Telling a resource that a principal's roles changed would require a
-notification protocol, an acknowledgement, a latency budget, and a definition of
-what happens to a request already in flight. Dropping the session needs none of
-that: **role changes are enforced by reconnection**, so there is no mid-session
-mutation, no partial-privilege state, and no request that begins under one role and
-ends under another.
-
-The resource's only obligation is to tolerate a session ending at any time, which
-any network service must regardless.
+Notifying a resource of role changes would require a teardown protocol,
+acknowledgments, a latency budget, and semantics for in-flight requests.
+Dropping the session needs none of that: role changes take effect on the next
+request, avoiding mid-session mutation and partial-privilege states, and the
+resource only has to tolerate a session ending at any time.
 
 **Brokered resources are outside this** (design §11.2). A non-intermediated
 connection cannot be relied on to drop: the node can drop its own leg, but the
 client-to-service session is one it never held, so enforcement there is at
 establishment, and an existing session continues on the service's terms.
-**Say that to the operator where they bind one** [author, 2026-11-05], with what
+**Say that to the operator where they bind one**, with what
 closing it would take: a session to a third-party service may have to be ended
 with that service rather than here, and an operator who revoked a membership and
 believed it finished is the party that costs. **To the operator and not to the
@@ -1632,7 +1565,7 @@ nothing to act on (`light-client-requirements.md` §8).
 
 ### 10.6 Show the hosting model when binding a resource
 
-**Display whether a resource is hosted here or brokered to an external service.**
+Display whether a resource is hosted here or brokered to an external service.
 It follows from where the resource runs, so nothing needs declaring.
 
 It matters because revocation differs: a hosted package's session terminates at
@@ -1713,10 +1646,9 @@ not who answers for it (design §11.5), and that asker may see. Nothing floods, 
 
 ## 13. The subnet's board
 
-- **Carry your subnet's board** (design §14.4; `wire-format.md` §10.3)
-  [author, 2026-11-23]. Every node serving a subnet does, for every member it
+- **Carry your subnet's board** (design §14.4; `wire-format.md` §10.3). Every node serving a subnet does, for every member it
   serves, with no grant, no role and no catalog entry: a position in the
-  subnet is the whole of the gate.
+  subnet is the entire gate.
 - **Read a post's two counts and nothing else of it.** Do not parse, index,
   render or log what you carry. A board is the one thing you hold that you
   could read, and design §18.1 says what that is worth to whoever is beneath
@@ -1725,20 +1657,19 @@ not who answers for it (design §11.5), and that asker may see. Nothing floods, 
   anything else with their post** (design §14.4), from your downline table
   (§4.1): two, plus the depth of their node-running downline. Lower it; do not
   refuse the post. **Send the count you carried it with on every frame you
-  send for it** [author, 2026-11-24], to the nodes above and below and to
+  send for it**, to the nodes above and below and to
   every member you deliver it to, the writer among them
   (`wire-format.md` §10.3).
 - **Carry on, unchanged, the count a post arrives with from another node**,
   keep it with the post, and give it with the post to a member asking for
   what it missed.
-- **Work out who a post goes to from your downline, and keep that worked out**
-  [author, 2026-11-18]: the three lists of `wire-format.md` §10.3, redone when
+- **Work out who a post goes to from your downline, and keep that worked out**: the three lists of `wire-format.md` §10.3, redone when
   an adoption, an ending, or a node launched changes your downline,
   and not per post.
 - **Deliver a post once to each session of each member you serve in its band,
   and carry no post twice** (`wire-format.md` §10.3).
 - **Keep what you carry in a queue bounded by storage, oldest out first, with
-  no time limit** [author, 2026-11-18]: 100 MB as shipped and yours to set,
+  no time limit**: 100 MB as shipped and yours to set,
   counted as §2 counts a mailbox, in the blocks it occupies. Number each post
   as you store it, from a counter you keep across a restart and never reuse.
   **What falls out is removed as §2 removes a message**, leaving nothing
@@ -1747,7 +1678,7 @@ not who answers for it (design §11.5), and that asker may see. Nothing floods, 
   band and no others**, and refuse an asker with no session attached to you
   (`wire-format.md` §10.3).
 - **Carry a sibling's member attached to you in failover as far as you can**
-  [author, 2026-11-24] (design §14.4, `wire-format.md` §10.3): what reaches you
+(design §14.4, `wire-format.md` §10.3): what reaches you
   from above that would have reached them at their own node, and their own
   posts sent on upstream. You promise them nothing, and you do not hold a
   catch-up queue on their node's behalf (§2), so posts missed before failing

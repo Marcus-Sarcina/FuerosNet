@@ -1,6 +1,6 @@
 # Standalone signed records (`wire-format.md` §7)
 
-Generated against `wire-format.md` `7a994a2f6a8c02c3…`, `network-design.md` `0423515ad9cff038…` and `light-client-requirements.md` `9fb6feff26975382…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `b80ca6491f0a3b80…`, `network-design.md` `a9f1812014d75f89…` and `light-client-requirements.md` `934e5f19f31d6638…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** See
 [README.md](README.md). Each **signed** §7 object is a standalone `COSE_Sign1`
