@@ -39,3 +39,4 @@ pub mod relocate;
 pub mod rich;
 pub mod scan;
 pub mod sizing;
+pub mod store;

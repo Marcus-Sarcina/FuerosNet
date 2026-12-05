@@ -95,7 +95,19 @@ pub fn recommended(memory_mb: u64) -> bool {
     (MINIMUM_MB..=RECOMMENDED_MAX_MB).contains(&memory_mb)
 }
 
+/// Explicit hardware recommendation stated in RAM, CPU, and storage
+/// (derived from the sizing assumptions in this module).
+#[cfg_attr(feature = "ffi", uniffi::export(name = "launch_sizing_spec"))]
+pub fn spec() -> String {
+    format!(
+        "Recommended: {}–{} GB RAM, 1 vCPU, 25–50 GB storage",
+        MINIMUM_MB / 1024,
+        RECOMMENDED_MAX_MB / 1024,
+    )
+}
+
 /// What the sizing rests on, said beside the pickers.
+#[cfg_attr(feature = "ffi", uniffi::export(name = "launch_sizing_note"))]
 pub fn note() -> String {
     format!(
         "A node serves at most ten members and this one is sized for eight, \

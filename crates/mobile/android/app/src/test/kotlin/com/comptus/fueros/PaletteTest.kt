@@ -97,6 +97,15 @@ class PaletteTest {
                 Palette.contrast(c, Palette.RAIL) >= 3.0,
             )
         }
+        // destructive pinstripe grounds carry RAIL_INK above the text floor
+        assertTrue(
+            "non-recoverable danger ground must carry RAIL_INK above the floor",
+            Palette.contrast(Palette.RAIL_INK, Palette.DANGER_GROUND) >= Palette.FLOOR,
+        )
+        assertTrue(
+            "recoverable caution ground must carry RAIL_INK above the floor",
+            Palette.contrast(Palette.RAIL_INK, Palette.CAUTION_GROUND) >= Palette.FLOOR,
+        )
     }
 
     /**

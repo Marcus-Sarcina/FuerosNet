@@ -797,25 +797,47 @@ pub fn page(
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{} · rhtnd</title>\n<style>\n\
-         :root {{ color-scheme: light dark }}\n\
-         body {{ font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 1.5rem;\n\
-                max-width: 48rem }}\n\
-         h1 {{ font-size: 1.1rem; margin: 0 0 .25rem }}\n\
-         h2 {{ font-size: .95rem; margin: 1.5rem 0 .4rem }}\n\
-         p.sub {{ margin: 0 0 1rem; opacity: .7 }}\n\
-         pre {{ margin: 0; padding: .6rem .8rem; overflow-x: auto;\n\
-               background: rgba(127,127,127,.12); border-radius: 4px;\n\
-               font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap;\n\
-               word-break: break-all }}\n\
-         footer {{ margin-top: 2rem; opacity: .7; font-size: .85rem }}\n\
-         h3 {{ font-size: .9rem; margin: 1rem 0 .3rem }}\n\
-         a.act {{ display: inline-block; margin: .4rem .4rem 0 0;\n\
-               padding: .2rem .7rem; font-size: .85rem; text-decoration: none;\n\
-               border: 1px solid rgba(127,127,127,.5); border-radius: 4px }}\n\
-         div.act {{ display: flex; flex-wrap: wrap; gap: .5rem;\n\
-               align-items: center }}\n\
-         nav {{ display: flex; flex-wrap: wrap; gap: .75rem; margin: 0 0 1rem }}\n\
-         nav a.on {{ font-weight: 600 }}\n\
+         :root {{ color-scheme: light dark;\n\
+           --bg: #f6f7fa; --card: #ffffff; --ink: #1a1b1e; --sub: #525866;\n\
+           --rule: rgba(26,27,30,.14); --accent: #c37c00; --btn-bg: rgba(195,124,0,.10) }}\n\
+         @media (prefers-color-scheme: dark) {{ :root {{\n\
+           --bg: #15171b; --card: #1e2127; --ink: #e8eaef; --sub: #9aa2b1;\n\
+           --rule: rgba(255,255,255,.12); --accent: #d49428; --btn-bg: rgba(212,148,40,.14) }} }}\n\
+         * {{ box-sizing: border-box }}\n\
+         body {{ font: 15px/1.55 system-ui, -apple-system, sans-serif; margin: 0;\n\
+                padding: 1.1rem 1rem 2rem; max-width: 48rem; background: var(--bg);\n\
+                color: var(--ink) }}\n\
+         h1 {{ font-size: 1.15rem; margin: 0 0 .2rem; letter-spacing: -.01em }}\n\
+         h2 {{ font-size: .82rem; text-transform: uppercase; letter-spacing: .06em;\n\
+               color: var(--sub); margin: 1.4rem 0 .45rem }}\n\
+         p.sub {{ margin: 0 0 .9rem; color: var(--sub); font-size: .9rem }}\n\
+         pre {{ margin: 0; padding: .85rem .95rem; overflow-x: auto;\n\
+               background: var(--card); border: 1px solid var(--rule); border-radius: 10px;\n\
+               font: 12.5px/1.55 ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap;\n\
+               word-break: break-word }}\n\
+         footer {{ margin-top: 2rem; padding-top: .9rem; border-top: 1px solid var(--rule);\n\
+                  color: var(--sub); font-size: .82rem }}\n\
+         h3 {{ font-size: .95rem; margin: 0 0 .25rem }}\n\
+         a {{ color: var(--accent) }}\n\
+         .ctrl {{ background: var(--card); border: 1px solid var(--rule); border-radius: 10px;\n\
+                 padding: .85rem .95rem; margin: .55rem 0 }}\n\
+         .ctrl p.sub {{ margin: 0 0 .6rem; font-size: .88rem }}\n\
+         details {{ margin-top: 1.1rem }}\n\
+         details > summary {{ cursor: pointer; font-weight: 600; font-size: .88rem;\n\
+                             color: var(--sub); padding: .35rem 0; user-select: none }}\n\
+         a.act {{ display: inline-block; margin: .25rem .45rem .1rem 0;\n\
+               padding: .45rem .85rem; font-size: .88rem; font-weight: 600;\n\
+               text-decoration: none; color: var(--ink); background: var(--btn-bg);\n\
+               border: 1px solid var(--accent); border-radius: 8px }}\n\
+         div.act {{ display: flex; flex-wrap: wrap; gap: .45rem;\n\
+               align-items: center; margin-top: .35rem }}\n\
+         nav {{ display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 1rem;\n\
+               padding-bottom: .75rem; border-bottom: 1px solid var(--rule) }}\n\
+         nav a {{ padding: .35rem .75rem; border-radius: 999px; text-decoration: none;\n\
+                 font-size: .88rem; color: var(--sub); background: var(--card);\n\
+                 border: 1px solid var(--rule) }}\n\
+         nav a.on {{ font-weight: 600; color: var(--ink); border-color: var(--accent);\n\
+                    background: var(--btn-bg) }}\n\
          </style></head><body>\n",
         &hex(&status.keyhash)[..16]
     );
@@ -851,11 +873,9 @@ pub fn page(
     }
     let _ = write!(
         out,
-        "<footer>This page carries the node&#39;s own acts, and each hosted resource&#39;s \
-         grants on its tab. What it will never carry is an act needing the operator&#39;s key — \
-         the endpoint record and the anchor entry are signed by that key and this node does \
-         not hold it (<code>infra-client-requirements.md</code> §4.4, design §23.3) — nor a way \
-         to compose or replay traffic (OPS-011).</footer>\n</body></html>\n"
+        "<footer>Changes triggered from this page are confirmed natively by your client before \
+         being sent. Endpoint records and anchor entries are signed by your identity key on your \
+         device and never leave it.</footer>\n</body></html>\n"
     );
     out
 }
@@ -1076,7 +1096,7 @@ impl ResourceView {
         }
         out.push_str(&control(
             "grant",
-            "Grant a role",
+            "Grant access",
             &[("resource", who.as_str())],
         ));
         if self.rows.is_empty() {
@@ -1100,24 +1120,14 @@ impl ResourceView {
         }
         out.push_str(&self.render_admin());
         out.push_str(
-            "<p class=\"sub\">A grant takes effect when it is made, and is written to the \
-             node&#39;s own table so that a restart takes it — unlike the node&#39;s own \
-             configuration, which an act never rewrites. The vocabulary is \
-             <code>infra-client-requirements.md</code> §10.3&#39;s, and a grant reads back in \
-             it because §7.3 has an access template expressed in the predicate language rather \
-             than as opaque configuration.</p>\n",
+            "<p class=\"sub\">Grants take effect immediately and persist across restarts in \
+             this node&#39;s access table.</p>\n",
         );
         out
     }
 }
 
 impl ResourceView {
-    /// **What the package declared it can be asked to do**, drawn in the
-    /// node's own vocabulary and not the package's
-    /// (`infra-client-requirements.md` §8.3, `resource-requirements.md`
-    /// §7.3): the manifest names operations and typed parameters, and
-    /// every one of them is rendered the same way here, so an operator
-    /// learns one idiom rather than one per package.
     /// **The grants the package shipped**, printed in the same vocabulary
     /// an operator's own grant prints in, which is §10.4's requirement
     /// exactly: legible "before the click, in the vocabulary they use
@@ -1127,12 +1137,12 @@ impl ResourceView {
         if self.templates.is_empty() {
             return String::new();
         }
-        let mut out = String::from("<h2>Grants this package offers</h2>\n");
+        let mut out = String::from("<h2>Suggested access templates</h2>\n");
         let who = hex(&self.resource);
         for (name, label, grant, reach) in &self.templates {
             let _ = writeln!(
                 out,
-                "<pre>{}</pre>",
+                "<div class=\"ctrl\"><pre>{}</pre>",
                 escape(&format!(
                     "{name}  {label}\n  grants {grant}\n  reaching {reach} member(s) as the \
                      horizon is now"
@@ -1140,14 +1150,14 @@ impl ResourceView {
             );
             out.push_str(&control(
                 "grant-template",
-                "Take it",
+                "Apply grant",
                 &[("resource", who.as_str()), ("name", name)],
             ));
+            out.push_str("</div>\n");
         }
         out.push_str(
-            "<p class=\"sub\">Offered, not applied. \
-             <code>infra-client-requirements.md</code> §10.4: a permission default is a security \
-             decision, and the package author&#39;s incentive runs toward breadth.</p>\n",
+            "<p class=\"sub\">Templates are suggested by the package and never applied \
+             automatically.</p>\n",
         );
         out
     }
@@ -1155,10 +1165,11 @@ impl ResourceView {
     fn render_admin(&self) -> String {
         use rhtn_node::resources::Kind;
         if self.admin.is_empty() {
-            return "<h2>Acts</h2>\n<p class=\"sub\">This package declares none.</p>\n".into();
+            return String::new();
         }
-        let mut out = String::from("<h2>Acts</h2>\n");
+        let mut out = String::from("<h2>Package operations</h2>\n");
         for op in &self.admin {
+            out.push_str("<div class=\"ctrl\">");
             let _ = writeln!(out, "<h3>{}</h3>", escape(&op.label));
             if !op.help.is_empty() {
                 let _ = writeln!(out, "<p class=\"sub\">{}</p>", escape(&op.help));
@@ -1180,16 +1191,8 @@ impl ResourceView {
             if says.is_empty() {
                 says.push_str("takes nothing\n");
             }
-            let _ = writeln!(out, "<pre>{}</pre>", escape(&says));
+            let _ = writeln!(out, "<pre>{}</pre></div>", escape(&says));
         }
-        out.push_str(
-            "<p class=\"sub\">These travel to the client in the same shape this node\u{2019}s \
-             own acts do (<code>GET /node/acts</code>), so an operator reads one idiom for \
-             both. <strong>Invoking one is not here yet</strong>: a reserved role has to be \
-             added first, since a package could otherwise declare the same name as an \
-             application role and a member granted it would be indistinguishable from the \
-             operator (<code>rhtn_node::resources::RESERVED_ROLES</code>).</p>\n",
-        );
         out
     }
 }
@@ -1248,19 +1251,6 @@ fn escape_query(s: &str) -> String {
         .collect()
 }
 
-/// **What a page without a client can say about an act**: that the act is
-/// the client's to make, and what the instrument is for a machine with a
-/// shell.
-fn acts_are_the_clients() -> &'static str {
-    "<p class=\"sub\">An act is made by the client this page is framed in, not by this page: \
-     it carries no form because this surface is reached over the machine\u{2019}s own ssh, \
-     with a key derived from a seed the frame is isolated from, as the key an act on the \
-     machine needs is (<code>infra-client-requirements.md</code> \u{a7}8.2, \u{a7}8.3). \
-     This node declares what it can be asked for at \
-     <code>GET /node/acts</code>; a browser that is not a client reads this page and makes \
-     acts with <code>rhtn node</code>.</p>\n"
-}
-
 /// The tab strip: the node itself, then one per resource bound here.
 fn tabs(resources: &[ResourceView], showing: Option<&Keyhash>) -> String {
     let mut out = String::from("<nav>");
@@ -1294,9 +1284,6 @@ fn owed(status: &StatusView) -> String {
     if status.anchor_seqno.is_none() {
         want.push("an <strong>anchor entry</strong>");
     }
-    // **the entry is re-signed when the size changes** (§4.4), and the
-    // size is this node's own count: the page is where the operator sees
-    // that their client owes one
     let restate = match status.anchor_claims {
         Some(c) if c != status.subtree => Some(format!(
             "a <strong>re-signed anchor entry</strong>, since it claims a subtree of {c} and \
@@ -1312,76 +1299,78 @@ fn owed(status: &StatusView) -> String {
         return String::new();
     }
     format!(
-        "<h2>Owed by your client</h2>\n<p class=\"sub\">This node is waiting for {}. The \
-         signature on each is yours and not this node&#39;s \
-         (<code>infra-client-requirements.md</code> §4.4), so your client signs them and PUTs \
-         them to <code>/node/endpoint-record</code> and <code>/node/anchor-entry</code>. The key \
-         never comes here.</p>\n",
+        "<h2>Pending from your device</h2>\n<p class=\"sub\">This node is waiting for {}. \
+         These records are signed by your identity key on your device and sent automatically \
+         when your client connects.</p>\n",
         want.join(" and ")
     )
 }
 
-/// **The acts this node can take on its own authority, as controls that
-/// bounce them to the client.**
+/// Human-friendly button label for a node control on the administration page.
+fn control_label(name: &str, acknowledging: bool) -> &'static str {
+    match name {
+        "upgrade" => "Upgrade node",
+        "running" => "Check running packages",
+        "acknowledge" if acknowledging => "Turn off countersigning",
+        "acknowledge" => "Turn on countersigning",
+        "reload" => "Reload hosting file",
+        "stop" => "Stop node",
+        "emoji-add" => "Add custom emoji",
+        "emoji-remove" => "Remove custom emoji",
+        _ => "Open",
+    }
+}
+
+/// **The controls this node exposes on its administration page.**
 ///
-/// §8.1 forbids the interface composing, signing or sending on the wire,
-/// and OPS-011 forbids frame composition, traffic replay, signature
-/// creation and manual packet approval. A management act is none of those,
-/// and OPS-012 has an operator's hosting and standing policies kept as
-/// exactly such acts.
-///
-/// **The page draws what it declares** ([`crate::acts::node_acts`]), so
-/// the list here and the list a client reads cannot drift: there is one.
-/// What the page does *not* do is carry a form — the surface is reached
-/// over the machine's ssh, and an act on the machine needs a second key,
-/// both derived from a seed this frame is isolated from (§8.3). So each control is a link in
-/// [`ACT_SCHEME`] and the client makes the act.
+/// Functions handled natively by the light client (`move`, `runner-refresh`,
+/// and `install` via the in-app Resource Store) stay declared on `GET /node/acts`
+/// so clients can invoke them, and are omitted from this page to avoid
+/// duplicating client-managed workflows.
 fn node_controls(status: &StatusView) -> String {
-    let mut out = String::from("<h2>Acts</h2>\n");
-    // **a move is the operator screen's, not a control here** [2026-11-16]:
-    // it launches the machine it goes to and mints that machine's host
-    // key, so a form asking a person to type a host key would be plumbing
-    // in front of them. **Nor is giving the machine a runner** [author,
-    // 2026-11-17]: the client does that by itself before an act that asks
-    // the machine, and an operator has no reason to know the runner.
-    // Declared all the same, for the client that drives them
-    // **what an operator comes here to do first, and the maintenance acts
-    // folded beneath** [author, 2026-11-28] ([`crate::acts::Tier`]): a
-    // `details` element, which a page carrying no script still opens
+    let mut out = String::from("<h2>Node controls</h2>\n");
+    let is_advanced = |a: &crate::acts::Act| {
+        a.tier == crate::acts::Tier::Advanced
+            || matches!(a.operation.name.as_str(), "emoji-add" | "emoji-remove")
+    };
     let mut acts: Vec<crate::acts::Act> = crate::acts::node_acts(status.acknowledging)
         .into_iter()
-        .filter(|a| !matches!(a.operation.name.as_str(), "move" | "runner-refresh"))
+        .filter(|a| {
+            !matches!(
+                a.operation.name.as_str(),
+                "move" | "runner-refresh" | "install"
+            )
+        })
         .collect();
-    acts.sort_by_key(|a| a.tier == crate::acts::Tier::Advanced);
+    acts.sort_by_key(&is_advanced);
     let mut folded = false;
     for a in acts {
-        if a.tier == crate::acts::Tier::Advanced && !folded {
-            out.push_str("<details><summary>Maintenance</summary>\n");
+        if is_advanced(&a) && !folded {
+            out.push_str("<details><summary>Advanced options</summary>\n");
             folded = true;
         }
+        out.push_str("<div class=\"ctrl\">");
         let _ = writeln!(out, "<h3>{}</h3>", escape(&a.operation.label));
         if !a.operation.help.is_empty() {
             let _ = writeln!(out, "<p class=\"sub\">{}</p>", escape(&a.operation.help));
         }
-        if a.brings == crate::acts::Brings::HostKey {
-            out.push_str(
-                "<p class=\"sub\">This one asks the machine, so the client brings the \
-                 restricted key for it and keeps it no longer than the act.</p>\n",
-            );
-        }
         // the upgrade's image is suggested rather than typed: a hint the
-        // operator confirms, never an act the page performs
+        // operator confirms, never an action the page performs itself
         let hints: &[(&str, &str)] = if a.operation.name == "upgrade" {
             &[("image", crate::acts::NODE_IMAGE_HINT)]
         } else {
             &[]
         };
-        out.push_str(&control(&a.operation.name, "Make this act", hints));
+        out.push_str(&control(
+            &a.operation.name,
+            control_label(&a.operation.name, status.acknowledging),
+            hints,
+        ));
+        out.push_str("</div>\n");
     }
     if folded {
         out.push_str("</details>\n");
     }
-    out.push_str(acts_are_the_clients());
     out
 }
 
@@ -1482,5 +1471,46 @@ mod tab_tests {
             html.contains(">testapp.internal</a> <a "),
             "resource links must be separated: {html}"
         );
+    }
+
+    #[test]
+    fn node_controls_omit_client_migrated_flows_and_act_jargon() {
+        let status = StatusView {
+            keyhash: [1u8; 32],
+            anchor: [2u8; 32],
+            patron: None,
+            delegated: true,
+            credentials: Some(5),
+            run_end: Some(1_800_000_000),
+            attached: vec![],
+            subordinates: 0,
+            topology_objects: 0,
+            acks_held: 0,
+            archive_records: 0,
+            endpoint_seqno: Some(1),
+            anchor_seqno: Some(1),
+            anchor_claims: Some(0),
+            subtree: 0,
+            listen: "0.0.0.0:7431".into(),
+            now: 1_799_900_000,
+            acknowledging: false,
+        };
+        let html = node_controls(&status);
+        assert!(html.contains("<h2>Node controls</h2>"), "{html}");
+        assert!(html.contains("rhtn-act:upgrade"), "{html}");
+        assert!(html.contains("rhtn-act:acknowledge"), "{html}");
+        assert!(html.contains("Upgrade node"), "{html}");
+        assert!(
+            html.contains("<details><summary>Advanced options</summary>"),
+            "{html}"
+        );
+        assert!(
+            !html.contains("rhtn-act:install"),
+            "install moved to client Resource Store: {html}"
+        );
+        assert!(!html.contains("rhtn-act:move"), "{html}");
+        assert!(!html.contains("rhtn-act:runner-refresh"), "{html}");
+        assert!(!html.contains("Make this act"), "{html}");
+        assert!(!html.contains("<h2>Acts</h2>"), "{html}");
     }
 }

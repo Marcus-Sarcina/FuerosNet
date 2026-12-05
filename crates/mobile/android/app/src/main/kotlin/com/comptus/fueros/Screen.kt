@@ -98,6 +98,7 @@ object Screen {
     fun pinnedHeader(
         context: android.content.Context,
         title: String,
+        trailing: List<View> = emptyList(),
         onBack: (() -> Unit)? = null,
     ): LinearLayout {
         val d = context.resources.displayMetrics.density
@@ -139,6 +140,9 @@ object Screen {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 },
             )
+            for (action in trailing) {
+                addView(action)
+            }
         }
     }
 
@@ -151,12 +155,13 @@ object Screen {
         title: String,
         body: View,
         scrollable: Boolean = true,
+        trailing: List<View> = emptyList(),
         onBack: () -> Unit = { activity.finish() },
     ): LinearLayout {
         val root = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Palette.now.ground)
-            addView(pinnedHeader(activity, title, onBack))
+            addView(pinnedHeader(activity, title, trailing, onBack))
             val contentView: View = if (scrollable) {
                 ScrollView(activity).apply { addView(body) }
             } else {

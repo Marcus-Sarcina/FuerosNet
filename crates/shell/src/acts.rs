@@ -879,17 +879,31 @@ pub fn opened(declaration: String, name: String, query: Option<String>, at: Stri
     heading.push_str(&format!("\n\non {at}"));
     let notes = match a.brings {
         Brings::SignedRunner => vec![
-            "This act updates the program on the machine that limits what this node may ask of \
-             it, signed here with your own key, which the node never holds. This app does it by \
-             itself before any act that needs it."
+            "This updates the host helper script signed with your identity key, which the node \
+             never holds. Your client handles this automatically before any host action."
                 .to_string(),
         ],
         Brings::HostKey => vec![
-            "This act asks the machine itself. Making it hands the node the restricted key \
-             for its host, derived here for this one act and bound on the machine to one program."
+            "This action runs on the server machine itself. Confirming derives your restricted \
+             host key for this single request."
                 .to_string(),
         ],
         Brings::Nothing | Brings::Unknown => vec![],
+    };
+    let make = match a.name.as_str() {
+        "install" => "Install package",
+        "upgrade" => "Upgrade node",
+        "grant" => "Grant access",
+        "grant-drop" => "Withdraw grant",
+        "grant-narrow" => "Narrow grant",
+        "grant-template" => "Apply grant",
+        "acknowledge" => "Save policy",
+        "reload" => "Reload hosting",
+        "stop" => "Stop node",
+        "running" => "Check running packages",
+        "emoji-add" => "Add emoji",
+        "emoji-remove" => "Remove emoji",
+        _ => "Confirm",
     };
     Opened::Form {
         form: Form {
@@ -898,7 +912,7 @@ pub fn opened(declaration: String, name: String, query: Option<String>, at: Stri
             fields,
             answers,
             notes,
-            make: "Make this act".into(),
+            make: make.into(),
         },
     }
 }
@@ -944,15 +958,15 @@ pub struct Words {
 #[cfg_attr(feature = "ffi", uniffi::export(name = "act_words"))]
 pub fn words(at: String) -> Words {
     Words {
-        reading: format!("reading what {at} declares…"),
-        unnamed: "No act was named.".into(),
-        asking: format!("asking {at}…"),
+        reading: format!("Loading options from {at}…"),
+        unnamed: "No action was specified.".into(),
+        asking: format!("Sending request to {at}…"),
         choose_who: "Choose who may reach it".into(),
-        no_key: "this device could not derive the key for that machine; is the kernel running \
-                 under the identity that launched it?"
+        no_key: "This device could not derive the host key for that machine. Make sure the \
+                 identity that launched it is active."
             .into(),
-        no_runner: "this device could not sign the runner; is the kernel running under the \
-                    identity that launched the machine?"
+        no_runner: "This device could not sign the host runner. Make sure the identity that \
+                    launched the machine is active."
             .into(),
     }
 }
@@ -1502,7 +1516,7 @@ mod tests {
             panic!("the grant opens");
         };
         assert_eq!(form.heading, "Grant a role\n\non 10.0.0.1");
-        assert_eq!(form.make, "Make this act");
+        assert_eq!(form.make, "Grant access");
         assert!(form.notes.is_empty());
         let labels: Vec<&str> = form.fields.iter().map(|f| f.label.as_str()).collect();
         assert_eq!(
@@ -1571,7 +1585,7 @@ mod tests {
             "Install a package\n\nthe image first\n\non 10.0.0.1"
         );
         assert_eq!(form.notes.len(), 1);
-        assert!(form.notes[0].starts_with("This act asks the machine itself."));
+        assert!(form.notes[0].starts_with("This action runs on the server machine itself."));
         assert_eq!(
             form.fields[1].drawn,
             Drawn::Entry {
@@ -1590,9 +1604,9 @@ mod tests {
             Opened::Said { words } if words.starts_with("what 10.0.0.1 declares does not read: ")
         ));
         let w = words("10.0.0.1".into());
-        assert_eq!(w.reading, "reading what 10.0.0.1 declares…");
-        assert_eq!(w.asking, "asking 10.0.0.1…");
-        assert_eq!(w.unnamed, "No act was named.");
+        assert_eq!(w.reading, "Loading options from 10.0.0.1…");
+        assert_eq!(w.asking, "Sending request to 10.0.0.1…");
+        assert_eq!(w.unnamed, "No action was specified.");
         assert_eq!(w.choose_who, "Choose who may reach it");
         assert_eq!(
             unreached("10.0.0.1".into(), "no route".into()),

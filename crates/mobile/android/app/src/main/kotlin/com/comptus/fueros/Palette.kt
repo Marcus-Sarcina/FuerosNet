@@ -132,8 +132,11 @@ object Palette {
     /** The FN crown logo gold (`#C37C00`), for the subnet view section divider and warning pinstripes. */
     const val CROWN_GOLD = Tokens.Rail.CROWN_GOLD
 
-    /** Muted red ground for destructive identity removal cards (carries [RAIL_INK] > 7.5:1). */
+    /** Muted red ground for non-recoverable destructive cards (carries [RAIL_INK] > 7.5:1). */
     const val DANGER_GROUND = 0xFF6E2424.toInt()
+
+    /** Muted orange ground for recoverable destructive cards like forgetting a node (carries [RAIL_INK] > 5.7:1). */
+    const val CAUTION_GROUND = 0xFF8C4512.toInt()
 
     /** A silver circlet: a subnet where they have a subordinate. */
     const val SILVER = Tokens.Rail.SILVER

@@ -206,3 +206,31 @@ where both Android and Desktop use it).
 - **Resource-hosted inline media:** `+ Resource media` / `+` button inserts `fueros://resource?v=1&...` links; links declaring an image MIME type (`image/webp`, `image/png`, `image/jpeg`, `image/gif`, `image/avif`) automatically fetch over authenticated `ResourceRequest` (`wire-format.md` §11) and render inline inside the post card (never touching clearnet).
 - **Sender-attached link previews:** optional sender-side compose strip embeds text-only OpenGraph metadata (`url`, `title`, `description` — no thumbnail so posts fit cleanly inside 8 KiB `BOARD_TEXT_BYTES`). Recipients never contact external URLs.
 - **Fueros-internal resource links:** also copyable from `ResourceActivity`'s `"Copy link"` button and dispatchable via `ScanActivity` (`ScanKind.RESOURCE`).
+
+---
+
+## Screen 4 — Operator Screens `[author, 2026-12-05]`
+
+### 4A. Operator & Node Management (`OperatorActivity.kt`)
+- **Everyday → Advanced → Destructive hierarchy:**
+  - **Everyday (top):** Styled node cards (`Nodes you run` / `Selected node` in single-node mode from 2E) with subnet title, status pill (`Active`, `Unassigned`, `Needs enrollment`, `Did not start`), provider/zone subtitle, inline subnet assignment when unassigned, **`Open administration page`** (preserving the isolated frame for reference and third-party node admin surfaces), and **`Resource Store`**.
+  - **One-time actions as single buttons opening full-screen sheets with russet pinned headers + `‹` back arrow (no bottom "Close"):**
+    - **`Launch a new node`** opens a full-screen sheet (`OperatorUi.fullScreenSheet`): real section heading **`Cloud provider`** + prominent single-line picker button showing the system-determined default provider on first load, API token controls, **`Server sizing`** heading with explicit hardware subheading (`Recommended: 1–2 GB RAM, 1 vCPU, 25–50 GB storage`) followed by consequence subtext (region-ordering wall of text removed), single-line **`Region`** and **`Server size`** picker buttons, **`Launch & enroll`**, and below it a muted **`Advanced options`** section divider (`13sp bold muted`, matching User Options) with an expandable **`Launch on another provider or self-hosted server`** form (setup script generator with side-by-side **`Copy`** and **`Save to file`** buttons + manual address/token/endpoint enrollment).
+    - **`Browse Resource Store`** opens `OfferingActivity`.
+  - **Advanced options (below everyday options):** **`Move to a new machine`** full-screen sheet (works in both full and single-node mode), **`Enroll an existing node`** full-screen sheet, and **`View node-control SSH key`**.
+  - **Destructive options (very bottom of each node card, FN Gold dexter pinstripes):**
+    - Recoverable (`Forget this node locally`): **muted orange (`Palette.CAUTION_GROUND`) + FN Gold dexter pinstripes**.
+    - Non-recoverable (`Destroy machine at <provider>`): **muted red (`Palette.DANGER_GROUND`) + FN Gold dexter pinstripes** (matching 2E's *Remove this identity*).
+- **Plain-language progress with expandable raw logs:** `OperatorUi.ExpandableProgress` + `rhtn_shell::store::plain_status` show plain-language progress (`"<instance> launched by <provider> at <ip>"`, `"Downloading node image…"`, `"Enrolling…"`) with raw logs collapsed behind an unobtrusive **`Details ▸`** toggle.
+
+### 4B. Node Administration Surface (`NodePageActivity.kt`, `crates/daemon/src/operator.rs`)
+- **Pinned header bar** with node label, **`+ Apps`** shortcut (opens Resource Store targeting this node), and **`↻`** refresh button; auto-refreshes when returning from `ActActivity`.
+- **Clean zero-JS daemon HTML/CSS** matching light/dark brand surfaces (rounded cards, pill tabs, button-styled `rhtn-act:` links) while preserving strict zero-JS frame isolation (`Frames.node`, `Frames.wall`).
+- **Client-migrated workflows removed from the node page & plain-language controls:** `install` (moved to the light client's Resource Store), `move`, and `runner-refresh` stay declared on `GET /node/acts` for clients and are omitted from the HTML page. Clunky `"Acts"` / `"Make this act"` headings and button labels are replaced with **`Node controls`**, **`<details><summary>Advanced options</summary>`**, and verb-specific buttons (`Upgrade node`, `Check running packages`, `Grant access`, `Apply grant`, etc.).
+
+### 4C. In-App Resource Store & Package Install (`OfferingActivity.kt`, `rhtn_shell::store`)
+- **Two tabs when opened directly:** **`Resource Store`** (default, fetching `https://sarcina.co/fuerosnet/catalog.json` with configurable registry URL) and **`Link / QR`** (QR scan or manual `fueros://install?...` paste).
+- **Structured untrusted-offering review:** parses the offering through `packageOfferingRead` and summarizes declared roles, budgets, host API, and media declarations via `rhtn_shell::store::manifest_summary` (with raw TOML behind **`Raw manifest ▸`**), node dropdown picker (no free-text IP entry), collapsed authority/port overrides, and **`Continue to confirm`** → `ActActivity`.
+
+### 4D. Declared Act Confirmation (`ActActivity.kt`)
+- **Pinned header bar** (`Screen.pinnedPage`) updated to the declared act's human label, explicit **Host key required** warning card when `brings` is `HOST_KEY` or `SIGNED_RUNNER`, styled parameter cards, plain-language `ExpandableProgress` with **`Details ▸`** raw reply toggle, **`Choose who may use it`** follow-up after package install, and **`Done`** returning cleanly to `NodePageActivity`.

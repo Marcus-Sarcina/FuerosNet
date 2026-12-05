@@ -1,13 +1,18 @@
 package com.comptus.fueros
 
 import android.app.Activity
-import android.content.Context
+import android.content.Intent
 import android.os.Bundle
-import android.widget.Button
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.Spinner
 import android.widget.TextView
 import uniffi.rhtn_shell.Act
 import uniffi.rhtn_shell.Brings
@@ -28,53 +33,23 @@ import uniffi.rhtn_shell.actOpened
 import uniffi.rhtn_shell.actSeveralChanged
 import uniffi.rhtn_shell.actUnreached
 import uniffi.rhtn_shell.actWords
+import uniffi.rhtn_shell.hostOf
 
 /**
- * **One act an instance declared, drawn from its declaration**
+ * **Screen 4D: Declared node-action confirmation**
  * (`infra-client-requirements.md` §8.3; `rhtn_shell::acts`).
  *
- * This screen has no knowledge of any act. It is handed a name, fetches
- * the instance's declaration, finds the act there, and draws a field per
- * declared parameter from the closed set of kinds — so a node that gains
- * an act gains a screen here without this client changing, which is what
- * §8.3's division is for.
- *
- * **Three things it does that the node's page cannot.**
- *
- *  - **It reaches the surface.** The surface is a socket on the machine,
- *    reached over the machine's ssh with a key derived from the signing
- *    seed ([Gateway.surface]), which a page in a frame has no way to.
- *  - **It brings the credential.** Where the declaration says the act
- *    needs the host key, this derives it from the signing seed for that
- *    one act — and **asks first**, because an act that reaches the
- *    operator's machine is one they should be looking at. The frame is
- *    isolated from the seed by design (§8.3, design §23.3), so this is the
- *    only place it could happen.
- *  - **It confirms.** Nothing is sent until the person says so. The
- *    declaration arrived from a node, a seized node is planned for (design
- *    §18.1), and the hints that pre-fill these fields came from that
- *    node's own page — so they are **text in a field and never an act**.
+ * Fetches the instance's declared vocabulary, draws typed fields for the
+ * chosen act, warns explicitly whenever the act brings the operator's derived
+ * host key, and presents plain-language progress with expandable raw output.
  */
 class ActActivity : Activity() {
-    /**
-     * **The identity this screen acts for**, named by whoever opened it
-     * [restructure step 4, 2026-11-14]: never read from the focus here,
-     * so a screen opened for one identity cannot act for another.
-     */
     private lateinit var by: String
-
-    private lateinit var narration: TextView
-    private lateinit var answer: TextView
+    private lateinit var summaryText: TextView
     private lateinit var fields: LinearLayout
-
-    /**
-     * **The step an install leaves owed** (`light-client-requirements.md`
-     * §10): a package's roles start bound to nobody, so an operator who
-     * has just installed one is offered the grant, rather than left to
-     * look for why it refuses them. Shown only once the node has said
-     * that nothing reaches the resource.
-     */
-    private lateinit var granting: Button
+    private lateinit var progress: OperatorUi.ExpandableProgress
+    private lateinit var nextBox: LinearLayout
+    private lateinit var headerTitleView: TextView
     private var at: String = ""
     private var act: Act? = null
     private val answers = LinkedHashMap<String, String>()
@@ -90,61 +65,76 @@ class ActActivity : Activity() {
         val name = intent.getStringExtra("act") ?: ""
         val query = intent.getStringExtra("query")
 
-        narration = TextView(this).apply {
-            textSize = 13f
-            typeface = Type.mono
+        val g = Screen.gutter(this)
+        val initialTitle = name.replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { "Node action" }
+
+        summaryText = TextView(this).apply {
+            textSize = 14f
             setTextColor(Palette.now.sub)
-            text = actWords(at).reading
-        }
-        answer = TextView(this).apply {
-            textSize = 13f
-            typeface = Type.mono
-            setTextColor(Palette.now.muted)
+            setPadding(0, 0, 0, OperatorUi.dp(this@ActActivity, 8))
+            text = "Loading action details from ${hostOf(at).ifEmpty { at }}…"
         }
         fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        granting = Button(this).apply {
-            text = actWords(at).chooseWho
-            visibility = android.view.View.GONE
+        progress = OperatorUi.ExpandableProgress(this)
+        nextBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
         }
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val g = Screen.gutter(this@ActActivity)
-            setPadding(g, g, g, g)
-            addView(narration)
+            setPadding(g, OperatorUi.dp(context, 14), g, OperatorUi.dp(context, 36))
+            addView(
+                TextView(this@ActActivity).apply {
+                    textSize = 12f
+                    typeface = Type.mono
+                    setTextColor(Palette.now.sub)
+                    setPadding(0, 0, 0, OperatorUi.dp(context, 6))
+                    text = hostOf(at).ifEmpty { at }
+                },
+            )
+            addView(summaryText)
             addView(fields)
-            addView(answer)
-            addView(granting)
+            addView(progress.view)
+            addView(nextBox)
         }
-        val root = ScrollView(this).apply { addView(body) }
-        Screen.insetting(root)
-        setContentView(root)
+        val page = Screen.pinnedPage(this, initialTitle, body)
+        // Capture title TextView inside pinned header so we can update it once the declaration loads.
+        val header = page.getChildAt(0) as? LinearLayout
+        headerTitleView = (header?.getChildAt(1) as? TextView) ?: TextView(this)
+        setContentView(page)
 
         if (at.isEmpty() || name.isEmpty()) {
-            narration.text = actWords(at).unnamed
+            progress.update("No node or action was specified.", listOf(actWords(at).unnamed), error = true)
+            summaryText.visibility = View.GONE
             return
         }
+        progress.update("Reading action details from node…", busy = true)
         Thread {
             val said = Provision.acts(by, at)
             runOnUiThread { found(said, name, query) }
         }.start()
     }
 
-    /**
-     * What came back from the declaration, and the act in it. **Reading
-     * it, finding the act under the resource the link names, and what its
-     * form holds are `rhtn_shell::acts`'s** [author, 2026-11-29]; this
-     * screen draws the form it is handed.
-     */
     private fun found(said: Result<String>, name: String, query: String?) {
         val text = said.getOrElse {
-            narration.text = actUnreached(at, "${it.message}")
+            summaryText.visibility = View.GONE
+            progress.update(
+                "Could not reach ${hostOf(at).ifEmpty { at }} to load this action.",
+                listOf(actUnreached(at, "${it.message}")),
+                error = true,
+            )
             return
         }
+        progress.update("", emptyList())
         when (val opened = actOpened(text, name, query, at)) {
-            is Opened.Said -> narration.text = opened.words
+            is Opened.Said -> {
+                summaryText.visibility = View.GONE
+                progress.update("This action is not available on the node.", listOf(opened.words), error = true)
+            }
             is Opened.Form -> {
                 act = opened.form.act
+                headerTitleView.text = opened.form.act.label
                 opened.form.answers.forEach { answers[it.name] = it.value }
                 draw(opened.form)
             }
@@ -152,55 +142,87 @@ class ActActivity : Activity() {
     }
 
     private fun draw(form: Form) {
-        narration.text = form.heading
+        summaryText.text = form.act.help.ifBlank { form.heading }
         fields.removeAllViews()
-        for (f in form.fields) {
-            fields.addView(label(f.label))
-            fields.addView(field(f))
+
+        if (form.act.brings == Brings.HOST_KEY || form.act.brings == Brings.SIGNED_RUNNER) {
+            fields.addView(
+                OperatorUi.card(this, accentBorder = Palette.CROWN_GOLD, topMarginDp = 4, bottomMarginDp = 10).apply {
+                    addView(
+                        TextView(this@ActActivity).apply {
+                            text = "Host key required"
+                            textSize = 13.5f
+                            typeface = Type.bold
+                            setTextColor(Palette.now.warn)
+                        },
+                    )
+                    addView(
+                        TextView(this@ActActivity).apply {
+                            textSize = 13f
+                            setTextColor(Palette.now.ink)
+                            setPadding(0, OperatorUi.dp(context, 4), 0, 0)
+                            text = "Confirming derives your identity's restricted host key for this one action so the node can ask its server machine to carry it out."
+                        },
+                    )
+                },
+            )
         }
-        for (note in form.notes) fields.addView(label(note))
-        fields.addView(
-            Button(this).apply {
-                text = form.make
-                setOnClickListener { send(form.act, this) }
-            },
-        )
+
+        if (form.fields.isNotEmpty()) {
+            val formCard = OperatorUi.card(this, topMarginDp = 4, bottomMarginDp = 8)
+            for ((idx, f) in form.fields.withIndex()) {
+                if (idx > 0) formCard.addView(OperatorUi.divider(this, verticalMarginDp = 10))
+                formCard.addView(
+                    TextView(this).apply {
+                        text = f.label
+                        textSize = 13f
+                        typeface = Type.bold
+                        setTextColor(Palette.now.ink)
+                        setPadding(0, 0, 0, OperatorUi.dp(context, 4))
+                    },
+                )
+                formCard.addView(field(f))
+            }
+            fields.addView(formCard)
+        }
+
+        if (form.notes.isNotEmpty()) {
+            for (note in form.notes) {
+                fields.addView(
+                    TextView(this).apply {
+                        text = note
+                        textSize = 12.5f
+                        setTextColor(Palette.now.sub)
+                        setPadding(0, OperatorUi.dp(context, 6), 0, OperatorUi.dp(context, 4))
+                    },
+                )
+            }
+        }
+
+        val accent = OperatorUi.identityAccent(this, by)
+        val confirmBtn = OperatorUi.primaryButton(this, form.make, fill = accent) { btn ->
+            send(form.act, btn)
+        }
+        fields.addView(confirmBtn)
     }
 
-    private fun label(text: String) = TextView(this).apply {
-        textSize = 12f
-        typeface = Type.mono
-        setTextColor(Palette.now.sub)
-        setPadding(0, Screen.gutter(this@ActActivity), 0, 0)
-        this.text = text
-    }
-
-    /** A list to choose one of, opened on `start`, telling `chose` each choice. */
     private fun picker(names: List<String>, start: Int, chose: (Int) -> Unit) =
-        android.widget.Spinner(this).apply {
-            adapter = android.widget.ArrayAdapter(
+        Spinner(this).apply {
+            adapter = ArrayAdapter(
                 this@ActActivity,
                 android.R.layout.simple_spinner_dropdown_item,
                 names,
             )
-            setSelection(start.coerceIn(0, names.size - 1))
-            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(
-                    parent: android.widget.AdapterView<*>?,
-                    view: android.view.View?,
-                    position: Int,
-                    id: Long,
-                ) = chose(position)
-
-                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            setSelection(start.coerceIn(0, (names.size - 1).coerceAtLeast(0)))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = chose(position)
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
         }
 
-    /** A day, as a person reads one. */
     private fun day(seconds: Long): String =
         java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(seconds * 1000))
 
-    /** Ask for a day, and hand back the end of it in seconds since the epoch. */
     private fun pickDate(chosen: (Long) -> Unit) {
         val now = java.util.Calendar.getInstance()
         android.app.DatePickerDialog(
@@ -218,31 +240,26 @@ class ActActivity : Activity() {
         ).show()
     }
 
-    /**
-     * One field for one declared parameter, from the closed set.
-     *
-     * **A hint pre-fills it and nothing more.** The value came from the
-     * node's own page; it is shown where the person can see and change it,
-     * which is the whole of what a bounce is for.
-     */
     private fun field(f: Field): LinearLayout {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         when (val d = f.drawn) {
             is Drawn.Flag -> box.addView(
                 CheckBox(this).apply {
                     text = d.text
+                    setTextColor(Palette.now.ink)
                     isChecked = d.on
                     setOnCheckedChangeListener { _, on -> answers[f.name] = if (on) "on" else "off" }
                 },
             )
             is Drawn.Choice -> box.addView(
-                android.widget.RadioGroup(this).apply {
-                    orientation = android.widget.RadioGroup.VERTICAL
+                RadioGroup(this).apply {
+                    orientation = RadioGroup.VERTICAL
                     for ((i, one) in d.of.withIndex()) {
                         addView(
-                            android.widget.RadioButton(this@ActActivity).apply {
+                            RadioButton(this@ActActivity).apply {
                                 id = i + 1
-                                this.text = one
+                                text = one
+                                setTextColor(Palette.now.ink)
                                 isChecked = d.chosen?.toInt() == i
                             },
                         )
@@ -256,6 +273,7 @@ class ActActivity : Activity() {
                 box.addView(
                     CheckBox(this).apply {
                         text = one
+                        setTextColor(Palette.now.ink)
                         isChecked = one in d.picked
                         setOnCheckedChangeListener { _, on ->
                             answers[f.name] = actSeveralChanged(answers[f.name].orEmpty(), one, on)
@@ -270,14 +288,14 @@ class ActActivity : Activity() {
                 }
                 val list = actMembers(me, held, f.held)
                 box.addView(
-                    picker(list.names, list.start.toInt()) { at ->
-                        answers[f.name] = list.answers.getOrNull(at).orEmpty()
+                    picker(list.names, list.start.toInt()) { pos ->
+                        answers[f.name] = list.answers.getOrNull(pos).orEmpty()
                     },
                 )
             }
             is Drawn.Expiry -> {
                 val list = actExpiry(f.held, f.held.toLongOrNull()?.let { day(it) })
-                var spinner: android.widget.Spinner? = null
+                var spinner: Spinner? = null
                 spinner = picker(list.names, list.start.toInt()) { at ->
                     val now = System.currentTimeMillis() / 1000
                     when (val lapsing = actExpiryChosen(at.toUInt(), now, f.held)) {
@@ -291,30 +309,20 @@ class ActActivity : Activity() {
                 box.addView(spinner)
             }
             is Drawn.Entry -> box.addView(
-                EditText(this).apply {
-                    textSize = 13f
-                    typeface = Type.mono
-                    setText(f.held)
-                    hint = d.hint
+                OperatorUi.input(
+                    this,
+                    hint = d.hint,
+                    value = f.held,
+                    mono = true,
+                ).apply {
                     addTextChangedListener(
-                        object : android.text.TextWatcher {
-                            override fun afterTextChanged(s: android.text.Editable?) {
+                        object : TextWatcher {
+                            override fun afterTextChanged(s: Editable?) {
                                 answers[f.name] = s?.toString() ?: ""
                             }
 
-                            override fun beforeTextChanged(
-                                s: CharSequence?,
-                                start: Int,
-                                count: Int,
-                                after: Int,
-                            ) = Unit
-
-                            override fun onTextChanged(
-                                s: CharSequence?,
-                                start: Int,
-                                before: Int,
-                                count: Int,
-                            ) = Unit
+                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                         },
                     )
                 },
@@ -323,66 +331,101 @@ class ActActivity : Activity() {
         return box
     }
 
-    private fun send(a: Act, button: Button) {
-        val fields = when (val checked = actChecked(a, answers)) {
+    private fun plainVerb(a: Act): String = when {
+        a.name.contains("install") -> "Downloading image and installing package…"
+        a.name.contains("upgrade") -> "Downloading updated image and restarting node…"
+        a.name.contains("remove") || a.name.contains("uninstall") -> "Removing package from node…"
+        a.name.contains("grant") -> "Updating access permissions…"
+        a.name.contains("stop") || a.name.contains("restart") -> "Updating service state…"
+        else -> "${a.label}…"
+    }
+
+    private fun send(a: Act, button: View) {
+        val checkedFields = when (val checked = actChecked(a, answers)) {
             is Checked.Refused -> {
-                answer.text = checked.words
+                progress.update(checked.words, error = true)
                 return
             }
             is Checked.Fields -> checked.fields.map { it.name to it.value }.toMutableList()
         }
         val words = actWords(at)
         button.isEnabled = false
-        answer.text = words.asking
+        button.alpha = 0.5f
+        nextBox.visibility = View.GONE
+        nextBox.removeAllViews()
+        progress.update(plainVerb(a), busy = true)
+
         Thread {
             val brought = if (a.brings == Brings.HOST_KEY) Runner.bring(this, by, at) else null
             if (a.brings == Brings.HOST_KEY || a.brings == Brings.SIGNED_RUNNER) {
                 val key = Gateway.hostRunnerPrivateKey(by)
                 if (key == null) {
                     runOnUiThread {
-                        answer.text = words.noKey
+                        progress.update(words.noKey, error = true)
                         button.isEnabled = true
+                        button.alpha = 1f
                     }
                     return@Thread
                 }
-                fields.add("key" to key)
+                checkedFields.add("key" to key)
             }
             if (a.brings == Brings.SIGNED_RUNNER) {
                 val signed = Gateway.hostRunnerRefresh(by)
                 if (signed == null) {
                     runOnUiThread {
-                        answer.text = words.noRunner
+                        progress.update(words.noRunner, error = true)
                         button.isEnabled = true
+                        button.alpha = 1f
                     }
                     return@Thread
                 }
-                fields.add("runner" to signed.runner)
-                fields.add("signature" to signed.signature)
+                checkedFields.add("runner" to signed.runner)
+                checkedFields.add("signature" to signed.signature)
             }
-            val said = Provision.act(by, at, a.name, fields)
+            val said = Provision.act(by, at, a.name, checkedFields)
             said.getOrNull()?.let { text ->
                 OperatorStore.runnerSaid(text)?.let { v -> OperatorStore.recordRunner(this, by, at, v) }
             }
             runOnUiThread {
-                answer.text = said.fold(
-                    { it.trim() },
-                    { "${it.message}" + (brought?.let { why -> "\n($why)" } ?: "") },
-                )
                 button.isEnabled = true
-                // **the step an install leaves owed**, where the node said
-                // nothing reaches the resource: which act, and on what, is
-                // the shared crate's to say
-                actNext(said.getOrNull(), answers["resource"].orEmpty())?.let { next ->
-                    granting.visibility = android.view.View.VISIBLE
-                    granting.setOnClickListener {
-                        startActivity(
-                            android.content.Intent(this, ActActivity::class.java)
-                                .putExtra("by", by)
-                                .putExtra("at", at)
-                                .putExtra("act", next.name)
-                                .putExtra("query", next.query),
+                button.alpha = 1f
+                if (said.isSuccess) {
+                    val raw = said.getOrThrow().trim()
+                    val plainDone = if (a.name.contains("install")) {
+                        "Package installed. Choose who may access it below."
+                    } else {
+                        "${a.label} completed."
+                    }
+                    progress.update(plainDone, listOf(raw))
+                    nextBox.visibility = View.VISIBLE
+                    actNext(said.getOrNull(), answers["resource"].orEmpty())?.let { next ->
+                        nextBox.addView(
+                            OperatorUi.primaryButton(
+                                this,
+                                words.chooseWho,
+                                fill = OperatorUi.identityAccent(this, by),
+                            ) {
+                                startActivity(
+                                    Intent(this, ActActivity::class.java)
+                                        .putExtra("by", by)
+                                        .putExtra("at", at)
+                                        .putExtra("act", next.name)
+                                        .putExtra("query", next.query),
+                                )
+                                finish()
+                            },
                         )
                     }
+                    nextBox.addView(
+                        OperatorUi.secondaryButton(this, "Done") { finish() },
+                    )
+                } else {
+                    val err = "${said.exceptionOrNull()?.message}" + (brought?.let { "\n($it)" } ?: "")
+                    progress.update(
+                        "Action did not complete — expand details for the node's reply.",
+                        listOf(err),
+                        error = true,
+                    )
                 }
             }
         }.start()
