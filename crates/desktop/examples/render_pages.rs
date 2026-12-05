@@ -17,6 +17,23 @@ fn main() {
         name: Some("Marcus".into()),
         device: Device::Restored,
         colour: "Teal".into(),
+        palette: "standard".into(),
+        default_alias: Some("Marcus".into()),
+        backup_at: None,
+        now: 1_700_000_000,
+        feed: vec![screens::FeedItem {
+            by: "70".repeat(32),
+            colour: "Teal".into(),
+            title: "Carol".into(),
+            subtitle: "Are you at the bench today?".into(),
+            go: format!("thread:{}", "33".repeat(32)),
+            unseen: 1,
+            at: 1_699_999_900,
+        }],
+        operated_nodes: vec![screens::OperatedNode {
+            by: "70".repeat(32),
+            status: "157.245.85.18:7431 serving Mirror Manse operated by you as Marcus".into(),
+        }],
         pool: 50 * 1024 * 1024,
         held: vec![screens::Holder {
             by: "70".repeat(32),
@@ -35,6 +52,12 @@ fn main() {
                 by: "70".repeat(32),
                 colour: "Teal".into(),
                 operates: true,
+                patron_alias: None,
+                has_patron: false,
+                adopted_at: None,
+                own_alias: Some("Marcus".into()),
+                serving_status: "157.245.85.18:7431 serving Mirror Manse operated by you as Marcus"
+                    .into(),
             },
             SubnetRow {
                 id: "9a".repeat(32),
@@ -46,6 +69,12 @@ fn main() {
                 by: "70".repeat(32),
                 colour: "Teal".into(),
                 operates: false,
+                patron_alias: Some("Carol".into()),
+                has_patron: true,
+                adopted_at: Some(1_695_000_000),
+                own_alias: None,
+                serving_status: "203.0.113.7:7431 serving subnet 9a9a9a9a… operated by Carol"
+                    .into(),
             },
         ],
         people: vec![
@@ -80,6 +109,7 @@ fn main() {
         text: text.into(),
         delivery,
         reason: (delivery == Delivery::Unsent).then(|| "no session with the node".into()),
+        at: 1_700_000_000 + id as i64,
     };
     let thread = Body::Thread(
         vec![

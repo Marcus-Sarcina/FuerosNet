@@ -12,7 +12,7 @@
 //! gone to, and its rail and body alone when something it shows changed,
 //! so what is being typed beside them survives a message arriving.
 
-use crate::participant::{Device, escape, hex, shell};
+use crate::participant::{Device, escape, hex, shell_with};
 use crate::threads::{Chosen, Delivery, Entry, Message};
 
 /// **Where the window is.**
@@ -251,6 +251,44 @@ pub struct SubnetRow {
     /// **Whether this key runs a node here**: it published an endpoint
     /// record on the line it holds, which is what an operator is.
     pub operates: bool,
+    /// The patron's display alias in this subnet, when not the root.
+    pub patron_alias: Option<String>,
+    /// Whether this membership is under a patron (not a root genesis).
+    pub has_patron: bool,
+    /// Unix timestamp (seconds) when adopted into this subnet, if known.
+    pub adopted_at: Option<u64>,
+    /// This identity's own alias in this subnet, if published.
+    pub own_alias: Option<String>,
+    /// One-line monospace serving-node status for User Options.
+    pub serving_status: String,
+}
+
+/// One item in the unified Home activity feed, sorted most-recent-first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FeedItem {
+    /// Owning identity's keyhash in hex.
+    pub by: String,
+    /// Owning identity's colour name in the active palette.
+    pub colour: String,
+    /// Card heading (contact name, board thread title, or resource/relocation label).
+    pub title: String,
+    /// Card subtitle (last message snippet, board activity, or waiting notice).
+    pub subtitle: String,
+    /// Target [`Place::token`] navigated to on click.
+    pub go: String,
+    /// Unseen/unread badge count (0 hides the badge).
+    pub unseen: u32,
+    /// Unix timestamp (seconds) used for most-recent-first ordering.
+    pub at: u64,
+}
+
+/// One infrastructure node operated by the active identity, for User Options.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatedNode {
+    /// Identity keyhash in hex.
+    pub by: String,
+    /// One-line monospace status (`<ip> serving <subnet> operated by you as <alias>`).
+    pub status: String,
 }
 
 /// One person this key knows.
@@ -315,6 +353,18 @@ pub struct Snapshot {
     /// **The colour of the identity in focus**, by its palette name: what
     /// the foot wears [author, 2026-11-12].
     pub colour: String,
+    /// Active global colour palette mode (`"standard"` or `"colourblind"`).
+    pub palette: String,
+    /// Default display name stored on the focused identity, if set.
+    pub default_alias: Option<String>,
+    /// Unix timestamp (seconds) of the focused identity's most recent backup on this desktop.
+    pub backup_at: Option<u64>,
+    /// Current wall-clock time in Unix seconds (used for backup age & date dividers).
+    pub now: u64,
+    /// Unified most-recent-first Home activity feed across all identities.
+    pub feed: Vec<FeedItem>,
+    /// Infrastructure nodes operated by the focused identity, for User Options.
+    pub operated_nodes: Vec<OperatedNode>,
     /// **The bound each subnet's board is held under here** for the
     /// identity in focus, in bytes (`light-client-requirements.md` §4.5).
     pub pool: u64,
@@ -464,8 +514,8 @@ pub struct Holder {
     pub colour: String,
 }
 
-/// **The identity colours** [author, 2026-11-12], by the names the phone
-/// offers, each with the token it is drawn in (`ui/tokens.css`).
+/// **The identity colours (Standard palette)** [author, 2026-12-02], each
+/// with the full-chroma CSS token it is drawn in (`ui/tokens.css`).
 pub const PALETTE: [(&str, &str); 24] = [
     ("Red", "--identity-red"),
     ("Green", "--identity-green"),
@@ -493,19 +543,70 @@ pub const PALETTE: [(&str, &str); 24] = [
     ("Rose", "--identity-rose"),
 ];
 
+/// **The identity colours (Colorblind-friendly palette)** [author, 2026-12-02],
+/// matching `:root[data-palette="colourblind"]` in `ui/tokens.css`.
+pub const COLOURBLIND_PALETTE: [(&str, &str); 24] = [
+    ("Cobalt", "--identity-cobalt"),
+    ("Ochre", "--identity-ochre"),
+    ("Teal", "--identity-teal"),
+    ("Vermilion", "--identity-vermilion"),
+    ("Plum", "--identity-plum"),
+    ("Cerulean", "--identity-cerulean"),
+    ("Bronze", "--identity-bronze"),
+    ("Slate", "--identity-slate"),
+    ("Navy", "--identity-navy"),
+    ("Royal", "--identity-royal"),
+    ("Sky", "--identity-sky"),
+    ("Petrol", "--identity-petrol"),
+    ("Pine", "--identity-pine"),
+    ("Spruce", "--identity-spruce"),
+    ("Gold", "--identity-gold"),
+    ("Olive", "--identity-olive"),
+    ("Amber", "--identity-amber"),
+    ("Rust", "--identity-rust"),
+    ("Wine", "--identity-wine"),
+    ("Berry", "--identity-berry"),
+    ("Orchid", "--identity-orchid"),
+    ("Violet", "--identity-violet"),
+    ("Umber", "--identity-umber"),
+    ("Graphite", "--identity-graphite"),
+];
+
+/// Return the 24-hue palette for `mode` (`"colourblind"` or `"standard"`).
+#[must_use]
+pub fn palette_for(mode: &str) -> &'static [(&'static str, &'static str); 24] {
+    if mode == "colourblind" {
+        &COLOURBLIND_PALETTE
+    } else {
+        &PALETTE
+    }
+}
+
+/// Whether `name` belongs to either supported 24-hue palette.
+#[must_use]
+pub fn is_palette_colour(name: &str) -> bool {
+    PALETTE.iter().any(|(n, _)| *n == name) || COLOURBLIND_PALETTE.iter().any(|(n, _)| *n == name)
+}
+
 /// **A person's colour** [author, 2026-11-23: *"in a characteristic
 /// color"*], by the palette's name: the one chosen for them, else the one
 /// their key gives them — its first byte, over the palette, as the phone's
 /// `Chrome.personColour` takes it.
 pub fn person_colour<'a>(chosen: Option<&'a str>, peer: &str) -> &'a str {
-    if let Some(c) = chosen.filter(|c| PALETTE.iter().any(|(n, _)| n == c)) {
+    person_colour_in("standard", chosen, peer)
+}
+
+/// **A person's colour** under the active palette `mode`.
+pub fn person_colour_in<'a>(mode: &str, chosen: Option<&'a str>, peer: &str) -> &'a str {
+    let pal = palette_for(mode);
+    if let Some(c) = chosen.filter(|c| pal.iter().any(|(n, _)| n == c)) {
         return c;
     }
     let first = peer
         .get(..2)
         .and_then(|b| u8::from_str_radix(b, 16).ok())
         .unwrap_or(0);
-    PALETTE[usize::from(first) % PALETTE.len()].0
+    pal[usize::from(first) % pal.len()].0
 }
 
 /// **How much of a person's colour their bubbles wear** over the ground,
@@ -513,13 +614,44 @@ pub fn person_colour<'a>(chosen: Option<&'a str>, peer: &str) -> &'a str {
 /// `Chrome.BUBBLE_SHARE`.
 pub const BUBBLE_SHARE: u32 = 28;
 
-/// The token a palette name is drawn in; the orb's own where the name is
-/// none of the palette's.
+/// The full-chroma identity token a palette name is drawn in; the orb's own
+/// where the name is none of the palette's.
 pub fn token(name: &str) -> &'static str {
     PALETTE
         .iter()
+        .chain(COLOURBLIND_PALETTE.iter())
         .find(|(n, _)| *n == name)
         .map_or("--rail-orb", |(_, t)| t)
+}
+
+/// The full-chroma identity token for `name` under palette `mode` (falling back
+/// to the first hue of `mode` if a stored colour name belongs to the other palette).
+pub fn token_in(mode: &str, name: &str) -> &'static str {
+    let pal = palette_for(mode);
+    pal.iter()
+        .find(|(n, _)| *n == name)
+        .map_or(pal[0].1, |(_, t)| t)
+}
+
+/// The muted contact CSS variable for `name` (e.g. `"Pink"` -> `"--contact-pink"`),
+/// matching G1's full-chroma identity vs muted contact separation.
+#[must_use]
+pub fn contact_token_in(mode: &str, name: &str) -> String {
+    let ident = token_in(mode, name);
+    ident.replacen("--identity-", "--contact-", 1)
+}
+
+/// Quick Unicode emoji bar offered in DM and Board compose boxes.
+const QUICK_EMOJIS: [&str; 16] = [
+    "👍", "❤️", "😂", "🎉", "🙏", "🔥", "👀", "✅", "🤔", "👏", "💯", "🙌", "😄", "😮", "😢", "✨",
+];
+
+fn emoji_picker() -> String {
+    let btns: String = QUICK_EMOJIS
+        .iter()
+        .map(|e| format!("<button type=\"button\" data-emoji=\"{e}\">{e}</button>"))
+        .collect();
+    format!("<div id=\"emoji-bar\" class=\"emoji-bar\" hidden>{btns}</div>")
 }
 
 /// **A place drawn whole**: the page the window loads when it is gone to.
@@ -538,9 +670,11 @@ pub fn page(snap: &Snapshot, place: &Place, body: &Body) -> String {
                 .to_string()
         }
         Place::Thread(peer) => format!(
-            "<div id=\"compose\"><textarea id=\"text\" rows=\"3\" data-peer=\"{peer}\" \
+            "<div id=\"compose\">{}<textarea id=\"text\" rows=\"3\" data-peer=\"{peer}\" \
              placeholder=\"Say something to {}\"></textarea>\
-             <p><button id=\"send\">Send</button></p></div>",
+             <div class=\"compose-tools\"><button id=\"send\">Send</button>\
+             <button type=\"button\" id=\"toggle-emoji\" title=\"Insert emoji\">☺</button></div></div>",
+            emoji_picker(),
             escape(&snap.name_of(peer))
         ),
         // **a reply states its thread's reach and offers none** [author,
@@ -551,10 +685,13 @@ pub fn page(snap: &Snapshot, place: &Place, body: &Body) -> String {
                 _ => None,
             };
             format!(
-                "<div id=\"compose\"><textarea id=\"board-reply\" rows=\"3\" \
+                "<div id=\"compose\">{}<textarea id=\"board-reply\" rows=\"3\" \
                  data-subnet=\"{subnet}\" data-thread=\"{thread}\" \
                  placeholder=\"Reply to the thread\"></textarea>\
-                 <p><button id=\"board-send\">Reply</button> <small class=\"sub\">{}</small></p></div>",
+                 <div class=\"compose-tools\"><button id=\"board-send\">Reply</button>\
+                 <button type=\"button\" id=\"toggle-emoji\" title=\"Insert emoji\">☺</button>\
+                 <small class=\"sub\">{}</small></div></div>",
+                emoji_picker(),
                 reach.map_or(String::new(), |r| format!(
                     "It travels as the thread does: {r}"
                 ))
@@ -563,19 +700,21 @@ pub fn page(snap: &Snapshot, place: &Place, body: &Body) -> String {
         // **a new thread says how far it travels**, `+2/-2` until changed
         // [author, 2026-10-27], a level at a time either way
         Place::BoardNew(subnet) => format!(
-            "<div id=\"compose\">\
-             <p><input id=\"board-title\" maxlength=\"128\" placeholder=\"Title\"></p>\
+            "<div id=\"compose\">{}<p><input id=\"board-title\" maxlength=\"128\" placeholder=\"Title\"></p>\
              <textarea id=\"board-text\" rows=\"6\" placeholder=\"What you want to say\"></textarea>\
              <p><label>Levels up <input id=\"board-up\" type=\"number\" min=\"0\" max=\"24\" \
              value=\"2\"></label> <label>Levels down <input id=\"board-down\" type=\"number\" \
              min=\"0\" max=\"24\" value=\"2\"></label></p>\
-             <p><button id=\"board-post\" data-subnet=\"{subnet}\">Post</button></p></div>"
+             <div class=\"compose-tools\"><button id=\"board-post\" data-subnet=\"{subnet}\">Post</button>\
+             <button type=\"button\" id=\"toggle-emoji\" title=\"Insert emoji\">☺</button></div></div>",
+            emoji_picker(),
         ),
         _ => String::new(),
     };
     let main = format!("<main id=\"main\">{}</main>", main(snap, place, body));
-    shell(
+    shell_with(
         "FuerosNet",
+        &snap.palette,
         &if place.chrome() {
             format!(
                 "<nav id=\"rail\">{}</nav>\n{main}\n<footer id=\"foot\">{}</footer>",
@@ -592,8 +731,13 @@ pub fn page(snap: &Snapshot, place: &Place, body: &Body) -> String {
 /// replaced, anything typed beside them kept, and a thread scrolled to its
 /// newest.
 pub fn refresh(snap: &Snapshot, place: &Place, body: &Body) -> String {
+    let pal_js = if snap.palette == "colourblind" {
+        "document.documentElement.dataset.palette='colourblind';"
+    } else {
+        "delete document.documentElement.dataset.palette;"
+    };
     format!(
-        "(() => {{ const put = (id, h) => {{ const e = document.getElementById(id); \
+        "(() => {{ {pal_js} const put = (id, h) => {{ const e = document.getElementById(id); \
          if (e) e.innerHTML = h; }}; put('rail', {}); put('foot', {}); put('main', {}); }})();\
          newest();",
         js(&rail(snap, place)),
@@ -602,23 +746,36 @@ pub fn refresh(snap: &Snapshot, place: &Place, body: &Body) -> String {
     )
 }
 
-/// **The rail**: direct messages pinned, a divider, then an orb for every
-/// subnet, each in its crown and wearing its count. No meeting: a desktop
+/// **The rail**: direct messages pinned (`Msg.` outlined in the active
+/// identity's colour), a divider, then an orb for every subnet, each in its
+/// crown and wearing its count (plus the yellow `!` second-patron indicator
+/// orb beneath a single-patron identity's subnet). No meeting orb: a desktop
 /// has no camera, and somebody is met on a phone.
 pub fn rail(snap: &Snapshot, place: &Place) -> String {
-    let mut out = orb(
-        &Place::Direct,
-        matches!(place, Place::Direct | Place::Thread(_)),
-        "DM",
-        &format!("Direct messages{}", said(snap.direct_unseen())),
-        Crown::None,
-        // **unread direct messages count on its orb** [author, 2026-11-23]
-        snap.direct_unseen(),
-        None,
+    let active_tok = token_in(&snap.palette, &snap.colour);
+    let mut out = format!(
+        "<a class=\"orb dm{}\" data-go=\"direct\" title=\"{}\" aria-label=\"{}\">\
+         <span class=\"disc\" style=\"border-color: var({active_tok})\">Msg.</span>{}</a>\n",
+        if matches!(place, Place::Direct | Place::Thread(_)) {
+            " here"
+        } else {
+            ""
+        },
+        escape(&format!("Direct messages{}", said(snap.direct_unseen()))),
+        escape(&format!("Direct messages{}", said(snap.direct_unseen()))),
+        count(snap.direct_unseen()),
     );
     if !snap.subnets.is_empty() {
         out.push_str("<hr>\n");
     }
+    let me_hex = hex(&snap.me);
+    let single_patron = snap
+        .subnets
+        .iter()
+        .filter(|s| s.by == me_hex && s.has_patron)
+        .count()
+        == 1;
+    let mut shown_alert = false;
     for s in &snap.subnets {
         let p = Place::Subnet(s.id.clone());
         let standing = match s.crown {
@@ -636,8 +793,17 @@ pub fn rail(snap: &Snapshot, place: &Place) -> String {
             s.unseen,
             // **a subnet's orb wears the colour of the identity holding it**
             // [author, 2026-11-12]
-            Some(&s.colour),
+            Some(token_in(&snap.palette, &s.colour)),
         ));
+        if single_patron && !shown_alert && s.by == me_hex && s.has_patron {
+            shown_alert = true;
+            out.push_str(
+                "<a class=\"orb alert\" data-prd04=\"1\" \
+                 title=\"Single patron connection — consider a second adoption\" \
+                 aria-label=\"Single patron connection warning\">\
+                 <span class=\"disc\">!</span></a>\n",
+            );
+        }
     }
     out
 }
@@ -652,7 +818,7 @@ fn orb(
     said: &str,
     crown: Crown,
     unseen: u32,
-    colour: Option<&str>,
+    colour_token: Option<&str>,
 ) -> String {
     format!(
         "<a class=\"orb{}\" data-go=\"{}\" title=\"{}\" aria-label=\"{}\">{}\
@@ -662,8 +828,8 @@ fn orb(
         escape(said),
         escape(said),
         band(crown, false),
-        colour
-            .map(|c| format!(" style=\"background: var({})\"", token(c)))
+        colour_token
+            .map(|t| format!(" style=\"background: var({t})\""))
             .unwrap_or_default(),
         escape(mark),
         band(crown, true),
@@ -706,7 +872,10 @@ fn band(crown: Crown, front: bool) -> String {
 pub fn foot(snap: &Snapshot) -> String {
     // **the options orb and the nameplate wear the colour of the identity
     // in focus** [author, 2026-11-12]
-    let wears = format!(" style=\"background: var({})\"", token(&snap.colour));
+    let wears = format!(
+        " style=\"background: var({})\"",
+        token_in(&snap.palette, &snap.colour)
+    );
     format!(
         "<a class=\"me\" data-go=\"options\"{wears} title=\"You, and this desktop's options\" \
          aria-label=\"You, and this desktop's options\">{}</a>\
@@ -787,19 +956,23 @@ fn main(snap: &Snapshot, place: &Place, body: &Body) -> String {
     }
 }
 
-/// **A place's title**: with `‹` where the place hides the chrome, since
-/// the way out went with it, and going to `go` where the title leads on.
+/// **A place's title**: pinned russet header bar with `‹` where the place
+/// hides the chrome, and a subtle clickable affordance where the title leads on.
 fn bar(title: &str, back: bool, go: Option<&Place>) -> String {
     let title = escape(title);
     format!(
-        "<header class=\"bar\">{}<h1>{}</h1></header>\n",
+        "<header class=\"bar{}\">{}<h1>{}</h1></header>\n",
+        if back { " pinned" } else { "" },
         if back {
             "<button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹</button>"
         } else {
             ""
         },
         match go {
-            Some(p) => format!("<a data-go=\"{}\">{title}</a>", p.token()),
+            Some(p) => format!(
+                "<a data-go=\"{}\">{title} <span class=\"afford\" aria-hidden=\"true\">⚙ ›</span></a>",
+                p.token()
+            ),
             None => title,
         }
     )
@@ -815,17 +988,57 @@ fn row(label: &str, sub: &str, attrs: &str) -> String {
     )
 }
 
-/// **Home**: what the phone's home asks of the person and nothing else —
-/// here, the archive a desktop restored from the phrase has not got yet.
+/// Seven days in seconds: Home's backup reminder cooldown (`Robot/ui-pass-spec.md` §2B).
+const BACKUP_COOLDOWN_SECS: u64 = 7 * 86_400;
+
+/// **Home**: unified most-recent-first activity feed across all DMs, boards,
+/// waiting resources, and pending relocations, plus the pinned bottom Backup
+/// action (hidden for 7 days after a backup) and restore-import prompt when
+/// a restored desktop has no archive yet.
 fn home(snap: &Snapshot) -> String {
+    let mut out = String::new();
     // **a restore brings back the key and not the archive**, and says both
     // (`light-client-requirements.md` §2): asked here until the archive is
     // in, which an empty one is the sign of
     if snap.device == Device::Restored && snap.subnets.is_empty() {
-        BACKUP.to_string()
-    } else {
-        String::new()
+        out.push_str(BACKUP);
     }
+    if !snap.feed.is_empty() {
+        out.push_str("<h1>Activity</h1>\n<div class=\"talks\">\n");
+        for item in &snap.feed {
+            let edge = token_in(&snap.palette, &item.colour);
+            out.push_str(&format!(
+                "<a class=\"talk\" data-go=\"{}\" style=\"border-color: var({edge})\">\
+                 <span class=\"lines\"><span><b>{}</b></span>\
+                 <span><small>{}</small></span></span>{}</a>\n",
+                escape(&item.go),
+                escape(&item.title),
+                escape(&item.subtitle),
+                count(item.unseen),
+            ));
+        }
+        out.push_str("</div>\n");
+    } else if snap.device != Device::Restored || !snap.subnets.is_empty() {
+        out.push_str(
+            "<h1>Home</h1>\n<p class=\"sub\">Recent messages, board activity, and notices \
+             across all your subnets will appear here.</p>\n",
+        );
+    }
+    if snap.device == Device::Restored && !snap.subnets.is_empty() {
+        let label = match snap.backup_at {
+            None => Some("Make a Backup"),
+            Some(ts) if snap.now.saturating_sub(ts) >= BACKUP_COOLDOWN_SECS => {
+                Some("Refresh your Backup")
+            }
+            Some(_) => None,
+        };
+        if let Some(btn) = label {
+            out.push_str(&format!(
+                "<div class=\"home-backup\"><button data-export-backup=\"1\">{btn}</button></div>\n"
+            ));
+        }
+    }
+    out
 }
 
 fn direct(snap: &Snapshot) -> String {
@@ -865,14 +1078,18 @@ fn direct(snap: &Snapshot) -> String {
 }
 
 /// **A person's orb** [author, 2026-11-23]: the picture their profile
-/// carries, else their initial on their colour; a double click opens their
-/// options, where the phone presses and holds.
+/// carries, else their initial on their muted contact colour; a double click
+/// opens their options, where the phone presses and holds.
 fn person_orb(snap: &Snapshot, by: &str, peer: &str) -> String {
     let name = snap.name_of(peer);
-    let colour = token(person_colour(
-        snap.chosen_of(by, peer).colour.as_deref(),
-        peer,
-    ));
+    let colour = contact_token_in(
+        &snap.palette,
+        person_colour_in(
+            &snap.palette,
+            snap.chosen_of(by, peer).colour.as_deref(),
+            peer,
+        ),
+    );
     let inner = match snap.person(by, peer).and_then(|p| p.picture.as_ref()) {
         Some((format, bytes)) => format!(
             "<img alt=\"\" src=\"data:{};base64,{}\">",
@@ -935,8 +1152,8 @@ fn card(snap: &Snapshot, by: &str, peer: &str, thread: bool) -> String {
     } else {
         match said {
             None => "no messages".to_string(),
-            Some((true, text)) => format!("me: {text}"),
-            Some((false, text)) => text.clone(),
+            Some((true, text)) => format!("me: {}", plain_snippet(text)),
+            Some((false, text)) => plain_snippet(text),
         }
     };
     let quiet = if c.blocked {
@@ -953,7 +1170,7 @@ fn card(snap: &Snapshot, by: &str, peer: &str, thread: bool) -> String {
         .held
         .iter()
         .find(|h| h.by == by)
-        .map(|h| token(&h.colour))
+        .map(|h| token_in(&snap.palette, &h.colour))
         .unwrap_or("--rule");
     format!(
         "<a class=\"talk{}\" data-go=\"thread:{peer}\" style=\"border-color: var({edge})\">{}\
@@ -984,19 +1201,20 @@ fn person(snap: &Snapshot, peer: &str) -> String {
     out.push_str(&format!(
         "<p class=\"sub mono\">{peer}</p>\n<h2>Color</h2>\n"
     ));
-    let given = person_colour(None, peer);
+    let given = person_colour_in(&snap.palette, None, peer);
     out.push_str(&format!(
         "<button class=\"row\" data-person-set=\"colour\" data-peer=\"{peer}\" data-tint=\"\">\
          <span><i class=\"swatch\" style=\"background: var({})\"></i>{}Default ({given})</span></button>\n",
-        token(given),
+        contact_token_in(&snap.palette, given),
         if c.colour.is_none() { "● " } else { "" }
     ));
-    for (name, t) in PALETTE {
+    for (name, _) in palette_for(&snap.palette) {
+        let ct = contact_token_in(&snap.palette, name);
         out.push_str(&format!(
             "<button class=\"row\" data-person-set=\"colour\" data-peer=\"{peer}\" \
-             data-tint=\"{name}\"><span><i class=\"swatch\" style=\"background: var({t})\"></i>\
+             data-tint=\"{name}\"><span><i class=\"swatch\" style=\"background: var({ct})\"></i>\
              {}{name}</span></button>\n",
-            if c.colour.as_deref() == Some(name) {
+            if c.colour.as_deref() == Some(*name) {
                 "● "
             } else {
                 ""
@@ -1023,21 +1241,168 @@ fn person(snap: &Snapshot, peer: &str) -> String {
     out
 }
 
+/// Convert Unix days since 1970-01-01 into `(year, month 1..=12, day 1..=31)`.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    (y, m as u32, d as u32)
+}
+
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+fn format_date_label(ts: i64, now_s: u64) -> String {
+    let day = ts.div_euclid(86_400);
+    let now_day = (now_s as i64).div_euclid(86_400);
+    if now_s > 0 {
+        if day == now_day {
+            return "Today".to_string();
+        }
+        if day == now_day - 1 {
+            return "Yesterday".to_string();
+        }
+    }
+    let (y, m, d) = civil_from_days(day);
+    let mon = MONTHS
+        .get((m.saturating_sub(1)) as usize)
+        .copied()
+        .unwrap_or("Jan");
+    let (ny, _, _) = civil_from_days(now_day);
+    if now_s > 0 && y == ny {
+        format!("{mon} {d}")
+    } else {
+        format!("{mon} {d}, {y}")
+    }
+}
+
+fn format_adoption_date(ts: u64) -> String {
+    let (y, m, d) = civil_from_days((ts as i64).div_euclid(86_400));
+    let mon = MONTHS
+        .get((m.saturating_sub(1)) as usize)
+        .copied()
+        .unwrap_or("Jan");
+    format!("{mon} {d:02}, {y}")
+}
+
+fn format_time_hm(ts: i64) -> String {
+    let secs = ts.rem_euclid(86_400);
+    let h24 = (secs / 3600) as u32;
+    let min = ((secs % 3600) / 60) as u32;
+    let (h12, ampm) = match h24 {
+        0 => (12, "AM"),
+        1..=11 => (h24, "AM"),
+        12 => (12, "PM"),
+        _ => (h24 - 12, "PM"),
+    };
+    format!("{h12}:{min:02} {ampm}")
+}
+
+/// Short single-line plain summary of a potentially rich-encoded message body
+/// for conversation cards and Home feed snippets.
+fn plain_snippet(raw: &str) -> String {
+    let body = rhtn_ffi::shell::rich::decode_rich_body(raw.to_string());
+    if let Some(ref f) = body.file_offer {
+        return format!("📎 {}", f.name);
+    }
+    if let Some(ref st) = body.sticker {
+        return format!(":{}:", st.name);
+    }
+    if !body.text.trim().is_empty() {
+        return body.text;
+    }
+    if let Some(ref p) = body.preview {
+        return p.title.clone();
+    }
+    raw.to_string()
+}
+
+/// Render a decoded rich body (`rhtn_ffi::shell::rich::RichBody`) as safe HTML:
+/// escaped prose, sender-attached link previews (with optional WebP thumb),
+/// interactive `fueros://resource` asset cards, direct file offer cards, and
+/// standalone stickers.
+fn render_rich_body(raw: &str, by: &str) -> String {
+    let body = rhtn_ffi::shell::rich::decode_rich_body(raw.to_string());
+    let mut out = String::new();
+    if let Some(st) = body.sticker {
+        out.push_str(&format!("<p class=\"mono\">:{}:</p>", escape(&st.name)));
+    } else if !body.text.is_empty() {
+        out.push_str(&format!("<p>{}</p>", escape(&body.text)));
+    }
+    if let Some(p) = body.preview {
+        let thumb = p
+            .thumb_b64
+            .as_deref()
+            .filter(|b| {
+                !b.is_empty()
+                    && b.len() <= rhtn_ffi::shell::rich::MAX_THUMB_B64_BYTES
+                    && b.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+            })
+            .map(|b| format!("<img src=\"data:image/webp;base64,{b}\" alt=\"\">"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "<div class=\"link-preview\"><b>{}</b><small>{}</small><small class=\"mono\">{}</small>{thumb}</div>",
+            escape(&p.title),
+            escape(&p.description),
+            escape(&p.url),
+        ));
+    }
+    if let Some(f) = body.file_offer {
+        out.push_str(&format!(
+            "<div class=\"file-card\"><b>📎 {}</b><small>{} · {}</small></div>",
+            escape(&f.name),
+            rhtn_ffi::shell::store::format_bytes(f.size),
+            escape(&f.mime),
+        ));
+    }
+    for link in rhtn_ffi::shell::rich::extract_resource_links(body.text) {
+        let label = link
+            .label
+            .clone()
+            .unwrap_or_else(|| format!("Resource {}", short(&link.resource)));
+        out.push_str(&format!(
+            "<div class=\"resource-card\"><b>{}</b><small class=\"mono\">{}</small>\
+             <button type=\"button\" data-open=\"{}\" data-node=\"{}\" data-by=\"{}\" \
+             data-name=\"{}\" data-path=\"{}\">Open resource</button></div>",
+            escape(&label),
+            escape(&link.path),
+            escape(&link.resource),
+            escape(&link.node),
+            escape(by),
+            escape(&label),
+            escape(&link.path),
+        ));
+    }
+    out
+}
+
 fn thread(snap: &Snapshot, peer: &str, messages: &[Message], more: bool) -> String {
     let by = snap.holder_of(peer);
     let c = snap.chosen_of(&by, peer);
     // **as a chat is laid out** [author, 2026-11-23]: this person's
-    // bubbles to the right, grey and outlined in the colour of the identity
-    // they speak as; the other party's to the left, on a low-saturation
-    // version of that party's colour
+    // bubbles to the right, grey and outlined in the full-chroma colour of the
+    // identity they speak as; the other party's to the left, on a low-saturation
+    // version of that party's muted contact colour
     let mine = snap
         .held
         .iter()
         .find(|h| h.by == by)
-        .map_or("--rule", |h| token(&h.colour));
-    let theirs = token(person_colour(c.colour.as_deref(), peer));
+        .map_or("--rule", |h| token_in(&snap.palette, &h.colour));
+    let theirs = contact_token_in(
+        &snap.palette,
+        person_colour_in(&snap.palette, c.colour.as_deref(), peer),
+    );
     let mut out = format!(
-        "<header class=\"bar\"><button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹\
+        "<header class=\"bar pinned\"><button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹\
          </button>{}<h1>{}</h1></header>\n",
         person_orb(snap, &by, peer),
         escape(&snap.name_of(peer))
@@ -1059,17 +1424,58 @@ fn thread(snap: &Snapshot, peer: &str, messages: &[Message], more: bool) -> Stri
     if messages.is_empty() {
         out.push_str("<p class=\"sub\">Nothing said yet.</p>\n");
     }
+    let mut last_day: Option<i64> = None;
     for m in messages {
+        if m.at > 0 {
+            let day = m.at.div_euclid(86_400);
+            if last_day != Some(day) {
+                last_day = Some(day);
+                out.push_str(&format!(
+                    "<div class=\"date-sep\">{}</div>\n",
+                    escape(&format_date_label(m.at, snap.now))
+                ));
+            }
+        }
+        let time_prefix = if m.at > 0 {
+            format_time_hm(m.at)
+        } else {
+            String::new()
+        };
         let state = match (m.delivery, &m.reason) {
-            (Delivery::Sending, _) => " <small>sending…</small>".to_string(),
-            (Delivery::Unsent, why) => format!(
-                " <small class=\"bad\">not sent{}</small>",
-                why.as_ref()
-                    .map(|w| format!(": {}", escape(w)))
-                    .unwrap_or_default()
-            ),
-            (Delivery::Sent, _) if m.mine => " <small>sent</small>".to_string(),
-            (Delivery::Sent, _) => String::new(),
+            (Delivery::Sending, _) => {
+                if time_prefix.is_empty() {
+                    " <small>sending…</small>".to_string()
+                } else {
+                    format!(" <small>{time_prefix} · sending…</small>")
+                }
+            }
+            (Delivery::Unsent, why) => {
+                let prefix = if time_prefix.is_empty() {
+                    String::new()
+                } else {
+                    format!("{time_prefix} · ")
+                };
+                format!(
+                    " <small class=\"bad\">{prefix}not sent{}</small>",
+                    why.as_ref()
+                        .map(|w| format!(": {}", escape(w)))
+                        .unwrap_or_default()
+                )
+            }
+            (Delivery::Sent, _) if m.mine => {
+                if time_prefix.is_empty() {
+                    " <small>sent</small>".to_string()
+                } else {
+                    format!(" <small>{time_prefix} · sent</small>")
+                }
+            }
+            (Delivery::Sent, _) => {
+                if time_prefix.is_empty() {
+                    String::new()
+                } else {
+                    format!(" <small>{time_prefix}</small>")
+                }
+            }
         };
         let style = if m.mine {
             format!("border-color: var({mine})")
@@ -1077,28 +1483,38 @@ fn thread(snap: &Snapshot, peer: &str, messages: &[Message], more: bool) -> Stri
             format!("background: color-mix(in srgb, var({theirs}) {BUBBLE_SHARE}%, var(--ground))")
         };
         out.push_str(&format!(
-            "<div class=\"said{}\" style=\"{style}\"><p>{}</p>{state}</div>\n",
+            "<div class=\"said{}\" style=\"{style}\">{}{state}</div>\n",
             if m.mine { " mine" } else { "" },
-            escape(&m.text)
+            render_rich_body(&m.text, &by),
         ));
     }
     out.push_str("</div>");
     out
 }
 
-/// **A subnet's page**: its name, which leads to its options, and its
-/// launchers.
+/// **A subnet's page**: `<patron>'s <subnet>` header leading to its options,
+/// scrollable resource launchers, a centred 80% crown-gold divider, and the
+/// board with its compact colour-carated `New thread` card (no "Board" heading).
 fn subnet(snap: &Snapshot, id: &str, rows: &[ResourceRow], board: &BoardList) -> String {
     let s = snap.subnets.iter().find(|s| s.id == id);
+    let title = match s {
+        Some(row) => match (&row.patron_alias, row.crown) {
+            (Some(patron), c) if c != Crown::Full => format!("{patron}'s {}", subnet_name(row)),
+            _ => subnet_name(row),
+        },
+        None => short(id),
+    };
+    let owner_colour = s.map_or("--accent", |s| token_in(&snap.palette, &s.colour));
+    let launch_html = launchers(rows, s.map_or("", |s| s.by.as_str()));
+    let divider = if launch_html.is_empty() {
+        String::new()
+    } else {
+        "<hr class=\"crown-divider\">\n".to_string()
+    };
     format!(
-        "{}{}{}",
-        bar(
-            &s.map(subnet_name).unwrap_or_else(|| short(id)),
-            false,
-            Some(&Place::SubnetOptions(id.to_string()))
-        ),
-        launchers(rows, s.map_or("", |s| s.by.as_str())),
-        board_list(snap, id, board)
+        "{}{launch_html}{divider}{}",
+        bar(&title, false, Some(&Place::SubnetOptions(id.to_string()))),
+        board_list(snap, id, owner_colour, board)
     )
 }
 
@@ -1117,13 +1533,13 @@ fn ago(now: u64, then: u64) -> String {
     }
 }
 
-/// **A subnet's board on its page** [author, 2026-10-27: beside the
-/// launchers, a single board]: each thread a row leading to it, the one
-/// with the newest post first, wearing what is unread; and the way to
-/// begin one.
-fn board_list(snap: &Snapshot, subnet: &str, board: &BoardList) -> String {
+/// **A subnet's board on its page** [author, 2026-12-03]: no `"Board"`
+/// heading; compact launcher-styled `New thread` card with bold colour-coded
+/// `>` carat; threads below sorted newest first.
+fn board_list(snap: &Snapshot, subnet: &str, owner_colour: &str, board: &BoardList) -> String {
     let mut out = format!(
-        "<h2>Board</h2>\n<p><a class=\"row\" data-go=\"{}\">New thread</a></p>\n",
+        "<a class=\"new-thread\" data-go=\"{}\"><span class=\"carat\" style=\"color: var({owner_colour})\">&gt;</span>\
+         <span>New thread</span></a>\n",
         Place::BoardNew(subnet.to_string()).token()
     );
     if board.threads.is_empty() {
@@ -1155,9 +1571,9 @@ fn board_list(snap: &Snapshot, subnet: &str, board: &BoardList) -> String {
     out
 }
 
-/// **One thread of the board, taking the window**: its posts as a chat's
-/// are laid out, this key's to the right in the colour it speaks as, each
-/// saying who wrote it, how far it travels as read from here, and when.
+/// **One thread of the board, taking the window**: pinned russet header,
+/// rich body decoding, folded reaction pills with toggleable quick-react
+/// buttons, and posts styled in owning identity vs muted contact colours.
 fn board_thread(
     snap: &Snapshot,
     subnet: &str,
@@ -1166,18 +1582,33 @@ fn board_thread(
     now: u64,
 ) -> String {
     let s = snap.subnets.iter().find(|s| s.id == subnet);
-    let mine = s.map_or("--rule", |s| token(&s.colour));
+    let mine = s.map_or("--rule", |s| token_in(&snap.palette, &s.colour));
+    let by = s.map_or_else(|| hex(&snap.me), |s| s.by.clone());
+    // First pass: fold reaction posts out of the visible bubble stream into per-target counts.
+    let mut react_state: std::collections::BTreeMap<(String, String, String), bool> =
+        std::collections::BTreeMap::new();
+    let mut visible: Vec<&rhtn_model::BoardPost> = Vec::new();
+    for p in posts {
+        let decoded = rhtn_ffi::shell::rich::decode_rich_body(p.text.clone());
+        if let Some(r) = decoded.react {
+            react_state.insert((r.target, r.emoji, hex(&p.writer)), r.on);
+        } else {
+            visible.push(p);
+        }
+    }
     let mut out = format!(
-        "<header class=\"bar\"><button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹\
+        "<header class=\"bar pinned\"><button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹\
          </button><h1>{}</h1></header>\n<p class=\"sub\">{}</p>\n<div id=\"messages\">\n",
         escape(title.unwrap_or("Thread started outside your reach")),
         escape(&s.map(subnet_name).unwrap_or_else(|| short(subnet)))
     );
-    if posts.is_empty() {
+    if visible.is_empty() {
         out.push_str("<p class=\"sub\">Nothing of this thread is held.</p>\n");
     }
-    for p in posts {
+    for p in visible {
         let writer = hex(&p.writer);
+        let post_id = hex(&p.hash);
+        let thread_id = hex(&p.thread);
         // the name this key holds for them, else the one the post carried
         let known = snap.name_of(&writer);
         let name = match &p.alias {
@@ -1187,19 +1618,54 @@ fn board_thread(
         let style = if p.mine {
             format!("border-color: var({mine})")
         } else {
-            format!(
-                "background: color-mix(in srgb, var({}) {BUBBLE_SHARE}%, var(--ground))",
-                token(person_colour(None, &writer))
-            )
+            let ct = contact_token_in(
+                &snap.palette,
+                person_colour_in(&snap.palette, None, &writer),
+            );
+            format!("background: color-mix(in srgb, var({ct}) {BUBBLE_SHARE}%, var(--ground))")
         };
+        // Aggregate active reactions for this post
+        let mut counts: std::collections::BTreeMap<String, (usize, bool)> =
+            std::collections::BTreeMap::new();
+        for ((target, emoji, who), on) in &react_state {
+            if *on && *target == post_id {
+                let entry = counts.entry(emoji.clone()).or_insert((0, false));
+                entry.0 += 1;
+                if *who == by {
+                    entry.1 = true;
+                }
+            }
+        }
+        let mut pills = String::from("<div class=\"reactions\">");
+        for (emoji, (cnt, mine_react)) in &counts {
+            pills.push_str(&format!(
+                "<button type=\"button\" class=\"react-pill{}\" data-subnet=\"{subnet}\" \
+                 data-thread=\"{thread_id}\" data-react-target=\"{post_id}\" \
+                 data-react-emoji=\"{}\" data-react-on=\"{}\">{} {cnt}</button>",
+                if *mine_react { " mine" } else { "" },
+                escape(emoji),
+                if *mine_react { "0" } else { "1" },
+                escape(emoji),
+            ));
+        }
+        for quick in ["👍", "❤️", "😂"] {
+            if !counts.contains_key(quick) {
+                pills.push_str(&format!(
+                    "<button type=\"button\" class=\"quick-react\" data-subnet=\"{subnet}\" \
+                     data-thread=\"{thread_id}\" data-react-target=\"{post_id}\" \
+                     data-react-emoji=\"{quick}\" data-react-on=\"1\" title=\"React {quick}\">{quick}</button>"
+                ));
+            }
+        }
+        pills.push_str("</div>");
         out.push_str(&format!(
             "<div class=\"said{}\" style=\"{style}\"><small><b>{}</b> · {} · {}</small>\
-             <p>{}</p></div>\n",
+             {}{pills}</div>\n",
             if p.mine { " mine" } else { "" },
             escape(&name),
             reach(p.up, p.down),
             ago(now, p.written_at),
-            escape(&p.text)
+            render_rich_body(&p.text, &by),
         ));
     }
     out.push_str("</div>");
@@ -1210,7 +1676,7 @@ fn board_thread(
 fn board_new(snap: &Snapshot, subnet: &str) -> String {
     let s = snap.subnets.iter().find(|s| s.id == subnet);
     format!(
-        "<header class=\"bar\"><button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹\
+        "<header class=\"bar pinned\"><button class=\"back\" data-act=\"back\" aria-label=\"Back\">‹\
          </button><h1>New thread</h1></header>\n<p class=\"sub\">On the board of {}. It reaches \
          the levels you set above you, with each one's direct subordinates, and the levels you \
          set below you.</p>",
@@ -1218,21 +1684,62 @@ fn board_new(snap: &Snapshot, subnet: &str) -> String {
     )
 }
 
-/// **A subnet's options**: what this key is there, as the phone's say it.
-///
-/// **As the phone's** [author, 2026-11-23: *"Subnet authority screen and
-/// renaming should carry over"*]: the authority row, the downline, and for
-/// the root the subnet's name. **A paired desktop shows what it cannot
-/// sign** and leaves the act to the phone, since it signs nothing (design
-/// §23.3).
+/// **A subnet's options**: pinned russet header, per-subnet alias, Authority
+/// section (patronage date + Leave this subnet), Members & downline list,
+/// operator node door, and root subnet renaming.
 fn subnet_options(snap: &Snapshot, id: &str) -> String {
     let s = snap.subnets.iter().find(|s| s.id == id);
-    let mut out = bar(&s.map(subnet_name).unwrap_or_else(|| short(id)), true, None);
+    let sub_label = s.map(subnet_name).unwrap_or_else(|| short(id));
+    let mut out = bar(&sub_label, true, None);
+    // 2D: Your alias in <subnet>
+    let current_alias = s
+        .and_then(|s| s.own_alias.as_deref())
+        .or(snap.default_alias.as_deref())
+        .unwrap_or("");
+    out.push_str(&format!("<h2>Your alias in {}</h2>\n", escape(&sub_label)));
+    match snap.device {
+        Device::Restored => {
+            out.push_str(&format!(
+                "<div class=\"inline-form\">\
+                 <input id=\"subnet-own-alias\" data-subnet=\"{id}\" value=\"{}\" \
+                 placeholder=\"your alias in this subnet\" autocomplete=\"off\">\
+                 <button id=\"save-subnet-alias\" type=\"button\">Save</button></div>\n",
+                escape(current_alias),
+            ));
+        }
+        Device::Paired { .. } => {
+            out.push_str(&format!(
+                "<p class=\"sub\">{} (update on your phone to publish a signed profile change)</p>\n",
+                if current_alias.is_empty() {
+                    "Not set".to_string()
+                } else {
+                    escape(current_alias)
+                }
+            ));
+        }
+    }
+    // 2D: Authority section
+    out.push_str("<h2>Authority</h2>\n");
+    if let Some(row_s) = s.filter(|s| s.has_patron) {
+        let patron = row_s.patron_alias.as_deref().unwrap_or("your patron");
+        let since = row_s
+            .adopted_at
+            .filter(|t| *t > 0)
+            .map(|t| format!(" since {}", format_adoption_date(t)))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "<p>You are a client of <b>{}</b> in <b>{}</b>{since}.</p>\n",
+            escape(patron),
+            escape(&sub_label),
+        ));
+    }
     out.push_str(&row(
-        "Authority — who you are under, and what leaving costs",
-        "every line this key holds, not this subnet's alone; choose one for the cost of ending it",
+        "Leave this subnet — authority & cost of leaving",
+        "review every patronage line this key holds and what ending one costs",
         "data-go=\"authority\"",
     ));
+    // 2D: Members & downline
+    out.push_str("<h2>Members &amp; downline</h2>\n");
     out.push_str(&format!(
         "<p>{}</p>\n",
         escape(
@@ -1240,6 +1747,23 @@ fn subnet_options(snap: &Snapshot, id: &str) -> String {
                 .unwrap_or_else(|| "Your standing here has not been read yet.".into())
         )
     ));
+    let mut members: Vec<&Person> = snap
+        .people
+        .iter()
+        .filter(|p| p.subnet.as_deref() == Some(sub_label.as_str()))
+        .collect();
+    members.sort_by_key(|p| match p.offset {
+        Some(o) if o < 0 => (0, o.abs()), // downline first
+        Some(o) if o > 0 => (1, o),       // upline second
+        _ => (2, 0),                      // horizon members
+    });
+    if !members.is_empty() {
+        out.push_str("<div class=\"talks\">\n");
+        for p in members {
+            out.push_str(&card(snap, &p.by, &p.key, false));
+        }
+        out.push_str("</div>\n");
+    }
     // **the instance it runs, administered here on a restored desktop**
     // [author, 2026-11-26]; a paired one derives no key for the machine
     if let Some(s) = s.filter(|s| s.operates) {
@@ -1329,14 +1853,19 @@ fn identities(snap: &Snapshot) -> String {
     out
 }
 
-/// What the options offer for a board's pool, in megabytes, as the
-/// phone's do.
-pub const POOL_CHOICES: [u64; 5] = [10, 25, 50, 100, 250];
+/// What the options offer for a board's pool, in megabytes (superset of
+/// desktop & mobile bounds: 10 MB, 25 MB, 50 MB, 100 MB, 200 MB, 1 GB).
+pub const POOL_CHOICES: [u64; 6] = [10, 25, 50, 100, 200, 1024];
 
-/// A pool's bound as the options show it: whole megabytes.
+/// A pool's bound as the options show it: whole megabytes or gigabytes.
 #[must_use]
 pub fn pool_name(bytes: u64) -> String {
-    format!("{} MB", bytes / (1024 * 1024))
+    let mb = bytes / (1024 * 1024);
+    if mb >= 1024 && mb.is_multiple_of(1024) {
+        format!("{} GB", mb / 1024)
+    } else {
+        format!("{mb} MB")
+    }
 }
 
 /// **How much each subnet's board keeps here**, the person's to set
@@ -1359,15 +1888,15 @@ fn pool(snap: &Snapshot) -> String {
     out
 }
 
-/// **The colour of the identity in focus**, chosen from the palette by
-/// name, as the phone's options offer it.
+/// **The colour of the identity in focus**, chosen from the active 24-hue
+/// palette by name.
 fn colour(snap: &Snapshot) -> String {
     let mut out = bar("Color", true, None);
-    for (name, token) in PALETTE {
+    for (name, tok) in palette_for(&snap.palette) {
         out.push_str(&format!(
             "<button class=\"row\" data-colour=\"{name}\"><span><i class=\"swatch\" \
-             style=\"background: var({token})\"></i>{}{name}</span></button>\n",
-            if snap.colour == name { "● " } else { "" }
+             style=\"background: var({tok})\"></i>{}{name}</span></button>\n",
+            if snap.colour == *name { "● " } else { "" }
         ));
     }
     out
@@ -1443,7 +1972,7 @@ fn launchers(rows: &[ResourceRow], by: &str) -> String {
     if rows.is_empty() {
         return String::new();
     }
-    let mut out = String::from("<div class=\"cards\">\n");
+    let mut out = String::from("<div class=\"cards-wrap\"><div class=\"cards\">\n");
     for r in rows {
         let face = match &r.icon {
             Some((format, bytes)) => format!(
@@ -1467,7 +1996,7 @@ fn launchers(rows: &[ResourceRow], by: &str) -> String {
             count(r.unseen),
         ));
     }
-    out.push_str("</div>");
+    out.push_str("</div></div>");
     out
 }
 
@@ -1489,10 +2018,157 @@ fn said(n: u32) -> String {
     }
 }
 
-/// **This person's options**, as the phone's lists them, less what only a
-/// phone does — another device, a desktop, the identities it holds — and
-/// with what this desktop is.
+/// **User Options** (`Robot/ui-pass-spec.md` §2E): pinned russet header,
+/// display name, global 24-hue palette radio buttons, inline 6×4 swatch grid,
+/// backup status & export, colour-outlined Serving node and Nodes you run
+/// status blocks, board storage, and desktop device details.
 fn options(snap: &Snapshot) -> String {
+    let who = snap.who();
+    let me_hex = hex(&snap.me);
+    let active_tok = token_in(&snap.palette, &snap.colour);
+    let mut out = bar("User Options", true, None);
+
+    // 1. Display name
+    out.push_str("<div class=\"section-divider\">Display name</div>\n");
+    let alias_val = snap.default_alias.as_deref().unwrap_or("");
+    match snap.device {
+        Device::Restored => {
+            out.push_str(&format!(
+                "<div class=\"inline-form\">\
+                 <input id=\"default-alias\" value=\"{}\" placeholder=\"a name\" autocomplete=\"off\">\
+                 <button id=\"save-alias\" type=\"button\">Save</button></div>\n",
+                escape(alias_val),
+            ));
+        }
+        Device::Paired { .. } => {
+            out.push_str(&format!(
+                "<p class=\"sub\">{}</p>\n",
+                if alias_val.is_empty() {
+                    "Not set".to_string()
+                } else {
+                    escape(alias_val)
+                }
+            ));
+        }
+    }
+
+    // 2. Color palette (global, inline radio buttons)
+    // AUTHOR COPY [author, 2026-12-03]
+    out.push_str("<div class=\"section-divider\">Color palette</div>\n");
+    out.push_str(&format!(
+        "<p class=\"sub\">This color indicates subnets, chats, and actions which will be taken as \
+         {} as opposed to any others you may be using on this device.</p>\n",
+        escape(&who),
+    ));
+    out.push_str(&format!(
+        "<div class=\"palette-radios\">\
+         <label><input type=\"radio\" name=\"palette-mode\" value=\"standard\"{}> Standard</label>\
+         <label><input type=\"radio\" name=\"palette-mode\" value=\"colourblind\"{}> Colorblind-friendly</label>\
+         </div>\n",
+        if snap.palette != "colourblind" {
+            " checked"
+        } else {
+            ""
+        },
+        if snap.palette == "colourblind" {
+            " checked"
+        } else {
+            ""
+        },
+    ));
+
+    // 3. Color — inline 6x4 swatch grid + row link to Place::Colour
+    out.push_str(&row("Color", &snap.colour, "data-go=\"colour\""));
+    out.push_str("<div class=\"swatch-grid\">\n");
+    for (name, tok) in palette_for(&snap.palette) {
+        let active = if snap.colour == *name { " active" } else { "" };
+        out.push_str(&format!(
+            "<button type=\"button\" class=\"swatch-tile{active}\" data-colour=\"{name}\" \
+             title=\"{name}\" aria-label=\"{name}\" style=\"background: var({tok})\"></button>\n"
+        ));
+    }
+    out.push_str("</div>\n");
+
+    // 4. Backup (restored desktops)
+    if snap.device == Device::Restored {
+        out.push_str("<div class=\"section-divider\">Backup</div>\n");
+        let age_line = match snap.backup_at {
+            None => "You have no prior backups".to_string(),
+            Some(ts) => {
+                let days = snap.now.saturating_sub(ts) / 86_400;
+                format!(
+                    "Your most recent backup was taken {days} {} ago",
+                    if days == 1 { "day" } else { "days" }
+                )
+            }
+        };
+        out.push_str(&format!(
+            "<p class=\"sub\">{age_line}</p>\n\
+             <p><button type=\"button\" data-export-backup=\"1\">Make a backup</button></p>\n"
+        ));
+    }
+
+    // 5. Serving node (colour-outlined status blocks, max 3 visible scrollable)
+    out.push_str("<div class=\"section-divider\">Serving node</div>\n");
+    let my_subnets: Vec<&SubnetRow> = snap.subnets.iter().filter(|s| s.by == me_hex).collect();
+    if !my_subnets.is_empty() && my_subnets.iter().any(|s| !s.serving_status.is_empty()) {
+        out.push_str("<div class=\"node-list\">\n");
+        for s in &my_subnets {
+            if !s.serving_status.is_empty() {
+                out.push_str(&format!(
+                    "<button class=\"node-block\" data-go=\"node\" \
+                     style=\"border-color: var({active_tok})\">{}</button>\n",
+                    escape(&s.serving_status)
+                ));
+            }
+        }
+        out.push_str("</div>\n");
+    }
+    out.push_str(&row("Serving node", &snap.connection, "data-go=\"node\""));
+
+    // 6. Nodes you run as <who>
+    out.push_str(&format!(
+        "<div class=\"section-divider\">Nodes you run as {}</div>\n",
+        escape(&who)
+    ));
+    if !snap.operated_nodes.is_empty() {
+        out.push_str("<div class=\"node-list\">\n");
+        for n in &snap.operated_nodes {
+            out.push_str(&format!(
+                "<button class=\"node-block\" data-administer=\"{}\" \
+                 style=\"border-color: var({active_tok})\">{}</button>\n",
+                escape(&n.by),
+                escape(&n.status)
+            ));
+        }
+        out.push_str("</div>\n");
+    }
+    out.push_str(&row(
+        "Nodes you run",
+        &match snap.subnets.iter().filter(|s| s.operates).count() {
+            0 => "none yet; launch one at a provider".to_string(),
+            1 => "one, administered from here".to_string(),
+            n => format!("{n}, administered from here"),
+        },
+        "data-go=\"instances\"",
+    ));
+    out.push_str(&row(
+        "Enroll an existing unattached node or launch a fresh node at a provider",
+        "configure a cloud provider token, generate a self-hosted setup script, or manage your nodes",
+        "data-act=\"launch\"",
+    ));
+
+    // 7. Board storage
+    out.push_str(&row(
+        "Board storage",
+        &format!(
+            "{} on this desktop for each subnet's board, oldest posts out first",
+            pool_name(snap.pool)
+        ),
+        "data-go=\"pool\"",
+    ));
+
+    // 8. This desktop & pairing/archive import
     let (said, dataset) = match &snap.device {
         Device::Paired { days, dataset } => (
             format!(
@@ -1516,33 +2192,10 @@ fn options(snap: &Snapshot) -> String {
             "",
         ),
     };
-    format!(
-        "{}{}{}{}{}<h2>This desktop</h2>\n<p class=\"sub\">{}</p>\n{dataset}\n\
-         <p class=\"sub mono\">{}</p>\n{}",
-        bar("Options", true, None),
-        row("Serving node", &snap.connection, "data-go=\"node\""),
-        row(
-            "Nodes you run",
-            &match snap.subnets.iter().filter(|s| s.operates).count() {
-                0 => "none yet; launch one at a provider".to_string(),
-                1 => "one, administered from here".to_string(),
-                n => format!("{n}, administered from here"),
-            },
-            "data-go=\"instances\""
-        ),
-        row("Color", &snap.colour, "data-go=\"colour\""),
-        row(
-            "Board storage",
-            &format!(
-                "{} on this desktop for each subnet's board, oldest posts out first",
-                pool_name(snap.pool)
-            ),
-            "data-go=\"pool\""
-        ),
+    out.push_str(&format!(
+        "<div class=\"section-divider\">This desktop</div>\n\
+         <p class=\"sub\">{}</p>\n{dataset}\n<p class=\"sub mono\">{me_hex}</p>\n{}",
         escape(&said),
-        hex(&snap.me),
-        // **a paired desktop renews its run by pairing again**, on the
-        // directory it holds [author, 2026-11-27]
         if snap.device == Device::Restored {
             BACKUP.to_string()
         } else {
@@ -1552,7 +2205,8 @@ fn options(snap: &Snapshot) -> String {
                 "data-pair-again=\"1\"",
             )
         }
-    )
+    ));
+    out
 }
 
 /// **The serving node**, as the phone's attach screen has it: where this
@@ -1629,6 +2283,12 @@ mod tests {
             name: Some("Ann <A>".into()),
             device: Device::Restored,
             colour: "Teal".into(),
+            palette: "standard".into(),
+            default_alias: Some("Ann <A>".into()),
+            backup_at: None,
+            now: 1_700_000_000,
+            feed: Vec::new(),
+            operated_nodes: Vec::new(),
             pool: rhtn_ffi::native::POOL_BYTES as u64,
             held: vec![Holder {
                 by: "ab".repeat(32),
@@ -1646,6 +2306,11 @@ mod tests {
                 by: "ab".repeat(32),
                 colour: "Teal".into(),
                 operates: false,
+                patron_alias: None,
+                has_patron: false,
+                adopted_at: None,
+                own_alias: None,
+                serving_status: String::new(),
             }],
             people: vec![
                 Person {
@@ -1762,11 +2427,11 @@ mod tests {
         assert!(r.contains("aria-label=\"Mirror &lt;Manse&gt;, you run a node here, 3 unseen\""));
         assert!(r.contains("<sup>3</sup>") && r.contains("var(--rail-gold)"));
         assert!(!r.contains("<polygon"), "a circlet has no points");
-        assert!(r.contains("data-go=\"direct\"") && !r.contains("meet"));
+        assert!(r.contains("data-go=\"direct\"") && r.contains(">Msg.<") && !r.contains("meet"));
         assert!(!r.contains("options") && !r.contains("Options"));
         assert!(
             rail(&s, &Place::Thread("33".repeat(32)))
-                .contains("class=\"orb here\" data-go=\"direct\"")
+                .contains("class=\"orb dm here\" data-go=\"direct\"")
         );
         let f = foot(&s);
         assert!(f.contains("data-go=\"options\"") && f.contains(">A&lt;</a>"));
@@ -1887,13 +2552,14 @@ mod tests {
             text: "hi".into(),
             delivery: Delivery::Sent,
             reason: None,
+            at: 0,
         };
         let p = page(
             &s,
             &Place::Thread(carol.clone()),
             &Body::Thread(vec![said(false), said(true)], false),
         );
-        assert!(p.contains("color-mix(in srgb, var(--identity-pink) 28%, var(--ground))"));
+        assert!(p.contains("color-mix(in srgb, var(--contact-pink) 28%, var(--ground))"));
         assert!(p.contains("class=\"said mine\" style=\"border-color: var(--identity-teal)\""));
         assert!(p.contains("id=\"compose\""));
         // **a sender that could not be attributed is not answered**
@@ -1929,6 +2595,7 @@ mod tests {
                 text: "<script>x</script>".into(),
                 delivery: Delivery::Sent,
                 reason: None,
+                at: 1_700_000_000,
             },
             Message {
                 id: 40,
@@ -1937,6 +2604,7 @@ mod tests {
                 text: "hi".into(),
                 delivery: Delivery::Unsent,
                 reason: Some("no session".into()),
+                at: 1_700_000_060,
             },
         ];
         let p = page(
@@ -2001,7 +2669,7 @@ mod tests {
         );
         // the name leads to the subnet's options, which say the rank
         assert!(p.contains(&format!(
-            "<a data-go=\"subnet-options:{id}\">Mirror &lt;Manse&gt;</a>"
+            "<a data-go=\"subnet-options:{id}\">Mirror &lt;Manse&gt;"
         )));
         assert!(!p.contains("Its operator."));
         assert!(page(&s, &Place::SubnetOptions(id), &Body::Plain).contains("Its operator."));
@@ -2319,14 +2987,17 @@ mod tests {
     fn a_subnets_page_lists_its_board_beside_its_launchers() {
         let s = snap();
         let id = "22".repeat(32);
-        // nothing held yet: the way to begin a thread, and that it is empty
+        // nothing held yet: compact New thread card (no "Board" heading), and that it is empty
         let empty = page(
             &s,
             &Place::Subnet(id.clone()),
             &Body::Launchers(Vec::new(), BoardList::default()),
         );
-        assert!(empty.contains("<h2>Board</h2>"));
-        assert!(empty.contains(&format!("data-go=\"board-new:{id}\"")));
+        assert!(!empty.contains("<h2>Board</h2>"));
+        assert!(
+            empty.contains("class=\"new-thread\"")
+                && empty.contains(&format!("data-go=\"board-new:{id}\""))
+        );
         assert!(empty.contains("Nothing posted yet"));
         // a thread heads the list by its title, wearing what is unread and
         // leading to itself
@@ -2421,5 +3092,109 @@ mod tests {
         assert_eq!(ago(100 + 7_200, 100), "2 h ago");
         assert_eq!(ago(100 + 3 * 86_400, 100), "3 d ago");
         assert_eq!(ago(100, 900), "just now", "a clock behind the writer's");
+    }
+
+    #[test]
+    fn ux_pass_palettes_prd04_home_feed_timestamps_and_rich_reactions() {
+        let mut s = snap();
+        s.subnets[0].has_patron = true;
+        s.subnets[0].patron_alias = Some("Elena".into());
+        // single patron -> yellow '!' orb appears beneath the subnet orb
+        let r = rail(&s, &Place::Home);
+        assert!(r.contains("class=\"orb alert\" data-prd04=\"1\""), "{r}");
+        // colourblind palette activates data-palette attribute & 24-hue swatch grid
+        s.palette = "colourblind".into();
+        s.colour = "Cobalt".into();
+        let o = page(&s, &Place::Options, &Body::Plain);
+        assert!(o.contains("data-palette=\"colourblind\""));
+        assert!(o.contains("class=\"swatch-grid\""));
+        assert_eq!(o.matches("class=\"swatch-tile").count(), 24);
+        // Home feed + 7-day backup cooldown
+        s.feed.push(FeedItem {
+            by: "ab".repeat(32),
+            colour: "Cobalt".into(),
+            title: "Carol".into(),
+            subtitle: "hello there".into(),
+            go: format!("thread:{}", "33".repeat(32)),
+            unseen: 2,
+            at: s.now,
+        });
+        let h0 = page(&s, &Place::Home, &Body::Plain);
+        assert!(h0.contains("Make a Backup") && h0.contains("hello there"));
+        s.backup_at = Some(s.now - 2 * 86_400);
+        let h_cool = page(&s, &Place::Home, &Body::Plain);
+        assert!(!h_cool.contains("Make a Backup") && !h_cool.contains("Refresh your Backup"));
+        s.backup_at = Some(s.now - 8 * 86_400);
+        assert!(page(&s, &Place::Home, &Body::Plain).contains("Refresh your Backup"));
+        // 2C header uses "<patron>'s <subnet>" and crown-gold divider
+        let sub = page(
+            &s,
+            &Place::Subnet("22".repeat(32)),
+            &Body::Launchers(
+                vec![ResourceRow {
+                    instance: "Commons".into(),
+                    node: "55".repeat(32),
+                    resource: "66".repeat(32),
+                    unseen: 0,
+                    icon: None,
+                }],
+                BoardList::default(),
+            ),
+        );
+        assert!(sub.contains("Elena's Mirror &lt;Manse&gt;"));
+        assert!(sub.contains("class=\"crown-divider\""));
+        // 3B DM date dividers & rich link preview
+        let rich_msg = rhtn_ffi::shell::rich::encode_rich_body(rhtn_ffi::shell::rich::RichBody {
+            text: "Check this out".into(),
+            preview: Some(rhtn_ffi::shell::rich::LinkPreview {
+                url: "https://example.org".into(),
+                title: "Example".into(),
+                description: "Summary".into(),
+                thumb_b64: None,
+            }),
+            ..Default::default()
+        });
+        let t = page(
+            &s,
+            &Place::Thread("33".repeat(32)),
+            &Body::Thread(
+                vec![Message {
+                    id: 1,
+                    mine: false,
+                    who: "Carol".into(),
+                    text: rich_msg,
+                    delivery: Delivery::Sent,
+                    reason: None,
+                    at: s.now as i64,
+                }],
+                false,
+            ),
+        );
+        assert!(t.contains("class=\"date-sep\">Today</div>"));
+        assert!(t.contains("class=\"link-preview\"") && t.contains("<b>Example</b>"));
+        // 3C board reaction folding
+        let target_hash = [1u8; 32];
+        let react_text = rhtn_ffi::shell::rich::encode_rich_body(rhtn_ffi::shell::rich::RichBody {
+            text: String::new(),
+            react: Some(rhtn_ffi::shell::rich::Reaction {
+                target: hex(&target_hash),
+                emoji: "🎉".into(),
+                on: true,
+            }),
+            ..Default::default()
+        });
+        let b = page(
+            &s,
+            &Place::Board("22".repeat(32), "44".repeat(32)),
+            &Body::Board {
+                title: Some("Topic".into()),
+                posts: vec![
+                    a_post(false, Some("Carol"), "Hello board", 1_000),
+                    a_post(true, None, &react_text, 1_010),
+                ],
+                now: 1_060,
+            },
+        );
+        assert!(b.contains("🎉 1") && !b.contains("fn1:"));
     }
 }

@@ -142,20 +142,73 @@ pub fn paired_again(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// **Where the global colour palette choice is kept** (`standard` or
+/// `colourblind`), applying across all identities and contacts on this desktop.
+pub const PALETTE_CHOICE: &str = "palette";
+
+/// Read the active palette mode (`"standard"` or `"colourblind"`).
+pub fn palette_of(dir: &Path) -> String {
+    match std::fs::read_to_string(dir.join(PALETTE_CHOICE))
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("colourblind") => "colourblind".to_string(),
+        _ => "standard".to_string(),
+    }
+}
+
+/// Persist the global palette mode (`"standard"` or `"colourblind"`).
+pub fn keep_palette(dir: &Path, mode: &str) -> Result<(), String> {
+    let val = if mode == "colourblind" {
+        "colourblind"
+    } else {
+        "standard"
+    };
+    crate::platform::write_whole(&dir.join(PALETTE_CHOICE), val.as_bytes())
+        .map_err(|e| format!("{PALETTE_CHOICE}: {e}"))
+}
+
+/// **Where each identity's last backup timestamp (Unix seconds) is kept**,
+/// powering Home's 7-day backup reminder cooldown and User Options' backup age.
+pub const BACKUP_AT: &str = "backup-at.json";
+
+/// Unix timestamp of `me`'s most recent exported backup on this desktop, if any.
+pub fn backup_at(dir: &Path, me: &[u8]) -> Option<u64> {
+    std::fs::read(dir.join(BACKUP_AT))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|v| v.get(hex(me)).and_then(serde_json::Value::as_u64))
+}
+
+/// Record `now` (Unix seconds) as the timestamp of `me`'s latest backup.
+pub fn keep_backup_at(dir: &Path, me: &[u8], now: u64) -> Result<(), String> {
+    let mut v: serde_json::Value = std::fs::read(dir.join(BACKUP_AT))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    v[hex(me)] = serde_json::Value::from(now);
+    crate::platform::write_whole(&dir.join(BACKUP_AT), v.to_string().as_bytes())
+        .map_err(|e| format!("{BACKUP_AT}: {e}"))
+}
+
 /// **Where each identity's colour is kept** [author, 2026-11-12], by its
 /// keyhash in hex: a choice of this device's, beside what it keeps to start.
 pub const COLOURS: &str = "colours.json";
 
 /// **The colour `me` wears here**: the one chosen on this device, else the
-/// palette's first, which is what the phone gives a device's first
+/// active palette's first, which is what the phone gives a device's first
 /// identity.
 pub fn colour_of(dir: &Path, me: &[u8]) -> String {
+    let mode = palette_of(dir);
+    let pal = crate::screens::palette_for(&mode);
     std::fs::read(dir.join(COLOURS))
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v.get(hex(me)).and_then(|c| c.as_str().map(String::from)))
-        .filter(|c| crate::screens::PALETTE.iter().any(|(n, _)| n == c))
-        .unwrap_or_else(|| crate::screens::PALETTE[0].0.to_string())
+        .filter(|c| pal.iter().any(|(n, _)| n == c))
+        .unwrap_or_else(|| pal[0].0.to_string())
 }
 
 /// Keep `name` as the colour `me` wears here, whole or not at all.
@@ -242,6 +295,10 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     Some(match path.trim_start_matches('/') {
         "tokens.css" => ("text/css", include_bytes!("../ui/tokens.css")),
+        "fn_crown.png" => (
+            "image/png",
+            include_bytes!("../../mobile/android/app/src/main/res/drawable-nodpi/fn_crown.png"),
+        ),
         "fonts/geist.ttf" => ("font/ttf", include_bytes!("../../brand/res/font/geist.ttf")),
         "fonts/geist_italic.ttf" => (
             "font/ttf",
@@ -266,20 +323,22 @@ pub fn pair_page(code_svg: &str) -> String {
     shell(
         "Set up this desktop",
         &format!(
-            "<h1>Pair this desktop with your phone</h1>\n\
-             <p class=\"sub\">On the phone, open the identity's settings and choose \
-             <b>A desktop of this identity</b>, then point its camera at this code. \
-             The desktop becomes a device of that identity: it can read everything \
+            "<div class=\"setup-head\"><img class=\"crown\" src=\"fn_crown.png\" alt=\"FuerosNet\">\
+             <h1>Pair this desktop with your phone</h1></div>\n\
+             <p class=\"sub\">On your phone, open <b>User Options</b> and choose \
+             <b>Pair a new device to this identity</b>, then point its camera at this code. \
+             This desktop becomes a paired device of that identity: it can read everything \
              and sign nothing.</p>\n\
              <figure class=\"code\">{code_svg}</figure>\n\
-             <p class=\"sub\">Both devices must be on the same local network. The code is \
-             good until this window closes.</p>\n\
-             <h2>Or restore it from your phrase</h2>\n\
-             <p class=\"sub\">Where the phone and this desktop never share a network. The \
-             desktop then holds the identity as the phone does and can sign as it; it knows \
-             only the nodes you introduce it to, and receives what they serve from now on.</p>\n\
+             <p class=\"sub\">Both devices must be on the same local network. The code stays \
+             valid until this window closes.</p>\n\
+             <h2>Or restore from a seed phrase</h2>\n\
+             <p class=\"sub\">The 24 words, in order. Restoring holds the identity on this \
+             desktop so it can sign directly; it knows only the nodes you introduce it to, \
+             and your transaction history can be imported from a backup file.</p>\n\
              <textarea id=\"phrase\" rows=\"4\" autocomplete=\"off\" autocapitalize=\"off\" \
-             spellcheck=\"false\" placeholder=\"the twenty-four words\"></textarea>\n\
+             spellcheck=\"false\" placeholder=\"word word word …\"></textarea>\n\
+             <div id=\"phrase-count\" class=\"sub\" style=\"margin-top:.25rem\">0 / 24 words</div>\n\
              <p><button id=\"restore\">Restore</button></p>"
         ),
     )
@@ -298,14 +357,15 @@ pub fn pair_again_page(code_svg: &str, ended: bool) -> String {
     shell(
         "Pair this desktop again",
         &format!(
-            "<h1>Pair this desktop again</h1>\n\
-             <p class=\"sub\">{why} On the phone, open the identity's settings and choose \
-             <b>A desktop of this identity</b>, then point its camera at this code. \
-             Everything this desktop holds is kept: its conversations, its choices and \
+            "<div class=\"setup-head\"><img class=\"crown\" src=\"fn_crown.png\" alt=\"FuerosNet\">\
+             <h1>Pair this desktop again</h1></div>\n\
+             <p class=\"sub\">{why} On your phone, open <b>User Options</b> and choose \
+             <b>Pair a new device to this identity</b>, then point its camera at this code. \
+             Everything this desktop holds is kept: its conversations, its choices, and \
              what came across before. It presents a new key under the new run.</p>\n\
              <figure class=\"code\">{code_svg}</figure>\n\
-             <p class=\"sub\">Both devices must be on the same local network. The code is \
-             good until this window closes.</p>"
+             <p class=\"sub\">Both devices must be on the same local network. The code stays \
+             valid until this window closes.</p>"
         ),
     )
 }
@@ -368,12 +428,30 @@ pub fn stopped_page(why: &str) -> String {
 /// A page in the shared look, with the line the shell writes into and the
 /// question it asks.
 pub(crate) fn shell(title: &str, body: &str) -> String {
+    shell_with(title, "standard", body)
+}
+
+/// A page in the shared look under the chosen global colour palette
+/// (`"standard"` or `"colourblind"`).
+pub(crate) fn shell_with(title: &str, palette: &str, body: &str) -> String {
+    let attr = if palette == "colourblind" {
+        " data-palette=\"colourblind\""
+    } else {
+        ""
+    };
     format!(
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n\
+        "<!doctype html>\n<html lang=\"en\"{attr}><head><meta charset=\"utf-8\">\n\
          <title>{}</title>\n<link rel=\"stylesheet\" href=\"tokens.css\">\n\
          <style>\n{STYLE}\n</style></head><body>\n{body}\n\
          <div id=\"ask\" hidden><p></p><button data-yes=\"1\">Yes</button>\
          <button data-yes=\"0\">No</button></div>\n\
+         <div id=\"prd04-modal\" class=\"modal\" hidden><div class=\"modal-box\">\
+         <h3>Single patron connection</h3>\
+         <p>You are currently connected to FuerosNet through a single patron. This means that \
+         your reachability and view of the network flow through a single person and his \
+         infrastructure. Consider a second adoption to strengthen your connection to the \
+         network as a whole.</p>\
+         <p><button id=\"prd04-close\">OK</button></p></div></div>\n\
          <pre id=\"said\"></pre>\n<script>\n{SCRIPT}\n</script></body></html>\n",
         escape(title)
     )
@@ -421,8 +499,11 @@ const STYLE: &str = "body { background: var(--ground); color: var(--ink);\n\
      pre.bad, .bad { color: var(--warn) }\n\
      body:has(#rail) { max-width: none; margin: 0; padding: 0 1.5rem 76px calc(68px + 1.5rem) }\n\
      body:has(header.bar):not(:has(#rail)) { max-width: none; margin: 0; padding: 0 1.5rem 1.5rem }\n\
-     #main > p, #main > ul, #main > h2, #main > label, #main > div:not(.cards),\n\
+     #main > p, #main > ul, #main > h2, #main > label, #main > div:not(.cards):not(.cards-wrap),\n\
        body > #ask, body > #said { max-width: 46rem }\n\
+     .setup-head { display: flex; align-items: center; gap: 14px; margin-bottom: .5rem }\n\
+     .setup-head h1 { margin: 0 }\n\
+     img.crown { width: 52px; height: auto; flex: none }\n\
      #rail { position: fixed; top: 0; bottom: 60px; left: 0; width: 68px; box-sizing: border-box;\n\
        overflow-y: auto; scrollbar-width: none; padding: 10px 0; background: var(--rail);\n\
        display: flex; flex-direction: column; align-items: center }\n\
@@ -431,7 +512,9 @@ const STYLE: &str = "body { background: var(--ground); color: var(--ink);\n\
        margin-bottom: 11px; cursor: pointer; text-decoration: none }\n\
      a.orb svg, a.orb .disc { position: absolute; inset: 0; width: 100%; height: 100% }\n\
      a.orb .disc { display: flex; align-items: center; justify-content: center; border-radius: 50%;\n\
-       background: var(--rail-orb); color: var(--rail-ink); font-weight: 700; font-size: 21px }\n\
+       background: var(--rail-orb); color: var(--rail-ink); font-weight: 700; font-size: 21px; box-sizing: border-box }\n\
+     a.orb.dm .disc { font-size: 16px; border: 2px solid var(--rail-ink) }\n\
+     a.orb.alert .disc { color: var(--rail-alert); font-size: 26px; font-weight: 800; border: 2px solid var(--rail-alert) }\n\
      a.orb:hover .disc { filter: brightness(1.15) }\n\
      a.orb.here .disc { box-shadow: 0 0 0 2px var(--rail-ink) }\n\
      a.orb sup { position: absolute; top: 0; right: 0; margin: 0; background: var(--rail-count);\n\
@@ -446,14 +529,90 @@ const STYLE: &str = "body { background: var(--ground); color: var(--ink);\n\
      #foot a.plate small { font-size: 11px }\n\
      #foot a:hover { filter: brightness(1.15) }\n\
      header.bar { display: flex; align-items: center; padding: 14px 0 10px }\n\
-     header.bar h1 { margin: 0; font-size: 19px; font-weight: 700 }\n\
-     header.bar h1 a { color: inherit; text-decoration: none; cursor: pointer }\n\
+     header.bar.pinned { background: var(--rail); color: var(--rail-ink); margin: 0 -1.5rem 1rem;\n\
+       padding: 12px 1.5rem; box-shadow: 0 1px 0 var(--rail-divider) }\n\
+     header.bar.pinned button.back { color: var(--rail-ink) }\n\
+     header.bar h1 { margin: 0; font-size: 19px; font-weight: 700; flex: 1 }\n\
+     header.bar h1 a { color: inherit; text-decoration: none; cursor: pointer; display: inline-flex;\n\
+       align-items: center; gap: 8px }\n\
+     header.bar h1 a .afford { font-size: 15px; color: var(--muted); font-weight: 400 }\n\
+     header.bar h1 a:hover .afford { color: var(--accent) }\n\
      button.back { background: none; color: var(--ink); font-size: 26px; line-height: 1;\n\
-       padding: 0 14px 2px 0; margin: 0 }\n\
+       padding: 0 14px 2px 0; margin: 0; cursor: pointer }\n\
      button.row { display: block; width: 100%; max-width: 46rem; text-align: left; background: none;\n\
-       color: var(--ink); border-radius: 0; padding: 14px 0; margin: 0; border-bottom: 1px solid var(--rule) }\n\
+       color: var(--ink); border-radius: 0; padding: 14px 0; margin: 0; border-bottom: 1px solid var(--rule); cursor: pointer }\n\
      button.row span { display: block; font-size: 16px }\n\
      button.row small { display: block; color: var(--sub); font-size: 12px; padding-top: 3px }\n\
+     .section-divider { font-size: 13px; font-weight: 700; color: var(--sub); margin: 1.5rem 0 .4rem;\n\
+       text-transform: none; letter-spacing: .01em }\n\
+     .palette-radios { display: flex; gap: 1rem; margin: .4rem 0 1rem; flex-wrap: wrap }\n\
+     .palette-radios label { display: inline-flex; align-items: center; gap: 6px; margin: 0;\n\
+       color: var(--ink); font-size: 14px; cursor: pointer }\n\
+     .palette-radios input { width: auto; margin: 0; accent-color: var(--accent) }\n\
+     .swatch-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px;\n\
+       max-width: 24rem; margin: .5rem 0 1rem }\n\
+     .swatch-tile { height: 34px; border-radius: 8px; border: 2px solid transparent; padding: 0;\n\
+       margin: 0; cursor: pointer; position: relative }\n\
+     .swatch-tile.active { border-color: var(--ink); box-shadow: 0 0 0 2px var(--ground) inset }\n\
+     .node-list { display: flex; flex-direction: column; gap: 8px; max-height: 185px;\n\
+       overflow-y: auto; margin: .4rem 0 .75rem; max-width: 46rem }\n\
+     .node-block { display: block; width: 100%; text-align: left; background: var(--sunken);\n\
+       color: var(--ink); border: 2px solid var(--rule); border-radius: 10px; padding: 10px 12px;\n\
+       margin: 0; font: 12px/1.45 var(--mono); cursor: pointer }\n\
+     .node-block:hover { background: var(--control) }\n\
+     .caution-pinstripe, .danger-pinstripe { display: block; width: 100%; max-width: 46rem;\n\
+       text-align: left; color: var(--rail-ink); font-weight: 600; border-radius: 10px;\n\
+       padding: 12px 14px; margin: .75rem 0; cursor: pointer; border: 1px solid rgba(195,124,0,.45) }\n\
+     .caution-pinstripe { background: repeating-linear-gradient(135deg, #6B4423, #6B4423 12px,\n\
+       rgba(195,124,0,.22) 12px, rgba(195,124,0,.22) 14px) }\n\
+     .danger-pinstripe { background: repeating-linear-gradient(135deg, #5C2224, #5C2224 12px,\n\
+       rgba(195,124,0,.22) 12px, rgba(195,124,0,.22) 14px) }\n\
+     .inline-form { display: flex; gap: 8px; align-items: center; max-width: 46rem; margin: .4rem 0 1rem }\n\
+     .inline-form input { margin: 0; flex: 1; font-family: var(--sans) }\n\
+     .avatar-row { display: flex; align-items: center; gap: 16px; margin: .75rem 0 1rem }\n\
+     .avatar-lg { width: 88px; height: 88px; border-radius: 50%; overflow: hidden; flex: none;\n\
+       display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700;\n\
+       color: var(--rail-ink); background: var(--avatar) }\n\
+     .avatar-lg img { width: 100%; height: 100%; object-fit: cover }\n\
+     .cards-wrap { max-height: 40vh; overflow-y: auto; padding: 2px 2px 6px; margin: .5rem 0 }\n\
+     hr.crown-divider { width: 80%; border: 0; border-top: 1px solid var(--rail-crown-gold);\n\
+       margin: 1rem auto }\n\
+     a.new-thread { display: flex; align-items: center; gap: 10px; max-width: 46rem;\n\
+       background: var(--sunken); border: 1px solid var(--rule); border-radius: 10px;\n\
+       padding: 10px 14px; margin: .5rem 0 .85rem; color: var(--ink); text-decoration: none;\n\
+       font-weight: 600; font-size: 15px; cursor: pointer }\n\
+     a.new-thread:hover { background: var(--control) }\n\
+     a.new-thread .carat { font-weight: 800; font-size: 15px }\n\
+     .home-backup { margin-top: 1.5rem; padding-top: .75rem; border-top: 1px solid var(--rule) }\n\
+     .date-sep { display: flex; align-items: center; gap: 10px; margin: .85rem 0 .45rem;\n\
+       color: var(--sub); font-size: 12px }\n\
+     .date-sep::before, .date-sep::after { content: \"\"; flex: 1; border-top: 1px solid var(--rule) }\n\
+     .link-preview, .resource-card, .file-card { margin-top: .45rem; padding: .55rem .7rem;\n\
+       border-radius: 8px; background: rgba(0,0,0,.18); border: 1px solid var(--rule); font-size: 13px }\n\
+     .link-preview b, .resource-card b, .file-card b { display: block; color: var(--ink) }\n\
+     .link-preview small, .resource-card small, .file-card small { display: block; color: var(--muted) }\n\
+     .link-preview img { max-width: 140px; max-height: 90px; border-radius: 6px; margin-top: .35rem; display: block }\n\
+     .resource-card button { margin-top: .4rem; font-size: 12px; padding: .25rem .6rem }\n\
+     .reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: .35rem }\n\
+     .react-pill { background: var(--chrome); color: var(--ink); border: 1px solid var(--rule);\n\
+       border-radius: 999px; padding: 2px 8px; font-size: 12px; margin: 0; cursor: pointer }\n\
+     .react-pill.mine { border-color: var(--accent) }\n\
+     .quick-react { opacity: .65; font-size: 12px; background: none; color: var(--muted);\n\
+       padding: 1px 5px; margin: 0; cursor: pointer }\n\
+     .quick-react:hover { opacity: 1; color: var(--ink) }\n\
+     .compose-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: .35rem 0 }\n\
+     .emoji-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; background: var(--sunken);\n\
+       border: 1px solid var(--rule); border-radius: 8px; margin-bottom: .4rem }\n\
+     .emoji-bar button { background: none; color: var(--ink); padding: 3px 6px; margin: 0;\n\
+       font-size: 16px; cursor: pointer }\n\
+     .emoji-bar button:hover { background: var(--control) }\n\
+     .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex;\n\
+       align-items: center; justify-content: center; z-index: 40; padding: 1.5rem }\n\
+     .modal[hidden] { display: none }\n\
+     .modal-box { background: var(--chrome); color: var(--ink); border: 1px solid var(--rule);\n\
+       border-radius: 12px; padding: 1.25rem 1.5rem; max-width: 30rem; width: 100% }\n\
+     .modal-box h3 { margin: 0 0 .6rem; font-size: 17px }\n\
+     .modal-box p { margin: 0 0 1rem; color: var(--muted) }\n\
      ul.rows { list-style: none; padding: 0; margin: 0 }\n\
      i.swatch { display: inline-block; width: 1em; height: 1em; border-radius: 50%;\n\
        vertical-align: -.15em; margin-right: .6em }\n\
@@ -528,8 +687,18 @@ document.addEventListener('click', e => {
     if (go) opening = setTimeout(() => post({ act: 'go', place: go.dataset.go }), 280);
     return;
   }
-  const b = e.target.closest('button, a[data-go]');
+  const b = e.target.closest('button, a[data-go], a[data-prd04]');
   if (!b) return;
+  if (b.dataset.prd04) {
+    const m = document.getElementById('prd04-modal');
+    if (m) m.hidden = false;
+    return;
+  }
+  if (b.id === 'prd04-close') {
+    const m = document.getElementById('prd04-modal');
+    if (m) m.hidden = true;
+    return;
+  }
   if (b.dataset.go) return post({ act: 'go', place: b.dataset.go });
   if (b.dataset.yes) {
     document.getElementById('ask').hidden = true;
@@ -537,6 +706,48 @@ document.addEventListener('click', e => {
   }
   if (b.dataset.earlier) return post({ act: 'earlier', peer: b.dataset.earlier });
   if (b.dataset.act) return post({ act: b.dataset.act });
+  if (b.dataset.exportBackup) {
+    post({ act: 'export-backup' });
+    return say('writing encrypted backup…');
+  }
+  if (b.id === 'save-alias') {
+    const f = document.getElementById('default-alias');
+    if (!f || !f.value.trim()) return say('enter a display name first');
+    post({ act: 'alias', name: f.value.trim() });
+    return say('saving display name…');
+  }
+  if (b.id === 'save-subnet-alias') {
+    const f = document.getElementById('subnet-own-alias');
+    if (!f || !f.value.trim()) return say('enter an alias first');
+    post({ act: 'subnet-alias', subnet: f.dataset.subnet, name: f.value.trim() });
+    return say('publishing subnet alias…');
+  }
+  if (b.id === 'toggle-emoji') {
+    const bar = document.getElementById('emoji-bar');
+    if (bar) bar.hidden = !bar.hidden;
+    return;
+  }
+  if (b.dataset.emoji) {
+    const box = document.getElementById('text') || document.getElementById('board-reply') || document.getElementById('board-text');
+    if (box) {
+      const start = box.selectionStart ?? box.value.length;
+      const end = box.selectionEnd ?? box.value.length;
+      box.value = box.value.slice(0, start) + b.dataset.emoji + box.value.slice(end);
+      box.focus();
+      box.selectionStart = box.selectionEnd = start + b.dataset.emoji.length;
+    }
+    return;
+  }
+  if (b.dataset.reactTarget) {
+    return post({
+      act: 'board-react',
+      subnet: b.dataset.subnet,
+      thread: b.dataset.thread,
+      target: b.dataset.reactTarget,
+      emoji: b.dataset.reactEmoji,
+      on: b.dataset.reactOn !== '0',
+    });
+  }
   if (b.dataset.cost) {
     post({ act: 'cost', patron: b.dataset.cost, by: b.dataset.by });
     return say('working out what leaving costs…');
@@ -573,7 +784,9 @@ document.addEventListener('click', e => {
     return say('publishing…');
   }
   if (b.dataset.open) {
-    post({ act: 'open', resource: b.dataset.open, node: b.dataset.node, by: b.dataset.by, name: b.dataset.name });
+    const m = { act: 'open', resource: b.dataset.open, node: b.dataset.node, by: b.dataset.by, name: b.dataset.name };
+    if (b.dataset.path) m.path = b.dataset.path;
+    post(m);
     return say('opening ' + b.dataset.name + '…');
   }
   if (b.id === 'restore') {
@@ -635,6 +848,21 @@ document.addEventListener('dblclick', e => {
   if (w) {
     clearTimeout(opening);
     post({ act: 'go', place: 'person:' + w.dataset.person });
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target && e.target.name === 'palette-mode') {
+    post({ act: 'palette', name: e.target.value });
+  }
+});
+document.addEventListener('input', e => {
+  if (e.target && e.target.id === 'phrase') {
+    const c = document.getElementById('phrase-count');
+    if (c) {
+      const n = e.target.value.trim() ? e.target.value.trim().split(/\s+/).length : 0;
+      c.textContent = n + ' / 24 words';
+      c.className = n > 24 ? 'bad' : 'sub';
+    }
   }
 });
 // Enter sends, as a chat's box does; Shift and Enter is a new line

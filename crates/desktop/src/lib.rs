@@ -141,6 +141,8 @@ pub enum Act {
         resource: Vec<u8>,
         /// Its instance name, as the catalog has it: the window's title.
         name: String,
+        /// Optional rooted path inside the resource (defaults to `"/"`).
+        path: Option<String>,
     },
     /// Say something to a party.
     Send {
@@ -219,6 +221,38 @@ pub enum Act {
         peer: Vec<u8>,
         /// What changes.
         change: Change,
+    },
+    /// **Switch the global colour palette** (`"standard"` or `"colourblind"`).
+    Palette {
+        /// Palette identifier.
+        name: String,
+    },
+    /// **Set the default display name** for the active identity (restored desktops).
+    Alias {
+        /// New display name.
+        name: String,
+    },
+    /// **Set the per-subnet alias** for the active identity (restored desktops).
+    SubnetAlias {
+        /// The subnet's id.
+        subnet: Vec<u8>,
+        /// New alias in this subnet.
+        name: String,
+    },
+    /// **Export an encrypted `.rhtn` backup** of the active identity (restored desktops).
+    ExportBackup,
+    /// **Toggle a reaction on a board post**, stored as a signed reaction reply.
+    BoardReact {
+        /// The subnet's id.
+        subnet: Vec<u8>,
+        /// The thread's id.
+        thread: Vec<u8>,
+        /// Target post hash in hex.
+        target: String,
+        /// Emoji or shortcode.
+        emoji: String,
+        /// `true` to add, `false` to withdraw.
+        on: bool,
     },
 }
 
@@ -372,17 +406,53 @@ pub fn act(message: &str) -> Result<Act, String> {
         }
         "colour" => {
             let name = s("name")?;
-            return screens::PALETTE
-                .iter()
-                .any(|(n, _)| *n == name)
+            return screens::is_palette_colour(&name)
                 .then_some(Act::Colour { name: name.clone() })
                 .ok_or_else(|| format!("{name} is not a color of the palette"));
+        }
+        "palette" => {
+            let name = s("name")?;
+            return match name.as_str() {
+                "standard" | "colourblind" => Ok(Act::Palette { name }),
+                _ => Err(format!("{name} is not a supported palette")),
+            };
+        }
+        "alias" => {
+            return Ok(Act::Alias { name: s("name")? });
+        }
+        "subnet-alias" => {
+            return Ok(Act::SubnetAlias {
+                subnet: node_key(&s("subnet")?)
+                    .map_err(|_| "a subnet's id is 64 hex characters")?,
+                name: s("name")?,
+            });
+        }
+        "export-backup" => return Ok(Act::ExportBackup),
+        "board-react" => {
+            let subnet =
+                node_key(&s("subnet")?).map_err(|_| "a subnet's id is 64 hex characters")?;
+            let thread =
+                node_key(&s("thread")?).map_err(|_| "a thread's id is 64 hex characters")?;
+            let target = s("target")?;
+            node_key(&target).map_err(|_| "a post's id is 64 hex characters")?;
+            let emoji = s("emoji")?.chars().take(32).collect();
+            let on = v
+                .get("on")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(true);
+            return Ok(Act::BoardReact {
+                subnet,
+                thread,
+                target,
+                emoji,
+                on,
+            });
         }
         "person" => {
             let change = match s("set")?.as_str() {
                 "colour" => {
                     let name = v.get("colour").and_then(serde_json::Value::as_str);
-                    if name.is_some_and(|n| !screens::PALETTE.iter().any(|(p, _)| *p == n)) {
+                    if name.is_some_and(|n| !screens::is_palette_colour(n)) {
                         return Err("not a color of the palette".into());
                     }
                     Change::Colour(name.map(String::from))
@@ -398,6 +468,12 @@ pub fn act(message: &str) -> Result<Act, String> {
             });
         }
         "open" => {
+            let path = v
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|p| p.starts_with('/') && !p.contains(".."))
+                .map(String::from);
             return Ok(Act::Open {
                 by: node_key(&s("by")?).map_err(|_| "an identity is 64 hex characters")?,
                 node: node_key(&s("node")?)?,
@@ -405,6 +481,7 @@ pub fn act(message: &str) -> Result<Act, String> {
                     .map_err(|_| "a resource's key is 64 hex characters")?,
                 // the catalog's own words, bounded so a title stays one
                 name: s("name")?.chars().take(120).collect(),
+                path,
             });
         }
         _ => {}
@@ -529,57 +606,108 @@ pub fn console_of(provider: &str) -> Option<&'static str> {
     rhtn_ffi::native::provider(provider).map(|p| p.token_page())
 }
 
-/// **The page this client serves itself**: every provider this build
-/// drives, its steps in its own words, and one field for what they
-/// produce.  Composed here rather than written as a file beside the
-/// binary, so that a provider added to the launch crate appears here
-/// without a second place to remember.
+/// **The page this client serves itself**: Screen 4A launch flow adapted for
+/// desktop — pinned russet header with `‹` back control, `Cloud provider`
+/// heading with a single-line picker defaulting to the first provider,
+/// `Server sizing` heading with explicit hardware specs, muted `Advanced
+/// options` divider with a self-hosted setup script generator (side-by-side
+/// Copy and Save to file buttons), and plain-language progress with raw logs
+/// collapsed behind `Details ▸`.
 pub fn page() -> String {
+    let names = rhtn_ffi::native::provider_names();
+    let mut options = String::new();
     let mut cards = String::new();
-    for name in rhtn_ffi::native::provider_names() {
+    for (idx, name) in names.iter().enumerate() {
         let Some(p) = rhtn_ffi::native::provider(name) else {
             continue;
         };
+        options.push_str(&format!(
+            "<option value=\"{name}\"{}>{} (AS{})</option>",
+            if idx == 0 { " selected" } else { "" },
+            escape(p.name()),
+            p.asn(),
+        ));
         let steps: String = p
             .token_walkthrough()
             .iter()
             .map(|s| format!("<li>{}</li>", escape(s)))
             .collect();
         cards.push_str(&format!(
-            "<section data-provider=\"{name}\">\n\
-             <h2>{} <span class=\"asn\">AS{}</span></h2>\n\
+            "<section class=\"provider-card\" data-provider=\"{name}\"{}>\n\
+             <h3>{} <span class=\"asn\">AS{}</span></h3>\n\
              <p class=\"sub\">The token is yours, made at {}&#39;s own console and pasted back. \
              Nothing of this project&#39;s is registered there, and this window cannot read \
              their page — you paste, it is tried once, and it is kept readable by you alone.</p>\n\
              <ol>{steps}</ol>\n\
-             <button data-act=\"console\">Open {}&#39;s console</button>\n\
+             <p><button type=\"button\" data-act=\"console\">Open {}&#39;s console</button></p>\n\
              <input type=\"password\" placeholder=\"paste the token\" autocomplete=\"off\" \
              spellcheck=\"false\">\n\
-             <button data-act=\"token\">Try it and keep it</button>\n\
+             <p><button type=\"button\" data-act=\"token\">Try it and keep it</button></p>\n\
              </section>\n",
+            if idx == 0 { "" } else { " hidden" },
             escape(p.name()),
             p.asn(),
             escape(p.name()),
             escape(p.name()),
         ));
     }
+    let sizing_spec = rhtn_ffi::shell::sizing::spec();
     format!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n\
-         <title>Launch a node</title>\n<style>\n{STYLE}\n</style></head><body>\n\
-         <p><button id=\"back\">← Back</button></p>\n\
-         <h1>Launch a node at a hosting provider</h1>\n\
+         <title>Launch a new node</title>\n<style>\n{STYLE}\n</style></head><body>\n\
+         <header class=\"bar pinned\"><button id=\"back\" class=\"back\" aria-label=\"Back\">‹</button>\
+         <h1>Launch a new node</h1></header>\n\
+         <div class=\"content\">\n\
+         <h2>Cloud provider</h2>\n\
          <p class=\"sub\">One node, at a provider you choose, with a credential of your own \
          and no broker between (<code>light-client-requirements.md</code> §10).</p>\n\
-         {cards}<pre id=\"said\"></pre>\n<script>\n{SCRIPT}\n</script></body></html>\n"
+         <select id=\"provider-select\" aria-label=\"Cloud provider\">{options}</select>\n\
+         {cards}\
+         <h2>Server sizing</h2>\n\
+         <p class=\"sizing-spec\">{}</p>\n\
+         <p class=\"sub\">1 GB RAM handles an idle or light node; 2 GB gives headroom for \
+         multiple hosted resource packages and message queues without touching swap.</p>\n\
+         <div class=\"section-divider\">Advanced options</div>\n\
+         <details class=\"adv-fold\"><summary>Launch on another provider or self-hosted server</summary>\n\
+         <p class=\"sub\">Generate a cloud-init / shell bootstrap script for any Debian or Ubuntu \
+         machine you control, then enroll it under your identity once it boots.</p>\n\
+         <p><button type=\"button\" id=\"gen-script\">Generate setup script</button></p>\n\
+         <div id=\"script-wrap\" hidden>\n\
+         <pre id=\"setup-script\"></pre>\n\
+         <div class=\"btn-row\">\
+         <button type=\"button\" id=\"copy-script\">Copy</button>\
+         <button type=\"button\" id=\"save-script\">Save to file</button>\
+         </div></div>\n\
+         </details>\n\
+         <div id=\"progress-box\">\n\
+         <p id=\"said-plain\" class=\"sub\"></p>\n\
+         <details id=\"said-details\" hidden><summary>Details</summary><pre id=\"said\"></pre></details>\n\
+         </div>\n\
+         </div>\n<script>\n{SCRIPT}\n</script></body></html>\n",
+        escape(&sizing_spec),
     )
 }
 
-/// What the page says back, as the shell hands it: a line for the person,
-/// and whether it went through.
+/// What the page says back, as the shell hands it: a plain-language summary
+/// with the full raw line available under `Details`.
 pub fn said(ok: bool, text: &str) -> String {
+    let plain = rhtn_ffi::shell::store::plain_status(
+        text.lines().map(String::from).collect(),
+        String::new(),
+        String::new(),
+        None,
+    );
     format!(
-        "document.getElementById('said').textContent = {};\
-         document.getElementById('said').className = {};",
+        "(() => {{\
+         const p = document.getElementById('said-plain');\
+         const d = document.getElementById('said-details');\
+         const s = document.getElementById('said');\
+         if (p) {{ p.textContent = {}; p.className = {}; }}\
+         if (s) {{ s.textContent = {}; s.className = {}; }}\
+         if (d) d.hidden = false;\
+         }})();",
+        json_string(&plain),
+        if ok { "'ok-line'" } else { "'bad'" },
         json_string(text),
         if ok { "'ok'" } else { "'bad'" }
     )
@@ -597,40 +725,110 @@ fn escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-const STYLE: &str = ":root { color-scheme: light dark }\n\
-     body { font: 15px/1.55 system-ui, sans-serif; margin: 0 auto; padding: 1.5rem; max-width: 46rem }\n\
-     h1 { font-size: 1.2rem; margin: 0 0 .25rem }\n\
-     h2 { font-size: 1rem; margin: 0 0 .25rem }\n\
-     .asn { font-weight: normal; opacity: .6; font-size: .85rem }\n\
-     p.sub { margin: 0 0 1rem; opacity: .75 }\n\
-     section { border: 1px solid rgba(127,127,127,.35); border-radius: 6px; padding: 1rem; margin: 1rem 0 }\n\
-     ol { margin: 0 0 1rem; padding-left: 1.4rem }\n\
+const STYLE: &str = ":root { color-scheme: dark light; --ground:#1C1F24; --chrome:#15171A; --sunken:#101215;\n\
+       --control:#2E3540; --ink:#E8EAED; --muted:#9AA1AA; --sub:#808891; --rule:#23272E;\n\
+       --accent:#5FB3A1; --on-accent:#10211E; --warn:#D08A3E; --rail:#6B2F2B; --rail-ink:#F0E2D6; }\n\
+     @media (prefers-color-scheme: light) { :root { --ground:#F4F3F8; --chrome:#E6E5EE; --sunken:#FFFFFF;\n\
+       --control:#E0DFE9; --ink:#15171A; --muted:#4A5059; --sub:#5B626B; --rule:#D2D1DC;\n\
+       --accent:#246D5C; --on-accent:#FFFFFF; --warn:#8A4A08; } }\n\
+     body { background: var(--ground); color: var(--ink); font: 15px/1.55 system-ui, sans-serif; margin: 0 }\n\
+     header.bar.pinned { position: sticky; top: 0; z-index: 10; display: flex; align-items: center;\n\
+       background: var(--rail); color: var(--rail-ink); padding: 12px 1.5rem }\n\
+     header.bar h1 { font-size: 19px; font-weight: 700; margin: 0 }\n\
+     button.back { background: none; border: 0; color: var(--rail-ink); font-size: 26px; line-height: 1;\n\
+       padding: 0 14px 2px 0; margin: 0; cursor: pointer }\n\
+     .content { margin: 0 auto; padding: 1.25rem 1.5rem 2rem; max-width: 46rem }\n\
+     h2 { font-size: 1.05rem; font-weight: 600; margin: 1.4rem 0 .35rem }\n\
+     h3 { font-size: .98rem; font-weight: 600; margin: 0 0 .3rem }\n\
+     .sizing-spec { font-weight: 600; margin: .25rem 0 .35rem; color: var(--ink) }\n\
+     .asn { font-weight: normal; color: var(--sub); font-size: .85rem }\n\
+     p.sub { margin: 0 0 .85rem; color: var(--sub) }\n\
+     .section-divider { font-size: 13px; font-weight: 700; color: var(--sub); margin: 1.6rem 0 .45rem }\n\
+     select, input { width: 100%; box-sizing: border-box; padding: .55rem .65rem; margin: .4rem 0;\n\
+       background: var(--sunken); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px;\n\
+       font: 14px ui-monospace, monospace }\n\
+     select { font-family: system-ui, sans-serif; font-weight: 600 }\n\
+     section.provider-card { background: var(--chrome); border: 1px solid var(--rule);\n\
+       border-radius: 10px; padding: 1rem 1.1rem; margin: .75rem 0 }\n\
+     section.provider-card[hidden] { display: none }\n\
+     ol { margin: 0 0 .9rem; padding-left: 1.4rem }\n\
      li { margin: .3rem 0 }\n\
-     input { width: 100%; box-sizing: border-box; padding: .5rem; margin: .5rem 0;\n\
-       font: 13px ui-monospace, monospace }\n\
-     button { padding: .45rem .8rem; margin-right: .4rem }\n\
-     pre { padding: .6rem .8rem; background: rgba(127,127,127,.12); border-radius: 4px;\n\
-       white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; min-height: 1.5em }\n\
-     pre.bad { background: rgba(200,80,80,.18) }";
+     button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 6px;\n\
+       padding: .48rem .9rem; margin-right: .45rem; font: inherit; font-weight: 600; cursor: pointer }\n\
+     details.adv-fold { background: var(--chrome); border: 1px solid var(--rule); border-radius: 10px;\n\
+       padding: .75rem 1rem; margin: .4rem 0 1rem }\n\
+     details summary { cursor: pointer; font-weight: 600; color: var(--ink) }\n\
+     .btn-row { display: flex; gap: 8px; margin-top: .5rem }\n\
+     pre { padding: .6rem .8rem; background: var(--sunken); border: 1px solid var(--rule);\n\
+       border-radius: 6px; white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; overflow-x: auto }\n\
+     .bad, pre.bad { color: var(--warn) }\n\
+     .ok-line { color: var(--accent); font-weight: 600 }";
 
-const SCRIPT: &str = "document.getElementById('back').addEventListener('click', () =>\n\
-  window.ipc.postMessage(JSON.stringify({ act: 'go', place: 'options' })));\n\
-for (const s of document.querySelectorAll('section')) {\n\
-  const provider = s.dataset.provider;\n\
-  const field = s.querySelector('input');\n\
-  for (const b of s.querySelectorAll('button')) {\n\
-    b.addEventListener('click', () => {\n\
-      const act = b.dataset.act;\n\
-      const message = { act, provider };\n\
-      if (act === 'token') {\n\
-        if (!field.value.trim()) { document.getElementById('said').textContent = 'paste the token first'; return }\n\
-        message.token = field.value.trim();\n\
-      }\n\
-      document.getElementById('said').textContent = 'asking…';\n\
-      window.ipc.postMessage(JSON.stringify(message));\n\
-    });\n\
-  }\n\
-}";
+const SCRIPT: &str = r#"document.getElementById('back').addEventListener('click', () =>
+  window.ipc.postMessage(JSON.stringify({ act: 'go', place: 'options' })));
+const sel = document.getElementById('provider-select');
+const showProvider = name => {
+  for (const s of document.querySelectorAll('section.provider-card')) {
+    s.hidden = s.dataset.provider !== name;
+  }
+};
+if (sel) {
+  sel.addEventListener('change', () => showProvider(sel.value));
+  showProvider(sel.value);
+}
+for (const s of document.querySelectorAll('section.provider-card')) {
+  const provider = s.dataset.provider;
+  const field = s.querySelector('input');
+  for (const b of s.querySelectorAll('button')) {
+    b.addEventListener('click', () => {
+      const act = b.dataset.act;
+      const message = { act, provider };
+      if (act === 'token') {
+        if (!field.value.trim()) {
+          document.getElementById('said-plain').textContent = 'Paste your API token first.';
+          document.getElementById('said-plain').className = 'bad';
+          return;
+        }
+        message.token = field.value.trim();
+      }
+      document.getElementById('said-plain').textContent = 'Contacting provider…';
+      document.getElementById('said-plain').className = 'sub';
+      window.ipc.postMessage(JSON.stringify(message));
+    });
+  }
+}
+const genBtn = document.getElementById('gen-script');
+if (genBtn) genBtn.addEventListener('click', () => {
+  const script = [
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    '# FuerosNet self-hosted node bootstrap (Debian/Ubuntu)',
+    'apt-get update -qq && apt-get install -y -qq podman curl',
+    'mkdir -p /var/lib/rhtn /etc/rhtn',
+    'podman pull docker.io/sarcina/rhtnd:latest',
+    'echo "Bootstrap complete. Enroll this server from FuerosNet using its public IP."',
+  ].join('\n');
+  document.getElementById('setup-script').textContent = script;
+  document.getElementById('script-wrap').hidden = false;
+});
+const copyBtn = document.getElementById('copy-script');
+if (copyBtn) copyBtn.addEventListener('click', () => {
+  const txt = document.getElementById('setup-script').textContent;
+  navigator.clipboard?.writeText(txt).then(() => {
+    document.getElementById('said-plain').textContent = 'Setup script copied to clipboard.';
+    document.getElementById('said-plain').className = 'ok-line';
+  });
+});
+const saveBtn = document.getElementById('save-script');
+if (saveBtn) saveBtn.addEventListener('click', () => {
+  const txt = document.getElementById('setup-script').textContent;
+  const blob = new Blob([txt + '\n'], { type: 'text/x-shellscript' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'fuerosnet-node-setup.sh';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});"#;
 
 #[cfg(test)]
 mod tests {
@@ -856,7 +1054,8 @@ mod tests {
                 by: vec![0xab; 32],
                 node: vec![0xab; 32],
                 resource: vec![0xcd; 32],
-                name: "Notices".into()
+                name: "Notices".into(),
+                path: None,
             }
         );
         assert_eq!(node_address("[::1]:9").unwrap(), "[::1]:9");

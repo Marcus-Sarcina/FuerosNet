@@ -419,6 +419,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Ok(operate::Asked::Offering(text)) => {
                         let _ = o.view.evaluate_script(&offered(&o.by, &text));
                     }
+                    Ok(operate::Asked::StoreFetch(url)) => {
+                        let back = worker.clone();
+                        std::thread::spawn(move || {
+                            let catalog = match rhtn_ffi::native::TlsTransport::new() {
+                                Ok(t) => match rhtn_ffi::native::Transport::exchange(
+                                    &t,
+                                    "GET",
+                                    &url,
+                                    &[],
+                                    None,
+                                ) {
+                                    Ok((200, body)) => rhtn_ffi::shell::store::parse(body),
+                                    Ok((code, _)) => rhtn_ffi::shell::store::StoreCatalog {
+                                        title: String::new(),
+                                        description: String::new(),
+                                        apps: Vec::new(),
+                                        error: Some(format!("Registry returned HTTP {code}.")),
+                                    },
+                                    Err(e) => rhtn_ffi::shell::store::StoreCatalog {
+                                        title: String::new(),
+                                        description: String::new(),
+                                        apps: Vec::new(),
+                                        error: Some(format!("Could not reach registry: {e}")),
+                                    },
+                                },
+                                Err(e) => rhtn_ffi::shell::store::StoreCatalog {
+                                    title: String::new(),
+                                    description: String::new(),
+                                    apps: Vec::new(),
+                                    error: Some(format!("TLS client unavailable: {e}")),
+                                },
+                            };
+                            let _ = back
+                                .send_event(Said::OperatorSay(id, operate::store_script(&catalog)));
+                        });
+                    }
                     Ok(operate::Asked::Act {
                         name,
                         resource,
@@ -654,8 +690,139 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let _ =
                                 back.send_event(Said::ToPage(false, format!("not kept: {why}")));
                         }
-                        up.place.lock().unwrap().back();
-                        draw(&up, &back, true);
+                        let is_colour_screen =
+                            matches!(up.place.lock().unwrap().here(), screens::Place::Colour);
+                        if is_colour_screen {
+                            up.place.lock().unwrap().back();
+                        }
+                        draw(&up, &back, is_colour_screen);
+                    });
+                }
+                Ok(Act::Palette { name }) => {
+                    let (back, up) = (worker.clone(), up.clone());
+                    std::thread::spawn(move || {
+                        if let Err(why) = participant::keep_palette(&up.dir, &name) {
+                            let _ =
+                                back.send_event(Said::ToPage(false, format!("not kept: {why}")));
+                        }
+                        draw(&up, &back, false);
+                    });
+                }
+                Ok(Act::Alias { name }) => {
+                    let (back, up) = (worker.clone(), up.clone());
+                    std::thread::spawn(move || {
+                        if let Some(p) = up.running.lock().unwrap().clone() {
+                            match p.set_default_alias(name) {
+                                Ok(()) => {
+                                    let _ = back.send_event(Said::ToPage(
+                                        true,
+                                        "Display name saved.".into(),
+                                    ));
+                                }
+                                Err(e) => {
+                                    let _ = back.send_event(Said::ToPage(
+                                        false,
+                                        format!("Display name not saved: {e}"),
+                                    ));
+                                }
+                            }
+                        }
+                        draw(&up, &back, false);
+                    });
+                }
+                Ok(Act::SubnetAlias { subnet, name }) => {
+                    let (back, up) = (worker.clone(), up.clone());
+                    std::thread::spawn(move || {
+                        if let Some(i) = up.for_subnet(&hex(&subnet)) {
+                            match i.p.publish_profile(subnet, 0, name, None, None) {
+                                Ok(_) => {
+                                    let _ = back.send_event(Said::ToPage(
+                                        true,
+                                        "Subnet alias published.".into(),
+                                    ));
+                                }
+                                Err(e) => {
+                                    let _ = back.send_event(Said::ToPage(
+                                        false,
+                                        format!("Subnet alias not published: {e}"),
+                                    ));
+                                }
+                            }
+                        }
+                        draw(&up, &back, false);
+                    });
+                }
+                Ok(Act::ExportBackup) => {
+                    let (back, up) = (worker.clone(), up.clone());
+                    std::thread::spawn(move || {
+                        let Some(p) = up.running.lock().unwrap().clone() else {
+                            return;
+                        };
+                        match p.export_backup() {
+                            Ok(bytes) => {
+                                let name = format!("fuerosnet-backup-{}.rhtn", &hex(&p.me())[..8]);
+                                match save(Offered {
+                                    suggested: name,
+                                    body: bytes,
+                                }) {
+                                    Ok(Some(path)) => {
+                                        let _ =
+                                            participant::keep_backup_at(&up.dir, &p.me(), now_s());
+                                        let _ = back.send_event(Said::ToPage(
+                                            true,
+                                            format!("Backup written to {}.", path.display()),
+                                        ));
+                                        draw(&up, &back, false);
+                                    }
+                                    Ok(None) => {
+                                        let _ = back.send_event(Said::ToPage(
+                                            false,
+                                            "Backup cancelled.".into(),
+                                        ));
+                                    }
+                                    Err(why) => {
+                                        let _ = back.send_event(Said::ToPage(
+                                            false,
+                                            format!("Backup failed: {why}"),
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                let _ = back.send_event(Said::ToPage(
+                                    false,
+                                    format!("Backup unavailable: {e}"),
+                                ));
+                            }
+                        }
+                    });
+                }
+                Ok(Act::BoardReact {
+                    subnet,
+                    thread,
+                    target,
+                    emoji,
+                    on,
+                }) => {
+                    let (back, up) = (worker.clone(), up.clone());
+                    std::thread::spawn(move || {
+                        let Some(i) = up.for_subnet(&hex(&subnet)) else {
+                            return;
+                        };
+                        let payload = rhtn_ffi::shell::rich::encode_rich_body(
+                            rhtn_ffi::shell::rich::RichBody {
+                                text: String::new(),
+                                react: Some(rhtn_ffi::shell::rich::Reaction { target, emoji, on }),
+                                ..Default::default()
+                            },
+                        );
+                        if let Err(why) = i.p.board_reply(subnet, thread, payload) {
+                            let _ = back.send_event(Said::ToPage(
+                                false,
+                                format!("Reaction not posted: {why}"),
+                            ));
+                        }
+                        draw(&up, &back, false);
                     });
                 }
                 // **what is chosen about a party** [author, 2026-11-23], kept
@@ -693,6 +860,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     node,
                     resource,
                     name,
+                    path,
                 }) => {
                     // **one window per resource and identity**: one
                     // already open is brought forward rather than opened
@@ -703,10 +871,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         return;
                     }
                     let (back, up, root) = (worker.clone(), up.clone(), root.clone());
+                    let start_path = path.unwrap_or_else(|| "/".to_string());
                     std::thread::spawn(move || {
                         // **opened as the identity that holds the subnet**
                         if let Some(i) = up.by(&by) {
-                            open(&i.p, &back, &root, node, resource, name)
+                            open(&i.p, &back, &root, node, resource, name, &start_path)
                         }
                     });
                 }
@@ -1335,8 +1504,16 @@ fn snapshot(idents: &[Ident], focus: &Participant, device: Device, dir: &Path) -
         .into_iter()
         .map(|a| (a.serving, a.addresses))
         .collect();
+    let now = now_s();
+    let palette = participant::palette_of(dir);
     let mut snap = Snapshot {
         colour: participant::colour_of(dir, &focus.me()),
+        palette,
+        default_alias: focus.default_alias().filter(|a| !a.trim().is_empty()),
+        backup_at: participant::backup_at(dir, &focus.me()),
+        now,
+        feed: Vec::new(),
+        operated_nodes: Vec::new(),
         pool: focus.board_pool(),
         me: focus.me(),
         name: named(focus),
@@ -1356,6 +1533,7 @@ fn snapshot(idents: &[Ident], focus: &Participant, device: Device, dir: &Path) -
         chosen: Default::default(),
         last: Default::default(),
     };
+    let focus_hex = hex(&snap.me);
     // **every identity's rows together** [author, 2026-11-07], each saying
     // whose it is
     for i in idents {
@@ -1364,40 +1542,136 @@ fn snapshot(idents: &[Ident], focus: &Participant, device: Device, dir: &Path) -
         let by = hex(&me);
         let colour = participant::colour_of(dir, &me);
         let resources = p.resources();
-        snap.subnets.extend(p.subnets().into_iter().map(|s| {
+        let contact_names = aliases(p);
+        let lines = p.lines();
+        let instances = p.instances();
+        let who_label = named(p).unwrap_or_else(|| format!("{}…", &by[..12]));
+        for s in p.subnets() {
             // **the node serving this key there** [bench, 2026-11-30]: consult
             // `serving_in(subnet)` first so depth-2+ members served by a
             // grandpatron match resources on that node, falling back to patron
             // or self as root.
-            let node = p
-                .serving_in(s.id.to_vec())
-                .map(|a| a.serving)
+            let serving = p.serving_in(s.id.to_vec());
+            let node = serving
+                .as_ref()
+                .map(|a| a.serving.clone())
                 .or_else(|| s.patron.map(|k| k.to_vec()))
                 .unwrap_or_else(|| me.clone());
+            let node_hex = hex(&node);
+            let sub_hex = hex(&s.id);
+            let sub_label = s
+                .alias
+                .clone()
+                .or_else(|| s.own_alias.clone())
+                .unwrap_or_else(|| format!("subnet {}…", &sub_hex[..8]));
+            let patron_alias = s.patron.and_then(|pk| {
+                let phex = hex(&pk);
+                contact_names
+                    .get(&phex)
+                    .cloned()
+                    .or_else(|| Some(format!("{}…", &phex[..8])))
+            });
+            let adopted_at = s
+                .patron
+                .and_then(|pk| lines.iter().find(|l| l.patron == pk).map(|l| l.adopted_at));
+            let serving_ip = serving
+                .as_ref()
+                .and_then(|a| a.addresses.first())
+                .cloned()
+                .unwrap_or_else(|| format!("{}…", &node_hex[..12]));
+            let op_name = if node == me {
+                format!("you as {who_label}")
+            } else {
+                contact_names
+                    .get(&node_hex)
+                    .cloned()
+                    .unwrap_or_else(|| format!("{}…", &node_hex[..8]))
+            };
+            let serving_status = format!("{serving_ip} serving {sub_label} operated by {op_name}");
+            if s.rank.operator && by == focus_hex {
+                let my_ip = instances
+                    .iter()
+                    .find(|inst| inst.keyhash[..] == me[..])
+                    .and_then(|inst| inst.addresses.first())
+                    .cloned()
+                    .unwrap_or_else(|| serving_ip.clone());
+                snap.operated_nodes.push(screens::OperatedNode {
+                    by: by.clone(),
+                    status: format!("{my_ip} serving {sub_label} operated by you as {who_label}"),
+                });
+            }
             // **the orb's count** [author, 2026-11-23]: a move of its node
             // to answer, as the phone marks one, and what waits at its
             // resources, rolled up
             let moved = rhtn_ffi::shell::relocate::blocks(s.relocation.as_ref());
+            if moved {
+                snap.feed.push(screens::FeedItem {
+                    by: by.clone(),
+                    colour: colour.clone(),
+                    title: format!("{sub_label} — node moved"),
+                    subtitle: "Action required: review and confirm the node's new address.".into(),
+                    go: format!("subnet:{sub_hex}"),
+                    unseen: 1,
+                    at: now,
+                });
+            }
             let asked: u32 = resources
                 .iter()
                 .filter(|r| r.node[..] == node[..])
                 .map(|r| r.waiting)
                 .sum();
+            for r in resources
+                .iter()
+                .filter(|r| r.node[..] == node[..] && r.waiting > 0)
+            {
+                snap.feed.push(screens::FeedItem {
+                    by: by.clone(),
+                    colour: colour.clone(),
+                    title: format!("{} ({sub_label})", r.instance),
+                    subtitle: r
+                        .notice
+                        .clone()
+                        .unwrap_or_else(|| format!("{} waiting", r.waiting)),
+                    go: format!("subnet:{sub_hex}"),
+                    unseen: r.waiting,
+                    at: now.saturating_sub(1),
+                });
+            }
+            for bt in p.board_threads(s.id.to_vec()).into_iter().take(4) {
+                snap.feed.push(screens::FeedItem {
+                    by: by.clone(),
+                    colour: colour.clone(),
+                    title: format!(
+                        "{} · {sub_label}",
+                        bt.title
+                            .unwrap_or_else(|| "Thread started outside your reach".into())
+                    ),
+                    subtitle: format!("{} post{}", bt.posts, if bt.posts == 1 { "" } else { "s" }),
+                    go: format!("board:{sub_hex}:{}", hex(&bt.id)),
+                    unseen: bt.unread,
+                    at: bt.latest,
+                });
+            }
             // **and what is unread on its board** [author, 2026-11-23]:
             // this key's own count, rolled in beside them
             let asked = asked.saturating_add(p.board_unread(s.id.to_vec()));
-            SubnetRow {
-                id: hex(&s.id),
-                name: s.alias.or(s.own_alias),
+            snap.subnets.push(SubnetRow {
+                id: sub_hex,
+                name: s.alias.or_else(|| s.own_alias.clone()),
                 rank: rank(&s.rank),
                 crown: Crown::of(s.rank.root, s.rank.operator, s.rank.subordinates),
-                node: hex(&node),
+                node: node_hex,
                 unseen: u32::from(moved) + asked,
                 by: by.clone(),
                 colour: colour.clone(),
                 operates: s.rank.operator,
-            }
-        }));
+                patron_alias,
+                has_patron: s.patron.is_some(),
+                adopted_at,
+                own_alias: s.own_alias,
+                serving_status,
+            });
+        }
         // **the people are the ones met**, as the phone's list has them:
         // an introduction, a verifier and a node are held but not listed
         // **and the subnet each shares with this key, by the name it goes
@@ -1434,26 +1708,57 @@ fn snapshot(idents: &[Ident], focus: &Participant, device: Device, dir: &Path) -
                     alias: c.alias,
                 }),
         );
+        let people_choices = i.threads.people();
         let held = i.threads.index();
         for e in &held {
+            let ch = people_choices.get(&e.peer).cloned().unwrap_or_default();
             if let Some(m) = i
                 .threads
                 .page(&e.peer, None, 1, HashMap::new())
                 .messages
                 .pop()
             {
+                if !ch.blocked {
+                    let who = contact_names
+                        .get(&e.peer)
+                        .cloned()
+                        .unwrap_or_else(|| e.name.clone());
+                    let decoded = rhtn_ffi::shell::rich::decode_rich_body(m.text.clone());
+                    let snippet = if let Some(f) = decoded.file_offer {
+                        format!("📎 {}", f.name)
+                    } else if !decoded.text.trim().is_empty() {
+                        decoded.text
+                    } else {
+                        m.text.clone()
+                    };
+                    let sub = if m.mine {
+                        format!("me: {snippet}")
+                    } else {
+                        snippet
+                    };
+                    snap.feed.push(screens::FeedItem {
+                        by: by.clone(),
+                        colour: colour.clone(),
+                        title: who,
+                        subtitle: sub.chars().take(120).collect(),
+                        go: format!("thread:{}", e.peer),
+                        unseen: if ch.muted { 0 } else { ch.unread },
+                        at: u64::try_from(m.at).unwrap_or(0),
+                    });
+                }
                 snap.last
                     .insert((by.clone(), e.peer.clone()), (m.mine, m.text));
             }
         }
         snap.threads.extend(held);
         snap.chosen.extend(
-            i.threads
-                .people()
+            people_choices
                 .into_iter()
                 .map(|(peer, c)| ((by.clone(), peer), c)),
         );
     }
+    snap.feed.sort_by_key(|a| std::cmp::Reverse(a.at));
+    snap.feed.truncate(30);
     snap
 }
 
@@ -1954,8 +2259,9 @@ fn open(
     node: Vec<u8>,
     resource: Vec<u8>,
     name: String,
+    path: &str,
 ) {
-    let first = frame::compose("GET", "/", None, b"");
+    let first = frame::compose("GET", path, None, b"");
     let answer = match carry(p, root, &node, &resource, first, &name, back) {
         Ok(a) => a,
         Err(why) => {
@@ -2743,6 +3049,8 @@ fn offered(by: &[u8], text: &str) -> String {
                 port: o.port,
                 manifest: o.manifest,
             };
+            let summary = rhtn_ffi::shell::store::manifest_summary(o.manifest.clone());
+            let raw_manifest = o.manifest.clone();
             let shown = offering::shown(o.clone());
             let values: Vec<(String, String)> = offering::fields(
                 &o,
@@ -2755,7 +3063,8 @@ fn offered(by: &[u8], text: &str) -> String {
             .map(|g| (g.name, g.value))
             .collect();
             format!(
-                "{}{}",
+                "{}{}{}",
+                operate::review_script(&summary, &raw_manifest),
                 operate::fill_script("install", None, &values),
                 operate::said_script(
                     "offering",

@@ -215,52 +215,83 @@ fn act_form(a: &Act, resource: Option<&str>, people: &[Person]) -> String {
         out.push('\n');
     }
     let brings = match a.brings {
-        Brings::HostKey => " It brings this desktop's key for the machine, derived for this act.",
-        Brings::SignedRunner => " It brings that key and this desktop's runner, signed as you.",
+        Brings::HostKey => {
+            " Host key required: this desktop derives your machine key for this action alone."
+        }
+        Brings::SignedRunner => {
+            " Host key required: brings your machine key and a runner signed by your identity."
+        }
+        _ => "",
+    };
+    let btn_class = match a.name.as_str() {
+        "remove" | "stop" => " class=\"danger-pinstripe\"",
+        "move" => " class=\"caution-pinstripe\"",
         _ => "",
     };
     out.push_str(&format!(
-        "<p><button type=\"submit\">{}</button><span class=\"sub\">{brings}</span></p>\n<pre class=\"said\"></pre>\n</form>\n",
+        "<p><button type=\"submit\"{btn_class}>{}</button><span class=\"sub\">{brings}</span></p>\n\
+         <div class=\"said-plain\"></div>\n\
+         <details class=\"raw-details\" hidden><summary>Details</summary><pre class=\"said\"></pre></details>\n</form>\n",
         escape_html(&a.label)
     ));
     out
 }
 
-/// **The operator window**: every act the instance declares, the node's
-/// own first and then each resource's under its authority, an offering
-/// to install from, and the door to the instance's own page.
-///
-/// `people` is who a member field offers. **Maintenance is folded
-/// beneath what an operator comes for** [author, 2026-11-28].
+/// **The operator window** (Screens 4A–4D): pinned russet header bar with
+/// `Open administration page` (for reference and third-party node surfaces),
+/// tabbed in-app Resource Store (`Resource Store` + `Link / Paste`) with
+/// structured manifest summaries, plain-language progress with collapsible raw
+/// `Details`, `Advanced options` fold, and FN Gold dexter pinstripe styling on
+/// destructive operations.
 pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
+    let default_store = rhtn_ffi::shell::store::default_url();
     let mut body = format!(
-        "<h1>{}</h1>\n<p class=\"sub\">What this node declares it can be asked, drawn by this \
-         desktop and sent to its machine over ssh. <button id=\"own\" type=\"button\">Its \
-         own page</button></p>\n",
+        "<header class=\"bar pinned\"><h1>{}</h1>\
+         <button id=\"own\" type=\"button\" class=\"header-btn\">Open administration page</button></header>\n\
+         <div class=\"content\">\n",
         escape_html(label)
     );
     if !d.understood() {
         body.push_str(&format!(
-            "<p class=\"bad\">It declares its acts in `{}`, and this desktop reads `{SURFACE}`: a \
-             newer desktop will draw them.</p>\n",
+            "<p class=\"bad\">This node declares its controls in `{}`, and this desktop reads `{SURFACE}`: a \
+             newer desktop is needed to draw them.</p>\n",
             escape_html(&d.surface)
         ));
     } else {
-        body.push_str(
-            "<section><h2>Install from an offering</h2>\n<p class=\"sub\">A link a package's \
-             distributor published. It fills the install below, with what the package declares \
-             shown, and installs nothing until you send it.</p>\n\
+        body.push_str(&format!(
+            "<section id=\"store-section\">\n\
+             <div class=\"tab-row\">\
+             <button type=\"button\" class=\"tab active\" data-store-tab=\"browse\">Resource Store</button>\
+             <button type=\"button\" class=\"tab\" data-store-tab=\"paste\">Link / Paste</button>\
+             </div>\n\
+             <div id=\"store-pane-browse\">\n\
+             <p class=\"sub\">Browse container-packaged applications. Listings are distributor claims; \
+             review every package&#39;s declared roles and resource budgets before installing.</p>\n\
+             <div class=\"inline-row\">\
+             <input id=\"store-url\" value=\"{}\" placeholder=\"https://…/catalog.json\" spellcheck=\"false\">\
+             <button id=\"store-fetch\" type=\"button\">Browse catalog</button>\
+             </div>\n\
+             <div id=\"store-status\" class=\"sub\"></div>\n\
+             <div id=\"store-apps\" class=\"store-grid\"></div>\n\
+             </div>\n\
+             <div id=\"store-pane-paste\" hidden>\n\
+             <p class=\"sub\">Paste a distributor&#39;s <code>fueros://install?…</code> offering link. \
+             Its manifest is summarized below and nothing installs until you confirm.</p>\n\
              <textarea id=\"offering\" rows=\"3\" spellcheck=\"false\" \
              placeholder=\"fueros://install?v=1&amp;…\"></textarea>\n\
-             <p><button id=\"offered\" type=\"button\">Fill the install</button></p>\n\
-             <pre class=\"said\" id=\"offering-said\"></pre></section>\n",
-        );
-        body.push_str("<section><h2>This node</h2>\n");
+             <p><button id=\"offered\" type=\"button\">Review offering</button></p>\n\
+             </div>\n\
+             <div id=\"offering-review\"></div>\n\
+             <pre class=\"said\" id=\"offering-said\"></pre>\n\
+             </section>\n",
+            escape_html(&default_store),
+        ));
+        body.push_str("<section><h2>Node controls</h2>\n");
         for a in d.node.iter().filter(|a| !a.advanced) {
             body.push_str(&act_form(a, None, people));
         }
         if d.node.iter().any(|a| a.advanced) {
-            body.push_str("<details><summary>Maintenance</summary>\n");
+            body.push_str("<details class=\"adv-fold\"><summary>Advanced options</summary>\n");
             for a in d.node.iter().filter(|a| a.advanced) {
                 body.push_str(&act_form(a, None, people));
             }
@@ -278,12 +309,30 @@ pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
                     " — written into the hosting file by hand"
                 }
             ));
-            for a in &h.acts {
+            let everyday: Vec<&Act> = h
+                .acts
+                .iter()
+                .filter(|a| !matches!(a.name.as_str(), "logs" | "relate" | "unrelate" | "remove"))
+                .collect();
+            let advanced: Vec<&Act> = h
+                .acts
+                .iter()
+                .filter(|a| matches!(a.name.as_str(), "logs" | "relate" | "unrelate" | "remove"))
+                .collect();
+            for a in everyday {
                 body.push_str(&act_form(a, Some(&h.resource), people));
+            }
+            if !advanced.is_empty() {
+                body.push_str("<details class=\"adv-fold\"><summary>Advanced options</summary>\n");
+                for a in advanced {
+                    body.push_str(&act_form(a, Some(&h.resource), people));
+                }
+                body.push_str("</details>\n");
             }
             body.push_str("</section>\n");
         }
     }
+    body.push_str("</div>\n");
     format!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n<title>{}</title>\n\
          <style>\n{STYLE}\n</style></head><body>\n{body}<script>\n{SCRIPT}\n</script></body></html>\n",
@@ -291,15 +340,112 @@ pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
     )
 }
 
-/// What the window says back to one form, or to the offering's.
+/// Render parsed Resource Store catalog results into the operator window.
+pub fn store_script(catalog: &rhtn_ffi::shell::store::StoreCatalog) -> String {
+    let j = |s: &str| serde_json::Value::String(s.to_string()).to_string();
+    if let Some(ref err) = catalog.error {
+        return format!("renderStore({}, []);", j(err));
+    }
+    let items: Vec<serde_json::Value> = catalog
+        .apps
+        .iter()
+        .map(|a| {
+            serde_json::json!({
+                "name": a.name,
+                "category": a.category,
+                "status": a.status,
+                "tagline": a.tagline,
+                "budget": a.budget_summary,
+                "roles": a.roles.join(", "),
+                "offering": a.offering,
+            })
+        })
+        .collect();
+    let status = if catalog.apps.is_empty() {
+        format!(
+            "{}: no digest-pinned packages available in this catalog.",
+            catalog.title
+        )
+    } else {
+        format!(
+            "{} — {} package{} available (listings are untrusted distributor claims).",
+            catalog.title,
+            catalog.apps.len(),
+            if catalog.apps.len() == 1 { "" } else { "s" }
+        )
+    };
+    format!(
+        "renderStore({}, {});",
+        j(&status),
+        serde_json::Value::Array(items)
+    )
+}
+
+/// Render a structured manifest summary review card for a parsed offering.
+pub fn review_script(
+    summary: &rhtn_ffi::shell::store::ManifestSummary,
+    raw_manifest: &str,
+) -> String {
+    let mut rows = String::new();
+    if !summary.roles.is_empty() {
+        rows.push_str(&format!(
+            "<p><b>Declared roles:</b> {}</p>",
+            escape_html(&summary.roles.join(", "))
+        ));
+    }
+    if !summary.host_versions.is_empty() {
+        rows.push_str(&format!(
+            "<p><b>Host API:</b> <code>{}</code></p>",
+            escape_html(&summary.host_versions.join(", "))
+        ));
+    }
+    let mut budgets = Vec::new();
+    if let Some(ref b) = summary.storage_budget {
+        budgets.push(format!("Storage: {b}"));
+    }
+    if let Some(ref b) = summary.log_budget {
+        budgets.push(format!("Logs: {b}"));
+    }
+    if let Some(ref b) = summary.rate_budget {
+        budgets.push(format!("Rate: {b}"));
+    }
+    if !budgets.is_empty() {
+        rows.push_str(&format!(
+            "<p><b>Budgets:</b> {}</p>",
+            escape_html(&budgets.join(" · "))
+        ));
+    }
+    if let Some(ref port) = summary.media_port {
+        rows.push_str(&format!("<p><b>Media port:</b> {}</p>", escape_html(port)));
+    }
+    let html = format!(
+        "<div class=\"review-card\"><h3>Package manifest review</h3>{rows}\
+         <details><summary>Raw manifest</summary><pre>{}</pre></details></div>",
+        escape_html(raw_manifest)
+    );
+    let j = serde_json::Value::String(html).to_string();
+    format!(
+        "(() => {{ const r = document.getElementById('offering-review'); if (r) r.innerHTML = {j}; }})();"
+    )
+}
+
+/// What the window says back to one form, or to the offering's, pairing a
+/// plain-language summary with the collapsible raw reply.
 pub fn said_script(act: &str, resource: Option<&str>, ok: bool, text: &str) -> String {
     let j = |s: &str| serde_json::Value::String(s.to_string()).to_string();
+    let plain = rhtn_ffi::shell::store::plain_status(
+        text.lines().map(String::from).collect(),
+        String::new(),
+        String::new(),
+        None,
+    );
     format!(
-        "said({}, {}, {}, {});",
+        "said({}, {}, {}, {}, {});",
         j(act),
         resource.map_or("null".into(), j),
         ok,
-        j(text)
+        j(text),
+        j(&plain),
     )
 }
 
@@ -323,33 +469,114 @@ pub fn fill_script(act: &str, resource: Option<&str>, values: &[(String, String)
     )
 }
 
-const STYLE: &str = ":root { color-scheme: light dark }\n\
-     body { font: 15px/1.55 system-ui, sans-serif; margin: 0 auto; padding: 1.5rem; max-width: 52rem }\n\
-     h1 { font-size: 1.25rem; margin: 0 0 .25rem } h2 { font-size: 1.05rem; margin: 0 0 .25rem }\n\
-     h3 { font-size: .95rem; margin: .5rem 0 .1rem }\n\
-     .sub { opacity: .75; margin: 0 0 .5rem } .hex { font: 12px ui-monospace, monospace }\n\
-     section { border: 1px solid rgba(127,127,127,.35); border-radius: 6px; padding: 1rem; margin: 1rem 0 }\n\
-     form.act { border-top: 1px solid rgba(127,127,127,.2); padding-top: .5rem; margin-top: .5rem }\n\
-     form.act.lit { outline: 2px solid rgba(80,140,220,.6); outline-offset: 4px }\n\
-     label { display: block; margin: .3rem 0 } label.flag { display: inline-block; margin-right: 1rem }\n\
+const STYLE: &str = ":root { color-scheme: dark light; --ground:#1C1F24; --chrome:#15171A; --sunken:#101215;\n\
+       --control:#2E3540; --ink:#E8EAED; --muted:#9AA1AA; --sub:#808891; --rule:#23272E;\n\
+       --accent:#5FB3A1; --on-accent:#10211E; --warn:#D08A3E; --rail:#6B2F2B; --rail-ink:#F0E2D6; }\n\
+     @media (prefers-color-scheme: light) { :root { --ground:#F4F3F8; --chrome:#E6E5EE; --sunken:#FFFFFF;\n\
+       --control:#E0DFE9; --ink:#15171A; --muted:#4A5059; --sub:#5B626B; --rule:#D2D1DC;\n\
+       --accent:#246D5C; --on-accent:#FFFFFF; --warn:#8A4A08; } }\n\
+     body { background: var(--ground); color: var(--ink); font: 15px/1.55 system-ui, sans-serif; margin: 0 }\n\
+     header.bar.pinned { position: sticky; top: 0; z-index: 10; display: flex; align-items: center;\n\
+       justify-content: space-between; gap: 12px; background: var(--rail); color: var(--rail-ink); padding: 12px 1.5rem }\n\
+     header.bar h1 { font-size: 19px; font-weight: 700; margin: 0 }\n\
+     .header-btn { background: rgba(255,255,255,.15); color: var(--rail-ink); border: 1px solid rgba(255,255,255,.35);\n\
+       border-radius: 6px; padding: .38rem .75rem; font: 13px system-ui, sans-serif; font-weight: 600; cursor: pointer }\n\
+     .content { margin: 0 auto; padding: 1.25rem 1.5rem 2.5rem; max-width: 54rem }\n\
+     h2 { font-size: 1.05rem; margin: 0 0 .35rem } h3 { font-size: .95rem; margin: .5rem 0 .15rem }\n\
+     .sub { color: var(--sub); margin: 0 0 .5rem } .hex { font: 12px ui-monospace, monospace; overflow-wrap: anywhere }\n\
+     section { background: var(--chrome); border: 1px solid var(--rule); border-radius: 10px; padding: 1rem 1.15rem; margin: 1rem 0 }\n\
+     form.act { border-top: 1px solid var(--rule); padding-top: .65rem; margin-top: .65rem }\n\
+     form.act.lit { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px }\n\
+     label { display: block; margin: .35rem 0; color: var(--muted); font-size: 13px }\n\
+     label.flag { display: inline-block; margin-right: 1rem; color: var(--ink) }\n\
      input:not([type=checkbox]), select, textarea { display: block; width: 100%; box-sizing: border-box;\n\
-       padding: .4rem; margin: .2rem 0; font: 13px ui-monospace, monospace }\n\
-     button { padding: .4rem .8rem; margin-right: .4rem }\n\
-     pre.said { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; margin: .3rem 0 }\n\
-     pre.said:empty { display: none } pre.said.ok { background: rgba(80,160,80,.15) }\n\
-     pre.said.bad, p.bad { background: rgba(200,80,80,.18); padding: .3rem .5rem }";
+       background: var(--sunken); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px;\n\
+       padding: .45rem .55rem; margin: .2rem 0; font: 13px ui-monospace, monospace }\n\
+     button { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 6px;\n\
+       padding: .45rem .85rem; margin-right: .4rem; font: inherit; font-weight: 600; cursor: pointer }\n\
+     .tab-row { display: flex; gap: 6px; margin-bottom: .75rem }\n\
+     button.tab { background: var(--control); color: var(--ink); font-size: 13px; padding: .38rem .85rem }\n\
+     button.tab.active { background: var(--accent); color: var(--on-accent) }\n\
+     .inline-row { display: flex; gap: 8px; align-items: center; margin: .4rem 0 .6rem }\n\
+     .inline-row input { flex: 1; margin: 0 }\n\
+     .store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 10px; margin-top: .65rem }\n\
+     .store-card { background: var(--sunken); border: 1px solid var(--rule); border-radius: 8px; padding: .75rem .85rem;\n\
+       display: flex; flex-direction: column; gap: 6px }\n\
+     .store-card b { font-size: 15px } .store-card small { color: var(--muted) }\n\
+     .pill { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 999px;\n\
+       background: var(--control); color: var(--ink); margin-left: 6px }\n\
+     .review-card { background: var(--sunken); border: 1px solid var(--accent); border-radius: 8px;\n\
+       padding: .75rem .9rem; margin: .75rem 0; font-size: 13px }\n\
+     .review-card p { margin: .25rem 0 }\n\
+     details.adv-fold { margin-top: .85rem; border-top: 1px solid var(--rule); padding-top: .6rem }\n\
+     details.adv-fold > summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--sub) }\n\
+     .caution-pinstripe { background: repeating-linear-gradient(135deg, #6B4423, #6B4423 12px,\n\
+       rgba(195,124,0,.22) 12px, rgba(195,124,0,.22) 14px); color: var(--rail-ink); border: 1px solid rgba(195,124,0,.45) }\n\
+     .danger-pinstripe { background: repeating-linear-gradient(135deg, #5C2224, #5C2224 12px,\n\
+       rgba(195,124,0,.22) 12px, rgba(195,124,0,.22) 14px); color: var(--rail-ink); border: 1px solid rgba(195,124,0,.45) }\n\
+     .said-plain { font-size: 13px; margin: .35rem 0 }\n\
+     .said-plain.ok { color: var(--accent); font-weight: 600 } .said-plain.bad { color: var(--warn); font-weight: 600 }\n\
+     details.raw-details summary { cursor: pointer; font-size: 12px; color: var(--sub) }\n\
+     pre.said { white-space: pre-wrap; font: 13px/1.5 ui-monospace, monospace; margin: .3rem 0;\n\
+       background: var(--sunken); padding: .5rem .65rem; border-radius: 6px; border: 1px solid var(--rule) }\n\
+     pre.said:empty { display: none } pre.said.bad, p.bad { color: var(--warn) }";
 
 const SCRIPT: &str = r#"const post = m => window.ipc.postMessage(JSON.stringify(m));
 const formOf = (act, resource) => [...document.querySelectorAll('form.act')].find(f =>
   f.dataset.act === act && (resource === null ? !f.dataset.resource : f.dataset.resource === resource));
-function said(act, resource, ok, text) {
-  const out = act === 'offering' ? document.getElementById('offering-said')
-    : (formOf(act, resource) || document.body).querySelector('pre.said');
-  if (!out) return;
-  out.textContent = text;
-  out.className = 'said ' + (ok ? 'ok' : 'bad');
+function said(act, resource, ok, text, plain) {
+  if (act === 'offering') {
+    const out = document.getElementById('offering-said');
+    if (out) { out.textContent = text; out.className = 'said ' + (ok ? 'ok' : 'bad'); }
+    return;
+  }
   const f = formOf(act, resource);
-  if (f) f.querySelector('button[type=submit]').disabled = false;
+  if (f) {
+    const p = f.querySelector('.said-plain');
+    const d = f.querySelector('.raw-details');
+    const out = f.querySelector('pre.said');
+    if (p) { p.textContent = plain || text; p.className = 'said-plain ' + (ok ? 'ok' : 'bad'); }
+    if (out) { out.textContent = text; out.className = 'said ' + (ok ? 'ok' : 'bad'); }
+    if (d) d.hidden = false;
+    const btn = f.querySelector('button[type=submit]');
+    if (btn) btn.disabled = false;
+  }
+}
+function renderStore(status, apps) {
+  const st = document.getElementById('store-status');
+  if (st) st.textContent = status;
+  const grid = document.getElementById('store-apps');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (const app of apps) {
+    const card = document.createElement('div');
+    card.className = 'store-card';
+    const head = document.createElement('div');
+    const b = document.createElement('b');
+    b.textContent = app.name;
+    head.appendChild(b);
+    if (app.category) {
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = app.category;
+      head.appendChild(pill);
+    }
+    card.appendChild(head);
+    const tag = document.createElement('small');
+    tag.textContent = app.tagline;
+    card.appendChild(tag);
+    if (app.budget || app.roles) {
+      const meta = document.createElement('small');
+      meta.textContent = [app.budget, app.roles ? 'Roles: ' + app.roles : ''].filter(Boolean).join(' · ');
+      card.appendChild(meta);
+    }
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Review & install';
+    btn.addEventListener('click', () => post({ act: 'offering', text: app.offering }));
+    card.appendChild(btn);
+    grid.appendChild(card);
+  }
 }
 function lapses(f, el) {
   const now = Math.floor(Date.now() / 1000);
@@ -376,6 +603,28 @@ function fill(act, resource, values) {
   f.classList.add('lit');
   f.scrollIntoView({ block: 'center' });
 }
+for (const tab of document.querySelectorAll('[data-store-tab]')) {
+  tab.addEventListener('click', () => {
+    const which = tab.dataset.storeTab;
+    document.querySelectorAll('[data-store-tab]').forEach(t => t.classList.toggle('active', t === tab));
+    const b = document.getElementById('store-pane-browse');
+    const p = document.getElementById('store-pane-paste');
+    if (b) b.hidden = which !== 'browse';
+    if (p) p.hidden = which !== 'paste';
+  });
+}
+const storeFetch = document.getElementById('store-fetch');
+if (storeFetch) storeFetch.addEventListener('click', () => {
+  const url = (document.getElementById('store-url')?.value || '').trim();
+  if (!url.startsWith('https://')) {
+    const st = document.getElementById('store-status');
+    if (st) st.textContent = 'Registry URL must start with https://';
+    return;
+  }
+  const st = document.getElementById('store-status');
+  if (st) st.textContent = 'Fetching Resource Store catalog…';
+  post({ act: 'store-fetch', url });
+});
 document.addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target;
@@ -391,20 +640,21 @@ document.addEventListener('submit', e => {
   }
   for (const [k, v] of Object.entries(several)) fields.push([k, v.join(',')]);
   f.querySelector('button[type=submit]').disabled = true;
-  const out = f.querySelector('pre.said');
-  out.textContent = 'asking…'; out.className = 'said';
+  const p = f.querySelector('.said-plain');
+  if (p) { p.textContent = 'Working…'; p.className = 'said-plain'; }
   post({ act: f.dataset.act, resource: f.dataset.resource || null, fields });
 });
 document.getElementById('own').addEventListener('click', () => post({ act: 'own-page' }));
 const offered = document.getElementById('offered');
 if (offered) offered.addEventListener('click', () => {
   const text = document.getElementById('offering').value.trim();
-  if (!text) return said('offering', null, false, 'paste the offering first');
+  if (!text) return said('offering', null, false, 'paste the offering first', 'paste the offering first');
   post({ act: 'offering', text });
 });"#;
 
 /// **What the operator window sent**: an act with its fields, the
-/// offering pasted, or the door to the instance's own page.
+/// offering pasted, a Resource Store catalog fetch, or the door to the
+/// node's own administration page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
     /// Send this act.
@@ -418,6 +668,8 @@ pub enum Asked {
     },
     /// Fill the install from this offering.
     Offering(String),
+    /// Fetch an informational Resource Store `catalog.json` over HTTPS.
+    StoreFetch(String),
     /// Open the instance's own page.
     OwnPage,
 }
@@ -436,6 +688,13 @@ pub fn asked(message: &str) -> Result<Asked, String> {
             v.get("text")
                 .and_then(|x| x.as_str())
                 .ok_or("`text` is missing")?
+                .to_string(),
+        )),
+        "store-fetch" => Ok(Asked::StoreFetch(
+            v.get("url")
+                .and_then(|x| x.as_str())
+                .filter(|u| u.starts_with("https://"))
+                .ok_or("`url` must start with https://")?
                 .to_string(),
         )),
         name => {
@@ -773,13 +1032,14 @@ mod tests {
                 && p.contains("data-date-for=\"until\""),
             "an expiry is never, a span or a date"
         );
-        // maintenance sits in a fold after what an operator comes for
+        // advanced options sit in a fold after everyday node controls
         let fold = p
-            .find("<details><summary>Maintenance</summary>")
+            .find("<details class=\"adv-fold\"><summary>Advanced options</summary>")
             .expect("a fold");
         let stop = p.find("data-act=\"stop\"").expect("the act");
         let install = p.find("data-act=\"install\"").expect("the act");
-        assert!(install < fold && fold < stop && stop < p.find("</details>").unwrap());
+        let close_fold = fold + p[fold..].find("</details>").unwrap();
+        assert!(install < fold && fold < stop && stop < close_fold);
     }
 
     #[test]

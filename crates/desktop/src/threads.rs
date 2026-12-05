@@ -117,6 +117,8 @@ pub struct Message {
     pub delivery: Delivery,
     /// Why, where it was refused.
     pub reason: Option<String>,
+    /// Unix timestamp in seconds when this message was sent or received (`0` for legacy records).
+    pub at: i64,
 }
 
 /// A thread as the index lists it.
@@ -429,6 +431,7 @@ impl Threads {
                         text: m.text,
                         delivery: m.delivery,
                         reason: m.reason,
+                        at: m.at,
                     })
                 })
                 .collect(),
