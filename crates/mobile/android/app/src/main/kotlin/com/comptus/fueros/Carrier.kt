@@ -7,6 +7,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import uniffi.rhtn_shell.frameEngineStatus
 import uniffi.rhtn_shell.frameEscape
 import uniffi.rhtn_shell.frameMaxBody
@@ -82,6 +83,12 @@ object Carrier {
 
     private val serving = ConcurrentHashMap<String, Serving>()
 
+    /** Bounded worker pool for loopback proxy requests so a burst of page
+     *  subresources cannot spawn unbounded OS threads. */
+    private val workers = Executors.newFixedThreadPool(8) { r ->
+        Thread(r, "fueros-carried").apply { isDaemon = true }
+    }
+
     /** Minted once a process, and told to nothing but this app's engine. */
     val secret: String by lazy {
         ByteArray(24).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -99,7 +106,10 @@ object Carrier {
         Thread({
             while (true) {
                 val socket = runCatching { server.accept() }.getOrNull() ?: return@Thread
-                Thread({ runCatching { one(socket) }; runCatching { socket.close() } }, "fueros-carried").start()
+                workers.execute {
+                    runCatching { one(socket) }
+                    runCatching { socket.close() }
+                }
             }
         }, "fueros-carrier").start()
         return bound
@@ -110,9 +120,16 @@ object Carrier {
         serving[Frames.host(s.by, s.resource)] = s
     }
 
-    /** Stop answering it: the screen that framed it is gone. */
-    fun stop(by: String, resource: String) {
-        serving.remove(Frames.host(by, resource))
+    /** Stop answering it: the screen that framed it is gone. When [expected]
+     *  is supplied, only that exact registration is removed so a closing
+     *  activity never tears down a newer instance for the same origin. */
+    fun stop(by: String, resource: String, expected: Serving? = null) {
+        val key = Frames.host(by, resource)
+        if (expected == null) {
+            serving.remove(key)
+        } else {
+            serving.remove(key, expected)
+        }
     }
 
     /** One request as this proxy reads it. */
@@ -130,6 +147,8 @@ object Carrier {
         val dest: String? = null,
         /** The origin the engine names as asking, where it names one (`Origin`). */
         val origin: String? = null,
+        /** Optional HTTP `Range` request header for byte-range media seeking. */
+        val range: String? = null,
     )
 
     /** What the engine presents when it holds the secret. */
@@ -161,6 +180,7 @@ object Carrier {
         var mode: String? = null
         var dest: String? = null
         var origin: String? = null
+        var range: String? = null
         for (line in lines.drop(1)) {
             val colon = line.indexOf(':')
             if (colon <= 0) continue
@@ -175,9 +195,10 @@ object Carrier {
                 "sec-fetch-mode" -> mode = if (mode == null) value.lowercase() else return null
                 "sec-fetch-dest" -> dest = if (dest == null) value.lowercase() else return null
                 "origin" -> origin = if (origin == null) value.lowercase() else return null
+                "range" -> range = if (range == null) value else return null
             }
         }
-        return Asked(first[0].uppercase(), host, path, type, length, site, mode, dest, origin)
+        return Asked(first[0].uppercase(), host, path, type, length, site, mode, dest, origin, range)
     }
 
     /**
@@ -214,7 +235,16 @@ object Carrier {
     fun escape(s: String): String = frameEscape(s)
 
     private fun message(status: Int, headers: List<Pair<String, String>>, body: ByteArray): ByteArray {
-        val head = StringBuilder("HTTP/1.1 $status ${if (status in 200..299) "OK" else "Answered"}\r\n")
+        val reason = when (status) {
+            200 -> "OK"
+            204 -> "No Content"
+            206 -> "Partial Content"
+            403 -> "Forbidden"
+            407 -> "Proxy Authentication Required"
+            416 -> "Range Not Satisfiable"
+            else -> if (status in 200..299) "OK" else "Answered"
+        }
+        val head = StringBuilder("HTTP/1.1 $status $reason\r\n")
         for ((name, value) in headers) head.append(name).append(": ").append(value).append("\r\n")
         head.append("content-length: ${body.size}\r\ncache-control: no-store\r\nconnection: close\r\n\r\n")
         return head.toString().toByteArray(Charsets.ISO_8859_1) + body
@@ -241,9 +271,35 @@ object Carrier {
     /** What a request for anything but a framed resource gets. */
     fun elsewhere(): ByteArray = message(403, emptyList(), ByteArray(0))
 
+    /** Parse a single HTTP byte range (`bytes=start-end`, `bytes=start-`, or
+     *  `bytes=-suffix`) against [total], returning an inclusive `(start, end)`
+     *  pair or `null` when unsatisfiable / unsupported. */
+    private fun sliceRange(header: String, total: Int): Pair<Int, Int>? {
+        val spec = header.trim().removePrefix("bytes=").takeIf { header.trim().startsWith("bytes=") } ?: return null
+        if (spec.contains(',')) return null
+        val dash = spec.indexOf('-')
+        if (dash < 0 || total <= 0) return null
+        val loStr = spec.substring(0, dash).trim()
+        val hiStr = spec.substring(dash + 1).trim()
+        return if (loStr.isEmpty()) {
+            val suffix = hiStr.toIntOrNull()?.takeIf { it > 0 } ?: return null
+            val start = (total - suffix).coerceAtLeast(0)
+            start to (total - 1)
+        } else {
+            val start = loStr.toIntOrNull()?.takeIf { it in 0 until total } ?: return null
+            val end = if (hiStr.isEmpty()) {
+                total - 1
+            } else {
+                hiStr.toIntOrNull()?.takeIf { it >= start }?.coerceAtMost(total - 1) ?: return null
+            }
+            start to end
+        }
+    }
+
     /** **One page as the engine is given it**: its declared type and
-     *  nothing guessed, its own policy, and its body. */
-    fun page(p: Page): ByteArray {
+     *  nothing guessed, its own policy, and its body (sliced to 206 Partial
+     *  Content when the engine asks for a byte range on a 200 response). */
+    fun page(p: Page, range: String? = null): ByteArray {
         val headers = mutableListOf<Pair<String, String>>()
         val media = p.media
         if (media != null) {
@@ -257,8 +313,22 @@ object Carrier {
             headers += UNDECLARED to "1"
         }
         headers += "x-content-type-options" to "nosniff"
-        p.policy?.let { headers += "content-security-policy" to it.replace("\r", " ").replace("\n", " ") }
-        return message(frameEngineStatus(p.httpStatus).toInt(), headers, p.body)
+        val csp = p.policy?.replace("\r", " ")?.replace("\n", " ") ?: "script-src 'none'"
+        headers += "content-security-policy" to csp
+        val status = frameEngineStatus(p.httpStatus).toInt()
+        if (range != null && status == 200) {
+            val bounds = sliceRange(range, p.body.size)
+            return if (bounds != null) {
+                val (start, end) = bounds
+                headers += "accept-ranges" to "bytes"
+                headers += "content-range" to "bytes $start-$end/${p.body.size}"
+                message(206, headers, p.body.copyOfRange(start, end + 1))
+            } else {
+                headers += "content-range" to "bytes */${p.body.size}"
+                message(416, headers, ByteArray(0))
+            }
+        }
+        return message(status, headers, p.body)
     }
 
     /** **Whether an answer is an ask**: delivered, read, and a question
@@ -272,10 +342,10 @@ object Carrier {
     fun asking(): ByteArray = message(204, emptyList(), ByteArray(0))
 
     /** What the kernel's answer comes to, for the engine. */
-    fun answered(a: ResourceAnswer?): ByteArray {
+    fun answered(a: ResourceAnswer?, range: String? = null): ByteArray {
         if (a == null) return notCarried("the kernel did not carry the request")
         frameUndelivered(a.status, a.unreadable, a.page != null)?.let { return notCarried(it) }
-        return page(a.page ?: return notCarried("the resource answered with nothing"))
+        return page(a.page ?: return notCarried("the resource answered with nothing"), range)
     }
 
     private fun one(socket: Socket) {
@@ -327,7 +397,7 @@ object Carrier {
             val first = s.first
             if (first != null && first.first == asked.path) {
                 s.first = null
-                out.write(page(first.second))
+                out.write(page(first.second, asked.range))
                 return
             }
         }
@@ -345,19 +415,26 @@ object Carrier {
             carried?.let(put)
             return
         }
-        out.write(answered(carried))
+        out.write(answered(carried, asked.range))
     }
 
-    /** A request's head, up to and without its blank line, or nothing. */
+    /** A request's head, up to and without its `\r\n\r\n` terminator, or nothing. */
     private fun head(input: InputStream): String? {
         val bytes = ByteArrayOutputStream()
-        var run = 0
+        var state = 0
         while (bytes.size() < 65_536) {
             val c = input.read()
             if (c < 0) return null
             bytes.write(c)
-            run = if (c == '\r'.code || c == '\n'.code) run + 1 else 0
-            if (run == 4) return bytes.toString("ISO-8859-1").removeSuffix("\r\n\r\n")
+            state = when {
+                state == 0 && c == '\r'.code -> 1
+                state == 1 && c == '\n'.code -> 2
+                state == 2 && c == '\r'.code -> 3
+                state == 3 && c == '\n'.code -> 4
+                c == '\r'.code -> 1
+                else -> 0
+            }
+            if (state == 4) return bytes.toString("ISO-8859-1").removeSuffix("\r\n\r\n")
         }
         return null
     }

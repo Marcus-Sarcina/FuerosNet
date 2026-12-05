@@ -181,7 +181,8 @@ impl Shell {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!(
-                    "the host did not answer `{line}` within {}s",
+                    "the host did not answer `{}` within {}s",
+                    redact_command(request),
                     DEADLINE.as_secs()
                 ));
             }
@@ -208,9 +209,33 @@ impl Shell {
                 said.trim(),
                 self.at
             ),
-            _ => format!("the host refused `{line}`: {}", said.trim()),
+            _ => format!(
+                "the host refused `{}`: {}",
+                redact_command(request),
+                said.trim()
+            ),
         })
     }
+}
+
+/// Format a runner argument list for diagnostics with `--secret` values redacted.
+fn redact_command(args: &[&str]) -> String {
+    let mut out = Vec::with_capacity(args.len());
+    let mut hide = false;
+    for a in args {
+        if hide {
+            out.push("[redacted]");
+            hide = false;
+        } else if *a == "--secret" {
+            out.push(*a);
+            hide = true;
+        } else if a.starts_with("--secret=") {
+            out.push("--secret=[redacted]");
+        } else {
+            out.push(*a);
+        }
+    }
+    out.join(" ")
 }
 
 /// **The ssh client this node runs**, which is the one in its image

@@ -850,6 +850,8 @@ object Gateway {
         if (body != null) {
             if (type != null) head.append("content-type: $type\r\n")
             head.append("content-length: ${body.size}\r\n")
+        } else if (method == "POST" || method == "PUT" || method == "PATCH" || method == "DELETE") {
+            head.append("content-length: 0\r\n")
         }
         head.append("\r\n")
         val request = head.toString().toByteArray() + (body ?: ByteArray(0))

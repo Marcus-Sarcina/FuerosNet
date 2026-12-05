@@ -174,6 +174,7 @@ fn main() {
         use tao::platform::unix::WindowExtUnix;
         use wry::WebViewBuilderExtUnix;
         let v = b.build_gtk(w.default_vbox().unwrap()).unwrap();
+        rhtn_desktop::window::harden(&v, allowed);
         held.push((resource, w, v, context));
     }
 

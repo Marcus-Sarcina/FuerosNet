@@ -162,7 +162,55 @@ fn parse_toml_string_array(rhs: &str) -> Vec<String> {
     out
 }
 
-/// Parse key fields of a package's TOML manifest into structured display fields.
+/// Strip a TOML `#` comment outside single/double quotes.
+fn strip_toml_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match quote {
+            Some('"') if ch == '\\' => escaped = true,
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == '#' => return &line[..idx],
+            None => {}
+        }
+    }
+    line
+}
+
+/// Digest-pinning check matching `rhtn_client::offering` and `rhtn_daemon::packages::image`.
+fn pinned_digest(image: &str) -> bool {
+    let Some((repo, digest)) = image.split_once("@sha256:") else {
+        return false;
+    };
+    !repo.is_empty()
+        && !image.starts_with('-')
+        && digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Extract the `image` query field from a `fueros://install?...` URI.
+fn offering_image(uri: &str) -> Option<String> {
+    let (_, query) = uri.split_once('?')?;
+    for pair in query.split('&') {
+        if let Some((k, v)) = pair.split_once('=')
+            && k == "image"
+        {
+            return Some(crate::acts::unescape(v));
+        }
+    }
+    None
+}
+
+/// Parse key fields of a package's TOML manifest into structured display fields,
+/// supporting multi-line arrays and quoted `#` characters.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "manifest_summary"))]
 pub fn manifest_summary(toml_text: String) -> ManifestSummary {
     let mut out = ManifestSummary {
@@ -176,9 +224,58 @@ pub fn manifest_summary(toml_text: String) -> ManifestSummary {
         media_members: false,
     };
     let mut section = String::new();
+    let mut pending_key: Option<(String, String)> = None;
+    let mut pending_val = String::new();
+
+    let mut apply = |sec: &str, key: &str, val: &str| match (sec, key) {
+        ("", "roles") => out.roles = parse_toml_string_array(val),
+        ("", "host") => out.host_versions = parse_toml_string_array(val),
+        ("", "media_port") | ("media", "port") => {
+            if let Ok(p) = val.parse::<u16>() {
+                out.media_port = Some(format!("UDP {p}"));
+            }
+        }
+        ("", "media_endpoints") | ("media", "endpoints") => {
+            out.media_endpoints = parse_toml_string_array(val);
+        }
+        ("", "media_members") | ("media", "members") => {
+            out.media_members = val.eq_ignore_ascii_case("true");
+        }
+        ("budget", "block_bytes") | ("", "block_bytes") => {
+            if let Ok(n) = val.replace('_', "").parse::<u64>() {
+                out.storage_budget = Some(format_bytes(n));
+            }
+        }
+        ("budget", "log_bytes") | ("", "log_bytes") => {
+            if let Ok(n) = val.replace('_', "").parse::<u64>() {
+                out.log_budget = Some(format_bytes(n));
+            }
+        }
+        ("budget", "requests_per_minute") | ("", "requests_per_minute") => {
+            if let Ok(n) = val.replace('_', "").parse::<u64>() {
+                out.rate_budget = Some(format!("{n} req/min"));
+            }
+        }
+        _ => {}
+    };
+
     for raw in toml_text.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+        let line = strip_toml_comment(raw).trim();
         if line.is_empty() {
+            continue;
+        }
+        if let Some((sec, key)) = pending_key.clone() {
+            pending_val.push(' ');
+            pending_val.push_str(line);
+            if line.contains(']') {
+                apply(&sec, &key, pending_val.trim());
+                pending_key = None;
+                pending_val.clear();
+            }
+            continue;
+        }
+        if line.starts_with("[[") && line.ends_with("]]") {
+            section = line[2..line.len() - 2].trim().to_ascii_lowercase();
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
@@ -190,37 +287,13 @@ pub fn manifest_summary(toml_text: String) -> ManifestSummary {
         };
         let key = k.trim().to_ascii_lowercase();
         let val = v.trim();
-        match (section.as_str(), key.as_str()) {
-            ("", "roles") => out.roles = parse_toml_string_array(val),
-            ("", "host") => out.host_versions = parse_toml_string_array(val),
-            ("", "media_port") | ("media", "port") => {
-                if let Ok(p) = val.parse::<u16>() {
-                    out.media_port = Some(format!("UDP {p}"));
-                }
-            }
-            ("", "media_endpoints") | ("media", "endpoints") => {
-                out.media_endpoints = parse_toml_string_array(val);
-            }
-            ("", "media_members") | ("media", "members") => {
-                out.media_members = val.eq_ignore_ascii_case("true");
-            }
-            ("budget", "block_bytes") | ("", "block_bytes") => {
-                if let Ok(n) = val.replace('_', "").parse::<u64>() {
-                    out.storage_budget = Some(format_bytes(n));
-                }
-            }
-            ("budget", "log_bytes") | ("", "log_bytes") => {
-                if let Ok(n) = val.replace('_', "").parse::<u64>() {
-                    out.log_budget = Some(format_bytes(n));
-                }
-            }
-            ("budget", "requests_per_minute") | ("", "requests_per_minute") => {
-                if let Ok(n) = val.replace('_', "").parse::<u64>() {
-                    out.rate_budget = Some(format!("{n} req/min"));
-                }
-            }
-            _ => {}
+        if val.starts_with('[') && !val.contains(']') {
+            pending_key = Some((section.clone(), key));
+            pending_val.clear();
+            pending_val.push_str(val);
+            continue;
         }
+        apply(&section, &key, val);
     }
     out
 }
@@ -266,15 +339,24 @@ pub fn parse(json_text: String) -> StoreCatalog {
     };
     let mut apps = Vec::new();
     for p in pkgs.iter().take(128) {
-        let offering = str_field(p, "offering", 16 * 1024);
+        let offering = str_field(p, "offering", 8192);
         if !offering.starts_with("fueros://install?") {
+            continue;
+        }
+        // Require digest-pinned images (`@sha256:<64 hex>`) and bind the
+        // displayed image strictly to what the offering URI carries so a
+        // registry cannot spoof a card's image reference.
+        let Some(uri_image) = offering_image(&offering) else {
+            continue;
+        };
+        if !pinned_digest(&uri_image) {
             continue;
         }
         let name = str_field(p, "name", 120);
         if name.is_empty() {
             continue;
         }
-        let manifest_raw = str_field(p, "manifest", 16 * 1024);
+        let manifest_raw = str_field(p, "manifest", 4096);
         let ms = manifest_summary(manifest_raw);
         let mut budget_parts = Vec::new();
         if let Some(s) = ms.storage_budget {
@@ -300,7 +382,7 @@ pub fn parse(json_text: String) -> StoreCatalog {
             version: str_field(p, "version", 32),
             status: str_field(p, "status", 32),
             license: str_field(p, "license", 48),
-            image: str_field(p, "image", 256),
+            image: uri_image,
             authority: str_field(p, "authority", 128),
             port,
             roles,
@@ -449,33 +531,45 @@ mod tests {
 
     #[test]
     fn parses_registry_catalog_and_skips_invalid_offerings() {
-        let json = r#"{
+        let digest = "a".repeat(64);
+        let json = format!(
+            r#"{{
           "schema": "fueros-registry/1",
-          "registry": { "name": "Test Registry", "description": "Catalog notes." },
+          "registry": {{ "name": "Test Registry", "description": "Catalog notes." }},
           "packages": [
-            {
+            {{
               "id": "fn-commons",
               "name": "Commons",
               "tagline": "Groupware for teams.",
               "category": "groupware",
               "port": 7461,
               "roles": ["coordinator", "member"],
-              "manifest": "roles = [\"coordinator\", \"member\"]\nhost = [\"rhtn/host@1\"]\n[budget]\nblock_bytes = 268435456\nrequests_per_minute = 120\n",
-              "offering": "fueros://install?v=1&name=Commons&image=docker.io%2Fsarcina%2Ffn-commons%3Alatest"
-            },
-            {
+              "manifest": "roles = [\n  \"coordinator\",\n  \"member\"\n]\nhost = [\"rhtn/host@1\"]\n[budget]\nblock_bytes = 268435456\nrequests_per_minute = 120\n",
+              "offering": "fueros://install?v=1&name=Commons&image=docker.io%2Fsarcina%2Ffn-commons%40sha256%3A{digest}"
+            }},
+            {{
+              "id": "unpinned",
+              "name": "Mutable Tag",
+              "offering": "fueros://install?v=1&name=Mutable&image=docker.io%2Fsarcina%2Ffn-commons%3Alatest"
+            }},
+            {{
               "id": "bad",
               "name": "Bad",
               "offering": "https://evil.example/install"
-            }
+            }}
           ]
-        }"#;
-        let cat = parse(json.into());
+        }}"#
+        );
+        let cat = parse(json);
         assert_eq!(cat.error, None);
         assert_eq!(cat.title, "Test Registry");
         assert_eq!(cat.apps.len(), 1);
         assert_eq!(cat.apps[0].id, "fn-commons");
         assert_eq!(cat.apps[0].budget_summary, "256 MB storage · 120 req/min");
+        assert_eq!(
+            cat.apps[0].image,
+            format!("docker.io/sarcina/fn-commons@sha256:{digest}")
+        );
     }
 
     #[test]

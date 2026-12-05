@@ -205,6 +205,34 @@ impl Gateway {
         self.bindings.insert(resource, binding);
     }
 
+    /// Unbind `resource` and drop every grant, row, session, notice, and rate
+    /// counter held for it (`infra-client-requirements.md` §9.2, §9.4).
+    pub fn unbind(&mut self, resource: &Keyhash) {
+        self.bindings.remove(resource);
+        self.grants.remove(resource);
+        self.rows.retain(|(r, _), _| r != resource);
+        self.derived.retain(|(r, _)| r != resource);
+        self.sessions.retain(|(r, _), _| r != resource);
+        self.attempts.remove(resource);
+        self.minutes.remove(resource);
+        self.throttled.remove(resource);
+        self.notices.retain(|(r, _), _| r != resource);
+    }
+
+    /// Retain only resources present in `keep`, unbinding any that were
+    /// removed from the hosting configuration since the previous load.
+    pub fn retain_bound(&mut self, keep: &[Keyhash]) {
+        let drop_ids: Vec<Keyhash> = self
+            .bindings
+            .keys()
+            .copied()
+            .filter(|r| !keep.contains(r))
+            .collect();
+        for r in drop_ids {
+            self.unbind(&r);
+        }
+    }
+
     /// Every resource bound here, in keyhash order: what an operator's
     /// page lists (`infra-client-requirements.md` §10.6).
     pub fn bound(&self) -> Vec<Keyhash> {
@@ -376,9 +404,14 @@ impl Gateway {
         self.rows.iter().map(|(k, r)| (*k, r.clone())).collect()
     }
 
-    /// How many sessions this node hosts.
+    /// How many sessions this node hosts across all resources.
     pub fn hosted_sessions(&self) -> usize {
         self.sessions.len()
+    }
+
+    /// How many hosted sessions are open for `resource`.
+    pub fn hosted_sessions_for(&self, resource: &Keyhash) -> usize {
+        self.sessions.keys().filter(|(r, _)| r == resource).count()
     }
 
     /// **Write the grants for a resource**, replacing whatever was there.
@@ -1395,6 +1428,13 @@ pub fn destination_refused(d: &str) -> Option<String> {
                     || v.is_unspecified()
                     || (v.segments()[0] & 0xfe00) == 0xfc00
                     || (v.segments()[0] & 0xffc0) == 0xfe80
+                    || v.to_ipv4_mapped().is_some_and(|v4| {
+                        v4.is_loopback()
+                            || v4.is_private()
+                            || v4.is_link_local()
+                            || v4.is_unspecified()
+                            || v4.is_broadcast()
+                    })
             }
         };
         if private {

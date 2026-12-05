@@ -155,6 +155,17 @@ class NodePageActivity : Activity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val wv = webView
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun frame(origin: String): WebView = WebView(this).apply {
         layoutParams = LinearLayout.LayoutParams(
@@ -195,9 +206,69 @@ class NodePageActivity : Activity() {
                 }
                 return true
             }
+
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): android.webkit.WebResourceResponse {
+                val url = request.url.toString()
+                if (!request.method.equals("GET", ignoreCase = true) ||
+                    Frames.nodeGoing(origin, url, bounced = false) != FrameGoing.INSIDE
+                ) {
+                    return android.webkit.WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        403,
+                        "Forbidden",
+                        mapOf("X-Content-Type-Options" to "nosniff"),
+                        java.io.ByteArrayInputStream(ByteArray(0)),
+                    )
+                }
+                val path = url.removePrefix(origin).ifEmpty { "/" }
+                val fetched = Provision.exchange(by, at, "GET", path, null)
+                return fetched.fold(
+                    onSuccess = { body ->
+                        android.webkit.WebResourceResponse(
+                            "text/html",
+                            "utf-8",
+                            200,
+                            "OK",
+                            mapOf(
+                                "X-Content-Type-Options" to "nosniff",
+                                "Content-Security-Policy" to "default-src 'self' 'unsafe-inline'; script-src 'none'",
+                            ),
+                            java.io.ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)),
+                        )
+                    },
+                    onFailure = {
+                        android.webkit.WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            502,
+                            "Bad Gateway",
+                            mapOf("X-Content-Type-Options" to "nosniff"),
+                            java.io.ByteArrayInputStream(ByteArray(0)),
+                        )
+                    },
+                )
+            }
         }
         val framed = this
-        Frames.wall { if (!destroyed) go(framed, origin, "$origin/") }
+        Frames.wall(
+            onUnsupported = {
+                if (!destroyed) {
+                    loadingBar.visibility = View.GONE
+                    framed.loadDataWithBaseURL(
+                        origin,
+                        "<!DOCTYPE html><html><body style=\"font:15px system-ui;padding:1.2rem;background:#15171b;color:#e8eaef\">" +
+                            "<h3>Frame isolation unavailable</h3><p>This device's WebView does not support proxy isolation, so the node's administration page was not loaded.</p></body></html>",
+                        "text/html",
+                        "utf-8",
+                        null,
+                    )
+                }
+            },
+        ) { if (!destroyed) go(framed, origin, "$origin/") }
     }
 
     private fun go(view: WebView, origin: String, url: String) {

@@ -123,6 +123,14 @@ impl Backend for Relay {
     }
 
     fn handle(&self, message: &[u8]) -> Result<Vec<u8>, String> {
+        let started = std::time::Instant::now();
+        let exchange_deadline = Duration::from_secs(30);
+        let remaining = |started: std::time::Instant| -> Result<Duration, String> {
+            exchange_deadline
+                .checked_sub(started.elapsed())
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| format!("{}: exchange exceeded total deadline", self.addr))
+        };
         let mut s = TcpStream::connect_timeout(&self.addr, PATIENCE)
             .map_err(|e| format!("{}: {e}", self.addr))?;
         s.set_read_timeout(Some(PATIENCE))
@@ -147,6 +155,7 @@ impl Backend for Relay {
                     self.addr
                 ));
             }
+            let _ = s.set_read_timeout(Some(PATIENCE.min(remaining(started)?)));
             match s.read(&mut chunk) {
                 Ok(0) => return Err(format!("{}: closed before a response head", self.addr)),
                 Ok(n) => buf.extend_from_slice(&chunk[..n]),
@@ -167,7 +176,7 @@ impl Backend for Relay {
                 // **read to the end of the chunking, and hand the
                 // chunking up**: decoding it here and rewriting the head
                 // was this file deciding the framing a second time
-                let read = self.to_last_chunk(&mut s, rest)?;
+                let read = self.to_last_chunk(&mut s, rest, started, exchange_deadline)?;
                 let mut out = head;
                 out.extend_from_slice(&read);
                 Ok(out)
@@ -180,6 +189,7 @@ impl Backend for Relay {
                     ));
                 }
                 while rest.len() < want {
+                    let _ = s.set_read_timeout(Some(PATIENCE.min(remaining(started)?)));
                     match s.read(&mut chunk) {
                         Ok(0) => {
                             return Err(format!(
@@ -192,7 +202,8 @@ impl Backend for Relay {
                         Err(e) => return Err(format!("{}: {e}", self.addr)),
                     }
                 }
-                rest.truncate(want);
+                // Preserve any extra bytes so `http::parse_response` catches
+                // pipelined/smuggled second messages (`Reject::MoreThanOne`).
                 let mut out = head;
                 out.extend_from_slice(&rest);
                 Ok(out)
@@ -202,6 +213,7 @@ impl Backend for Relay {
                     if rest.len() > self.cap {
                         return Err(format!("{}: over the node's {} bytes", self.addr, self.cap));
                     }
+                    let _ = s.set_read_timeout(Some(PATIENCE.min(remaining(started)?)));
                     match s.read(&mut chunk) {
                         Ok(0) => break,
                         Ok(n) => rest.extend_from_slice(&chunk[..n]),
@@ -228,9 +240,21 @@ impl Relay {
     ///
     /// The cap is counted against the bytes actually read, which is what
     /// an unauthenticated far end can make this node spend.
-    fn to_last_chunk(&self, s: &mut TcpStream, mut rest: Vec<u8>) -> Result<Vec<u8>, String> {
+    fn to_last_chunk(
+        &self,
+        s: &mut TcpStream,
+        mut rest: Vec<u8>,
+        started: std::time::Instant,
+        deadline: Duration,
+    ) -> Result<Vec<u8>, String> {
         let mut chunk = [0u8; 8192];
         let mut at = 0usize;
+        let check_deadline = || -> Result<Duration, String> {
+            deadline
+                .checked_sub(started.elapsed())
+                .filter(|d| !d.is_zero())
+                .ok_or_else(|| format!("{}: exchange exceeded total deadline", self.addr))
+        };
         loop {
             // a size line, then that many bytes, then its own CRLF
             let line = loop {
@@ -240,13 +264,17 @@ impl Relay {
                 if rest.len() > self.cap {
                     return Err(format!("{}: over the node's {} bytes", self.addr, self.cap));
                 }
+                let _ = s.set_read_timeout(Some(PATIENCE.min(check_deadline()?)));
                 match s.read(&mut chunk) {
                     Ok(0) => return Err(format!("{}: closed inside a chunked body", self.addr)),
                     Ok(n) => rest.extend_from_slice(&chunk[..n]),
                     Err(e) => return Err(format!("{}: {e}", self.addr)),
                 }
             };
-            at += line.len() + 2;
+            at = at
+                .checked_add(line.len())
+                .and_then(|n| n.checked_add(2))
+                .ok_or_else(|| format!("{}: chunk framing overflow", self.addr))?;
             // the size is read to walk the body, not to judge it: an
             // extension or a trailer is the parser's to refuse, and
             // refusing it here would be a second opinion
@@ -254,28 +282,37 @@ impl Relay {
                 .map_err(|_| format!("{}: `{line}` is not a chunk size", self.addr))?;
             if size == 0 {
                 // the terminal chunk's own CRLF, so the message is whole
-                // when the parser sees it
-                while rest.len() < at + 2 {
+                // when the parser sees it; preserve any extra trailing bytes
+                // so `http::parse_response` flags `Reject::MoreThanOne`.
+                let end = at
+                    .checked_add(2)
+                    .ok_or_else(|| format!("{}: chunk framing overflow", self.addr))?;
+                while rest.len() < end {
+                    let _ = s.set_read_timeout(Some(PATIENCE.min(check_deadline()?)));
                     match s.read(&mut chunk) {
                         Ok(0) => break,
                         Ok(n) => rest.extend_from_slice(&chunk[..n]),
                         Err(e) => return Err(format!("{}: {e}", self.addr)),
                     }
                 }
-                rest.truncate((at + 2).min(rest.len()));
                 return Ok(rest);
             }
-            if at + size + 2 > self.cap {
+            let next = at
+                .checked_add(size)
+                .and_then(|n| n.checked_add(2))
+                .ok_or_else(|| format!("{}: over the node's {} bytes", self.addr, self.cap))?;
+            if next > self.cap {
                 return Err(format!("{}: over the node's {} bytes", self.addr, self.cap));
             }
-            while rest.len() < at + size + 2 {
+            while rest.len() < next {
+                let _ = s.set_read_timeout(Some(PATIENCE.min(check_deadline()?)));
                 match s.read(&mut chunk) {
                     Ok(0) => return Err(format!("{}: closed inside a chunk", self.addr)),
                     Ok(n) => rest.extend_from_slice(&chunk[..n]),
                     Err(e) => return Err(format!("{}: {e}", self.addr)),
                 }
             }
-            at += size + 2;
+            at = next;
         }
     }
 }

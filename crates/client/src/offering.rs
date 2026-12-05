@@ -177,10 +177,14 @@ pub fn parse(text: &str) -> Result<Offering, Refused> {
     }
 
     let image = want("image")?;
-    if image.len() > 512 || image.starts_with('-') || !image.bytes().all(image_byte) {
+    if image.len() > 512
+        || image.starts_with('-')
+        || !image.bytes().all(image_byte)
+        || !pinned_digest(&image)
+    {
         return Err(Refused::Field(
             "image",
-            "a registry path and a tag or digest".into(),
+            "a registry path pinned by digest (@sha256:<64 lower-case hex>)".into(),
         ));
     }
 
@@ -248,6 +252,19 @@ pub fn compose(o: &Offering) -> String {
 
 fn image_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"./:@_-".contains(&b)
+}
+
+/// Digest-pinned image check matching `rhtn_daemon::packages::image`
+/// (`infra-client-requirements.md` §9.1).
+fn pinned_digest(image: &str) -> bool {
+    let Some((repo, digest)) = image.split_once("@sha256:") else {
+        return false;
+    };
+    !repo.is_empty()
+        && digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn authority_byte(b: u8) -> bool {
@@ -356,7 +373,10 @@ mod tests {
     fn one() -> Offering {
         Offering {
             name: "The utility test application".into(),
-            image: "ggcr.io/mzuech/fuerosnet/rhtn-testapp:abc12345".into(),
+            image: format!(
+                "ggcr.io/mzuech/fuerosnet/rhtn-testapp@sha256:{}",
+                "a".repeat(64)
+            ),
             authority: "testapp.internal".into(),
             port: Some(7460),
             manifest: "roles = [\"reader\"]\n".into(),
@@ -431,8 +451,12 @@ mod tests {
         });
         assert!(matches!(bad(lines), Refused::Field("name", _)));
 
-        // an image that is a flag, and an authority with a path
-        for (field, value) in [("image", "-rm"), ("authority", "shop/internal")] {
+        // an image that is a flag, a mutable tag (unpinned), and an authority with a path
+        for (field, value) in [
+            ("image", "-rm"),
+            ("image", "ggcr.io/mzuech/fuerosnet/rhtn-testapp:latest"),
+            ("authority", "shop/internal"),
+        ] {
             let mut o = one();
             match field {
                 "image" => o.image = value.into(),

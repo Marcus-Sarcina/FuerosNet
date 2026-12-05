@@ -108,7 +108,7 @@ pub fn refused(method: String, path: String) -> Option<String> {
     if !METHODS.contains(&method.as_str()) {
         return Some(format!("a method this frame does not carry: {method}"));
     }
-    if !path.starts_with('/') || path.starts_with("/.rhtn/") {
+    if !path.starts_with('/') || path == "/.rhtn" || path.starts_with("/.rhtn/") {
         return Some("a path is rooted on this resource and not under /.rhtn/".into());
     }
     None
@@ -174,7 +174,7 @@ pub const ACCENT: &str = "#5FB3A1";
 #[cfg_attr(feature = "ffi", uniffi::export(name = "frame_sheet"))]
 pub fn sheet() -> String {
     [
-        format!("html{{background:{GROUND};color:{INK};-webkit-text-size-adjust:100%}}"),
+        format!("html{{color-scheme:dark;background:{GROUND};color:{INK};-webkit-text-size-adjust:100%}}"),
         "body{margin:0;padding:16px;font:15px/1.5 -apple-system,Roboto,'Helvetica Neue',Arial,sans-serif}".into(),
         "h1{font-size:21px;margin:0 0 10px}".into(),
         "h2{font-size:17px;margin:18px 0 8px}".into(),
@@ -201,15 +201,56 @@ pub fn sheet() -> String {
 /// **The page as the frame loads it**: this client's sheet, then the
 /// resource's own markup unaltered. The markup is not rewritten: a client
 /// that edited somebody else's document to make it safe would be asserting
-/// it understood the document.
+/// it understood the document. Where the resource already sent a complete
+/// HTML document (`<!doctype` or `<html`), the viewport meta and default
+/// sheet are inserted at the start of its `<head>` (or right after its
+/// opening `<html>` tag) so the document is not double-wrapped.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "frame_styled"))]
 pub fn styled(markup: String) -> String {
-    format!(
-        "<!doctype html><html><head><meta name=\"viewport\" \
-         content=\"width=device-width,initial-scale=1\"><style>{}</style></head>\
-         <body>{markup}</body></html>",
+    let head_bits = format!(
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>{}</style>",
         sheet()
-    )
+    );
+    let trimmed = markup.trim_start();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("<!doctype") || lower.starts_with("<html") {
+        let lower_full = markup.to_ascii_lowercase();
+        if let Some(head_pos) = find_tag_end(&lower_full, "<head") {
+            let mut out = String::with_capacity(markup.len() + head_bits.len());
+            out.push_str(&markup[..head_pos]);
+            out.push_str(&head_bits);
+            out.push_str(&markup[head_pos..]);
+            return out;
+        }
+        if let Some(html_pos) = find_tag_end(&lower_full, "<html") {
+            let mut out = String::with_capacity(markup.len() + head_bits.len() + 13);
+            out.push_str(&markup[..html_pos]);
+            out.push_str("<head>");
+            out.push_str(&head_bits);
+            out.push_str("</head>");
+            out.push_str(&markup[html_pos..]);
+            return out;
+        }
+    }
+    format!("<!doctype html><html><head>{head_bits}</head><body>{markup}</body></html>")
+}
+
+/// Byte offset immediately after the closing `>` of the first tag matching
+/// `prefix` (e.g. `"<head"` or `"<html"`) followed by whitespace, `>`, or `/`.
+fn find_tag_end(lower: &str, prefix: &str) -> Option<usize> {
+    let mut from = 0;
+    while let Some(rel) = lower[from..].find(prefix) {
+        let idx = from + rel;
+        let next = lower.as_bytes().get(idx + prefix.len()).copied();
+        if matches!(next, Some(b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'/')) {
+            if let Some(close) = lower[idx..].find('>') {
+                return Some(idx + close + 1);
+            }
+            return None;
+        }
+        from = idx + prefix.len();
+    }
+    None
 }
 
 // ------------------------------------------------- what an answer shows
@@ -716,6 +757,12 @@ mod tests {
                 "a rule names more than an element: {rule}"
             );
         }
+        // complete HTML documents receive the sheet inside <head> without double-wrapping
+        let full = styled("<!DOCTYPE html><html><head><style>p{color:blue}</style></head><body><p>ok</p></body></html>".into());
+        assert_eq!(full.matches("<html").count(), 1);
+        assert_eq!(full.matches("<body").count(), 1);
+        assert!(full.find(&sheet()).unwrap() < full.find("p{color:blue}").unwrap());
+        assert!(refused("GET".into(), "/.rhtn".into()).is_some());
         assert_eq!(s.lines().count(), 18);
     }
 }

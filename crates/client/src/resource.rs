@@ -82,14 +82,25 @@ pub struct Answer {
     pub body: Vec<u8>,
 }
 
-/// Whether a policy names `script-src`: the declaration, and the only
-/// reading of the policy this kernel makes.  Directives are `;`-separated
-/// and a header may carry several policies `,`-separated.
+/// Whether a policy permits script execution: at least one `script-src`
+/// (or `script-src-elem` / `script-src-attr`) directive names a source
+/// other than `'none'`.  Directives are `;`-separated and a header may
+/// carry several policies `,`-separated.
 #[must_use]
 pub fn declares_script(policy: &str) -> bool {
-    policy
-        .split([';', ','])
-        .any(|d| d.trim().to_ascii_lowercase().starts_with("script-src"))
+    policy.split([';', ',']).any(|d| {
+        let mut tokens = d.split_whitespace();
+        let Some(name) = tokens.next() else {
+            return false;
+        };
+        if !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "script-src" | "script-src-elem" | "script-src-attr"
+        ) {
+            return false;
+        }
+        tokens.any(|tok| !tok.eq_ignore_ascii_case("'none'"))
+    })
 }
 
 /// Why a message was not taken.
@@ -392,7 +403,9 @@ mod script_declaration {
             Some("default-src 'self', img-src *")
         );
         assert!(!other.runs_script);
-        assert!(declares_script("SCRIPT-SRC 'none'"));
+        assert!(!declares_script("SCRIPT-SRC 'none'"));
+        assert!(!declares_script("script-src"));
+        assert!(declares_script("SCRIPT-SRC 'self'"));
         assert!(!declares_script("default-src 'self'; style-src 'self'"));
     }
 }

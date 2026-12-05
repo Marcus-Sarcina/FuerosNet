@@ -120,6 +120,33 @@ pub fn builder<'a>(
     }
 }
 
+/// **Harden the constructed web view at the engine level** (`light-client-requirements.md` §8):
+/// disable WebRTC (`RTCPeerConnection`) and media streams so framed pages
+/// cannot leak the host IP or bypass the HTTP proxy over UDP/STUN, and
+/// disable JavaScript in the engine itself whenever the user has not granted
+/// script consent.
+#[cfg(target_os = "linux")]
+pub fn harden(view: &wry::WebView, allowed: bool) {
+    use gtk::glib::ObjectExt;
+    use wry::WebViewExtUnix;
+    let wk = view.webview();
+    let settings: gtk::glib::Object = wk.property("settings");
+    for (prop, value) in [
+        ("enable-webrtc", false),
+        ("enable-media-stream", false),
+        ("enable-javascript", allowed),
+        ("enable-javascript-markup", allowed),
+    ] {
+        if settings.has_property(prop, None) {
+            settings.set_property(prop, value);
+        }
+    }
+}
+
+/// Non-Linux no-op placeholder for engine-level hardening.
+#[cfg(not(target_os = "linux"))]
+pub fn harden(_view: &wry::WebView, _allowed: bool) {}
+
 /// The engine's response for one framed answer.
 fn response(s: frame::Served) -> Response<Vec<u8>> {
     let mut r = Response::builder().status(s.status);

@@ -1370,10 +1370,7 @@ membership check, an acknowledgment, a role row and an availability flag read at
 four different instants can describe a state that never existed, and the request
 either was authorized or was not.
 
-An in-flight request completes under the state it started with. A row that
-changes mid-request terminates the *session* (§10.5), which stops the next request;
-it does not reach into one already running, and a node that tried would be tearing
-down work whose result the resource may already have committed.
+An in-flight request whose authorisation lapses mid-flight has its response discarded and is answered with a refusal: a node re-checks the binding and grant before returning the package's response so revoked access cannot be extended through long-running requests. A row that changes mid-request also terminates the *session* (§10.5), retiring the identifier for subsequent requests.
 
 Evaluate in the order `wire-format.md` §11 gives: existence, membership,
 acknowledgment, the role row, the carried request's own well-formedness, then
@@ -1536,9 +1533,7 @@ identifier —
 which is how the resource observes the change, since there is no teardown
 message on the hosting path. The transport session is untouched: an
 authorization change at one resource is not a connectivity event. If the roles
-are gone, so is the access. **A request already in flight is not reached into**
-(§10.1): the identifier is retired for what comes next rather than withdrawn from
-underneath work the resource may already have committed.
+are gone, so is the access. **An in-flight request whose grant or binding lapses before its response is returned has that response discarded and answered with a refusal** (§10.1): retiring the identifier stops subsequent requests, and re-checking before returning prevents revoked permissions from being held open via long-running requests.
 
 This is local behavior, not a network promise. No protocol rule compels it and
 none could: the network cannot reach into an operator's node. **For sessions this
@@ -1547,9 +1542,10 @@ holding and dropping them, and nothing is gained by making the drop optional.
 
 Notifying a resource of role changes would require a teardown protocol,
 acknowledgments, a latency budget, and semantics for in-flight requests.
-Dropping the session needs none of that: role changes take effect on the next
-request, avoiding mid-session mutation and partial-privilege states, and the
-resource only has to tolerate a session ending at any time.
+Dropping the session needs none of that: role changes take effect immediately on
+the next request and before any in-flight response is returned, avoiding
+mid-session mutation and partial-privilege states, and the resource only has to
+tolerate a session ending at any time.
 
 **Brokered resources are outside this** (design §11.2). A non-intermediated
 connection cannot be relied on to drop: the node can drop its own leg, but the

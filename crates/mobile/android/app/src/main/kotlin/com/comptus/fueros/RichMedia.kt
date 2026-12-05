@@ -428,7 +428,10 @@ object RichMedia {
             isFocusable = true
             setOnClickListener { openResourceLink(activity, by, link) }
         }
-        val key = "${link.node}/${link.resource}/${link.path}"
+        val effectiveBy = link.subnet?.let { subId ->
+            Model.subnets.firstOrNull { it.row.id.hex().equals(subId, ignoreCase = true) }?.by
+        } ?: by
+        val key = "$effectiveBy/${link.node}/${link.resource}/${link.path}"
         val isImg = autoLoadImage && richIsInlineImage(link.mime)
         if (isImg) {
             val bmp = resourceBitmaps[key]
@@ -466,14 +469,14 @@ object RichMedia {
                 )
                 Thread({
                     try {
-                        val effectiveBy = link.subnet?.let { subId ->
-                            Model.subnets.firstOrNull { it.row.id.hex().equals(subId, ignoreCase = true) }?.by
-                        } ?: by
                         val ans = Gateway.askAs(effectiveBy, link.node, link.resource, link.path)
                         if (ans == null) {
                             resourceErrors[key] = "Resource node unreachable right now"
                         } else if (ans.status != 0uL) {
                             resourceErrors[key] = "Access restricted (${uniffi.rhtn_shell.frameDelivery(ans.status)})"
+                        } else if (!richIsInlineImage(ans.page?.media)) {
+                            // light-client-requirements.md §8: obey the server's declared Content-Type, never sniff body bytes.
+                            resourceErrors[key] = "Tap to open in resource app"
                         } else {
                             val body = ans.page?.body
                             val decoded = body?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }

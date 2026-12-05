@@ -57,7 +57,7 @@ class OfferingActivity : Activity() {
         getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_URL, null)
             ?.trim()
-            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            ?.takeIf { it.startsWith("https://") }
             ?: storeDefaultUrl()
 
     private fun saveStoreUrl(url: String) {
@@ -693,7 +693,7 @@ class OfferingActivity : Activity() {
             if (pre >= 0) setSelection(pre)
         }
         val authority = OperatorUi.input(this, hint = "authority", value = shown.authority, mono = true)
-        val port = OperatorUi.input(this, hint = "loopback port", value = shown.port, numeric = true)
+        val port = OperatorUi.input(this, hint = "Auto (leave blank to pick free port)", value = shown.port, numeric = true)
         val advBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -715,8 +715,9 @@ class OfferingActivity : Activity() {
             )
             addView(port)
         }
+        val portLabelShown = shown.port.ifBlank { "auto" }
         val advToggle = TextView(this).apply {
-            text = "Authority & port (${shown.authority} : ${shown.port}) ▸"
+            text = "Authority & port (${shown.authority} : $portLabelShown) ▸"
             textSize = 12.5f
             typeface = Type.bold
             setTextColor(Palette.now.sub)
@@ -729,7 +730,8 @@ class OfferingActivity : Activity() {
                 text = if (opening) {
                     "Authority & port ▾"
                 } else {
-                    "Authority & port (${authority.text} : ${port.text}) ▸"
+                    val p = port.text.toString().ifBlank { "auto" }
+                    "Authority & port (${authority.text} : $p) ▸"
                 }
             }
         }

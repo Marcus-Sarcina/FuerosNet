@@ -107,6 +107,9 @@ fn ambiguous(path: &str) -> Option<&'static str> {
     if path.split('/').any(|seg| seg == "." || seg == "..") {
         return Some("target carries a dot segment");
     }
+    if path.contains("//") {
+        return Some("target carries a repeated path separator");
+    }
     None
 }
 

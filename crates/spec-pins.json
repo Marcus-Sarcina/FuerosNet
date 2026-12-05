@@ -3,10 +3,10 @@
   "network-design.md": "a9f1812014d75f89f28af03af6b466960a3554a6efa4643a6856efd593f13eea",
   "wire-format.md": "b80ca6491f0a3b8044a846bd99fd2e486faa1186be3b39e8d92861cbc186feca",
   "light-client-requirements.md": "934e5f19f31d663897f66d255b9e3e0a90af347c431321606518a5c59e82fdec",
-  "infra-client-requirements.md": "a0962cac623350e2726f462b8e59c2015cbb1e717ac4fb7ab9d318f7e340f75f",
+  "infra-client-requirements.md": "17167fbd4a8bea4e6438eceb01069350a162f27c7fd663a0c1d42ebf0795c0a9",
   "resource-requirements.md": "fad23b4a82824d100a021959b82963e399a29f3594e56d046e4c5059a0778bcd",
-  "functional_tests.md": "e9f41af78ed1f9e7a455da8f1202542c4b21484faea0dbbdad72625ce6eb2b7c"
+  "functional_tests.md": "30cd95d9f5c9b5eb5ed218d7684f4dbcefdd859b49dd8765169344f7437dcfb0"
  },
- "accepted": "2026-12-04",
+ "accepted": "2026-12-05",
  "note": "the documents crates/check.sh last passed against; rewritten only by tools/pincheck.py --accept"
 }

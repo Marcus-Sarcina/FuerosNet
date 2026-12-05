@@ -271,4 +271,33 @@ class CarrierTest {
         assertTrue(said.contains("${Carrier.CARRIED}: the kernel did not carry the request\r\n"))
         assertEquals("a b:c%2Fd%C3%A9", Carrier.escape("a b:c/dé"))
     }
+
+    @Test
+    fun fallback_csp_range_slicing_and_guarded_stop_behave_safely() {
+        val bare = testPage(200, "text/html", "utf-8", PageShape.PAGE, "0123456789".toByteArray(), policy = null)
+        // missing CSP falls back to script-src 'none' so subsequent navigations cannot run script
+        val full = text(Carrier.page(bare))
+        assertTrue(full, full.contains("content-security-policy: script-src 'none'\r\n"))
+        // byte-range requests return 206 Partial Content or 416 Range Not Satisfiable
+        val partial = text(Carrier.page(bare, "bytes=2-5"))
+        assertTrue(partial, partial.startsWith("HTTP/1.1 206 Partial Content\r\n"))
+        assertTrue(partial, partial.contains("content-range: bytes 2-5/10\r\n"))
+        assertTrue(partial, partial.endsWith("\r\n\r\n2345"))
+        val oob = text(Carrier.page(bare, "bytes=99-120"))
+        assertTrue(oob, oob.startsWith("HTTP/1.1 416 Range Not Satisfiable\r\n"))
+        // guarded stop does not evict a newer Serving instance for the same origin
+        val who = "e".repeat(64)
+        val res = "f".repeat(64)
+        val older = Carrier.Serving(res, who, "node", "/" to page("old"))
+        val newer = Carrier.Serving(res, who, "node", "/" to page("new"))
+        Carrier.serve(older)
+        Carrier.serve(newer)
+        try {
+            Carrier.stop(who, res, older)
+            val got = asked(Frames.host(who, res), "Sec-Fetch-Site: none")
+            assertTrue(got, got.startsWith("HTTP/1.1 200 ") && got.endsWith("new"))
+        } finally {
+            Carrier.stop(who, res, newer)
+        }
+    }
 }

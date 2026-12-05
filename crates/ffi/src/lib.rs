@@ -94,7 +94,7 @@ mod scan_real_encoder_tests {
         let manifest = r#"{"name":"Demo","version":"0.1.0","capabilities":[]}"#;
         let offering = rhtn_client::offering::compose(&rhtn_client::offering::Offering {
             name: "Demo".into(),
-            image: "ghcr.io/example/demo:latest".into(),
+            image: format!("ghcr.io/example/demo@sha256:{}", "a".repeat(64)),
             authority: "demo".into(),
             port: Some(8080),
             manifest: manifest.into(),

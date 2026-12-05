@@ -11042,12 +11042,12 @@
       },
       {
         "where": "infra-client-requirements.md §10.1",
-        "text": "An in-flight request completes under the state it started with."
+        "text": "An in-flight request whose authorisation lapses mid-flight has its response discarded and is answered with a refusal"
       }
     ],
     "given": "Member M holds connect on R with a long-running request in flight.",
     "when": "The operator revokes M's grant during the request, then M sends another.",
-    "then": "The in-flight request completes and its response is delivered; the next request is answered code 5; M's QUIC session to H stays open throughout.",
+    "then": "The in-flight request's response is discarded and answered code 5; the next request is answered code 5; M's QUIC session to H stays open throughout.",
     "oracle": "behaviour",
     "interpretation": null,
     "families": [

@@ -1196,25 +1196,7 @@ impl Service {
     /// be slow or absent and nothing here waits on it.  What passed, and
     /// what was refused with it.
     pub fn federate(&self) -> rhtn_node::federation::Passed {
-        let mut passed = crate::federation::rounds(&self.node);
-        // then across to other nodes, outside the lock as well: the far
-        // end may be slow or absent, and nothing here waits on it
-        let (taken, failed) = crate::federation::carry(&self.node, &self.presenter);
-        passed.carried += taken;
-        passed.refused.extend(failed);
-        if passed.delivered + passed.emitted + passed.carried > 0 || !passed.refused.is_empty() {
-            tracing::info!(
-                target: "daemon",
-                step = "federate",
-                delivered = passed.delivered,
-                declined = passed.declined,
-                emitted = passed.emitted,
-                carried = passed.carried,
-                refused = passed.refused.len(),
-                "daemon.lifecycle"
-            );
-        }
-        passed
+        federate_once(&self.node, &self.presenter)
     }
 
     /// Write back what a restart must find.  Called on the way out, and
@@ -1273,6 +1255,7 @@ impl Service {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let rings = self.node.view.lock().unwrap().bell.clone();
+        let federating = Arc::new(std::sync::atomic::AtomicBool::new(false));
         loop {
             tokio::select! {
                 // **a doorbell owed is rung now, not on the tick**: the
@@ -1303,8 +1286,28 @@ impl Service {
                     if messages + keys > 0 {
                         tracing::info!(target: "daemon", step = "maintain", messages, keys, "daemon.lifecycle");
                     }
-                    for why in self.federate().refused {
-                        crate::say!("rhtnd: federation: {why}");
+                    // **federation runs off the async worker threads**: a slow
+                    // peer or backend must not stall heartbeats, doorbells, or
+                    // signal shutdown; at most one pass runs at a time
+                    if federating
+                        .compare_exchange(
+                            false,
+                            true,
+                            std::sync::atomic::Ordering::AcqRel,
+                            std::sync::atomic::Ordering::Acquire,
+                        )
+                        .is_ok()
+                    {
+                        let node = Arc::clone(&self.node);
+                        let presenter = self.presenter.clone();
+                        let guard = Arc::clone(&federating);
+                        tokio::task::spawn_blocking(move || {
+                            let passed = federate_once(&node, &presenter);
+                            for why in passed.refused {
+                                crate::say!("rhtnd: federation: {why}");
+                            }
+                            guard.store(false, std::sync::atomic::Ordering::Release);
+                        });
                     }
                     // a grant whose expiry passed since the last tick
                     // (`infra-client-requirements.md` §10.2's periodic
@@ -1321,6 +1324,34 @@ impl Service {
         }
         self.persist()
     }
+}
+
+/// One federation pass: local delivery/outbox rounds followed by cross-node
+/// carry, run outside the view lock (and off Tokio worker threads in
+/// [`Service::run`]).
+fn federate_once(
+    node: &Arc<LiveNode>,
+    presenter: &rhtn_transport::tls::Presenter,
+) -> rhtn_node::federation::Passed {
+    let mut passed = crate::federation::rounds(node);
+    // then across to other nodes, outside the lock as well: the far
+    // end may be slow or absent, and nothing here waits on it
+    let (taken, failed) = crate::federation::carry(node, presenter);
+    passed.carried += taken;
+    passed.refused.extend(failed);
+    if passed.delivered + passed.emitted + passed.carried > 0 || !passed.refused.is_empty() {
+        tracing::info!(
+            target: "daemon",
+            step = "federate",
+            delivered = passed.delivered,
+            declined = passed.declined,
+            emitted = passed.emitted,
+            carried = passed.carried,
+            refused = passed.refused.len(),
+            "daemon.lifecycle"
+        );
+    }
+    passed
 }
 
 /// A node with no adoption yet is its own anchor at the empty path: the

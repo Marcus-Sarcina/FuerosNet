@@ -1119,10 +1119,46 @@ impl ResourceView {
             out.push_str(&f.render_html(&self.resource));
         }
         out.push_str(&self.render_admin());
+        out.push_str(&self.render_advanced());
         out.push_str(
             "<p class=\"sub\">Grants take effect immediately and persist across restarts in \
              this node&#39;s access table.</p>\n",
         );
+        out
+    }
+
+    /// Advanced lifecycle and federation controls for this resource, tucked
+    /// behind an expandable `<details><summary>Advanced options</summary>`.
+    fn render_advanced(&self) -> String {
+        let who = hex(&self.resource);
+        let hint = [("resource", who.as_str())];
+        let mut out = String::from("<details><summary>Advanced options</summary>\n");
+        if self.hosted {
+            out.push_str(
+                "<div class=\"ctrl\"><h3>Container logs</h3>\
+                 <p class=\"sub\">Read recent log output from this package&#39;s container.</p>",
+            );
+            out.push_str(&control("logs", "View logs", &hint));
+            out.push_str("</div>\n");
+        }
+        out.push_str(
+            "<div class=\"ctrl\"><h3>Federation relationships</h3>\
+             <p class=\"sub\">Link or unlink related instances on other nodes.</p>\
+             <div class=\"act\">",
+        );
+        out.push_str(&control("relate", "Add relationship", &hint));
+        out.push_str(&control("unrelate", "Remove relationship", &hint));
+        out.push_str("</div></div>\n");
+        if self.hosted {
+            out.push_str(
+                "<div class=\"ctrl\"><h3>Remove package</h3>\
+                 <p class=\"sub\">Stop the container and remove this package from the node. \
+                 Storage and grants remain on disk until purged.</p>",
+            );
+            out.push_str(&control("remove", "Remove package", &hint));
+            out.push_str("</div>\n");
+        }
+        out.push_str("</details>\n");
         out
     }
 }

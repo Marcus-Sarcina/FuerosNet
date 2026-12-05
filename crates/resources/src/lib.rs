@@ -41,6 +41,7 @@ fn block_name_ok(name: &str) -> bool {
 pub struct Block {
     dir: std::path::PathBuf,
     quota: u64,
+    lock: Mutex<()>,
 }
 
 impl Block {
@@ -49,7 +50,11 @@ impl Block {
     pub fn provision(dir: impl Into<std::path::PathBuf>, quota: u64) -> std::io::Result<Block> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
-        Ok(Block { dir, quota })
+        Ok(Block {
+            dir,
+            quota,
+            lock: Mutex::new(()),
+        })
     }
 
     /// Where the block is.
@@ -111,16 +116,30 @@ impl Block {
     /// written then.
     pub fn write(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<u64, String> {
         use std::io::{Seek as _, Write as _};
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let p = self.path(name)?;
         let before = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-        let after = before.max(offset.saturating_add(bytes.len() as u64));
+        let end = offset.checked_add(bytes.len() as u64).ok_or_else(|| {
+            format!(
+                "the block's quota is {} bytes: write offset overflow",
+                self.quota
+            )
+        })?;
+        let after = before.max(end);
         let used = self.used();
-        if used - before + after > self.quota {
+        let projected = used
+            .saturating_sub(before)
+            .checked_add(after)
+            .ok_or_else(|| {
+                format!(
+                    "the block's quota is {} bytes: projected size overflow",
+                    self.quota
+                )
+            })?;
+        if projected > self.quota {
             return Err(format!(
                 "the block's quota is {} bytes: {} held, and this write would make {}",
-                self.quota,
-                used,
-                used - before + after
+                self.quota, used, projected
             ));
         }
         let mut f = std::fs::OpenOptions::new()
@@ -144,13 +163,21 @@ impl Block {
     /// write over the ceiling from a write that failed for any other
     /// reason, and the ceiling is not a server fault.
     pub fn would_exceed(&self, name: &str, offset: u64, len: usize) -> Option<u64> {
+        let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(p) = self.path(name) else {
             return None;
         };
         let before = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-        let after = before.max(offset.saturating_add(len as u64));
+        let Some(end) = offset.checked_add(len as u64) else {
+            return Some(self.quota);
+        };
+        let after = before.max(end);
         let used = self.used();
-        (used - before + after > self.quota).then_some(self.quota)
+        let projected = used.saturating_sub(before).checked_add(after);
+        match projected {
+            Some(total) if total <= self.quota => None,
+            _ => Some(self.quota),
+        }
     }
 
     /// `sync`: when this returns, what was written to `name` is on

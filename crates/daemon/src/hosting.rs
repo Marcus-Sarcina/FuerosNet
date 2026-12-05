@@ -914,6 +914,8 @@ pub fn apply_in(
     }
 
     let bound = hosts.len();
+    let keep: Vec<Keyhash> = hosts.iter().map(|(res, _)| *res).collect();
+    gateway.retain_bound(&keep);
     for (res, binding) in hosts {
         gateway.bind(res, binding);
     }

@@ -113,8 +113,8 @@ pub fn shown(o: Offered) -> Shown {
         which: "Which of your nodes".into(),
         authority_label: "The authority it answers under, which you can change".into(),
         authority: o.authority.clone(),
-        port_label: "Where it listens on that machine's loopback".into(),
-        port: o.port.unwrap_or(DEFAULT_PORT).to_string(),
+        port_label: "Where it listens on that machine's loopback (blank = auto)".into(),
+        port: o.port.map_or_else(String::new, |p| p.to_string()),
         minted: "The resource's identity is minted here and its owner is you. Nothing of either \
                  was in the link."
             .into(),
@@ -220,11 +220,11 @@ mod tests {
         assert_eq!(s.authority, "shop.internal");
         assert_eq!(s.port, "8080");
         assert_eq!(s.install, "Install it");
-        // an offering that suggests no port says so, and the field starts
-        // at the one a package is given
+        // an offering that suggests no port says so, and leaves the field
+        // blank so the node auto-allocates a free loopback port
         let silent = shown(offered(None));
         assert!(silent.narration.contains("port       none suggested"));
-        assert_eq!(silent.port, "7460");
+        assert_eq!(silent.port, "");
         assert_eq!(
             unread("the link is for a newer client".into()),
             "That is not a package offering this client reads.\n\nthe link is for a newer client"

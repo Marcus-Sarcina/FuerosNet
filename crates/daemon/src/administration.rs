@@ -304,7 +304,11 @@ impl Surface {
             let accepted = tokio::select! {
                 a = listener.accept() => a,
                 () = me.reopened.notified() => {
-                    let (code, said) = me.reload();
+                    let _guard = turn.lock().await;
+                    let surface = me.clone();
+                    let (code, said) = tokio::task::spawn_blocking(move || surface.reload())
+                        .await
+                        .unwrap_or_else(|e| (500, format!("reload failed: {e}\n")));
                     if code != 200 {
                         crate::say!("rhtnd: a sealed package reopened and the node did not take it: {said}");
                     }
@@ -334,7 +338,7 @@ impl Surface {
     }
 
     /// One connection: read a request, answer it in its turn, close.
-    async fn exchange(&self, mut stream: UnixStream, turn: &tokio::sync::Mutex<()>) {
+    async fn exchange(self: Arc<Self>, mut stream: UnixStream, turn: &tokio::sync::Mutex<()>) {
         let mut buf = Vec::new();
         let began = std::time::Instant::now();
         let req = loop {
@@ -389,7 +393,11 @@ impl Surface {
         };
         let (code, body) = {
             let _turn = turn.lock().await;
-            self.answer_to(&req)
+            let surface = self.clone();
+            let req_for_task = req.clone();
+            tokio::task::spawn_blocking(move || surface.answer_to(&req_for_task))
+                .await
+                .unwrap_or_else(|e| (500, format!("surface task failed: {e}\n")))
         };
         tracing::info!(
             target: "daemon",
@@ -508,7 +516,8 @@ impl Surface {
             hosts_resources,
             status.patron.is_some(),
         );
-        let resources = resource_views(&node, self.state.as_deref());
+        let packages = self.hosting.as_ref().map(|(p, _)| p.as_path());
+        let resources = resource_views(&node, self.state.as_deref(), packages);
         let showing = query
             .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("resource=")))
             .and_then(unhex)
@@ -555,8 +564,9 @@ impl Surface {
             .map(|ps| ps.iter().map(|p| p.resource).collect())
             .unwrap_or_default();
         let acknowledging = node.view.lock().unwrap().ack_policy.is_some();
+        let packages = self.hosting.as_ref().map(|(p, _)| p.as_path());
         let views: Vec<(crate::operator::ResourceView, bool)> =
-            resource_views(&node, self.state.as_deref())
+            resource_views(&node, self.state.as_deref(), packages)
                 .into_iter()
                 .map(|v| {
                     let mine = installed.contains(&v.resource);
@@ -719,6 +729,13 @@ impl Surface {
                     .into(),
             );
         }
+        if want.sealed
+            && let Some(root) = self.state.as_deref()
+            && !was_sealed
+            && let Err(why) = crate::sealing::probe(root)
+        {
+            return (400, format!("{why}\n"));
+        }
         let manifest = field(&f, "manifest");
         if manifest.trim().is_empty() {
             return (
@@ -728,6 +745,23 @@ impl Surface {
                  than composing one on the package's behalf\n"
                     .into(),
             );
+        }
+        // Validate the manifest locally BEFORE spending time pulling the image
+        // over SSH (`infra-client-requirements.md` §9.3, §9.4).
+        let probe_manifest = std::env::temp_dir().join(format!(
+            "rhtn-manifest-check-{}-{}.toml",
+            std::process::id(),
+            hex(&want.resource)
+        ));
+        if std::fs::write(&probe_manifest, manifest).is_ok() {
+            let checked = crate::hosting::read_manifest(&probe_manifest);
+            let _ = std::fs::remove_file(&probe_manifest);
+            if let Err(why) = checked {
+                return (
+                    400,
+                    format!("this node did not take the package: {why}\nnothing changed\n"),
+                );
+            }
         }
         // **what this node already installed**, which is what the entry
         // is generated from and what a failure is put back to
@@ -820,16 +854,23 @@ impl Surface {
                 format!("this node did not take the package: {said}\nnothing changed\n"),
             );
         }
-        // and now the package itself, under a name derived from the
-        // resource so a second install replaces it
-        let mut request: Vec<String> = vec!["start".into(), name.clone(), want.image.clone()];
-        // **a block of its own, where the package asked for one**
-        // (`infra-client-requirements.md` §9.3) [author, 2026-11-15]: the
-        // host mounts one bounded by its filesystem where it can and says
-        // so on the start's first line; where it cannot, the surface
-        // stands and the operator is told which
-        let block_bytes: Option<u64> =
-            crate::hosting::read_manifest(&manifest_at)
+        // **a sealed package whose storage is closed must not start**
+        // (`infra-client-requirements.md` §9.4: "While it is closed, it is
+        // unavailable and nothing of it runs... start nothing of it").
+        let sealed_closed = want.sealed
+            && !self
+                .state
+                .as_deref()
+                .is_some_and(|root| crate::sealing::is_open(root, &want.resource));
+        let (block_said, started) = if sealed_closed {
+            (
+                "sealed storage: installed closed; waiting for your device to attach and open it"
+                    .to_string(),
+                "not started (sealed storage is closed)".to_string(),
+            )
+        } else {
+            let mut request: Vec<String> = vec!["start".into(), name.clone(), want.image.clone()];
+            let block_bytes: Option<u64> = crate::hosting::read_manifest(&manifest_at)
                 .ok()
                 .and_then(|m| {
                     (m.budget.block_bytes.is_some()
@@ -840,65 +881,61 @@ impl Surface {
                             .unwrap_or(crate::hosting::DEFAULT_BLOCK_BYTES)
                     })
                 });
-        // **a sealed package's block is on the surface and never mounted**
-        // (§9.4): a mounted block is the host's filesystem, not this
-        // node's to seal
-        let block_bytes = block_bytes.filter(|_| !want.sealed);
-        if let Some(b) = block_bytes {
-            request.push(format!("block={b}"));
-        }
-        request.extend(want.arguments());
-        // **and the secret the host establishes for it** (`resource-
-        // requirements.md` §3.1): what the node will present on every hop
-        // to its socket, and what it presents to the host's surface
-        request.push("--secret".into());
-        request.push(crate::host::hex_secret(&crate::hosting::instance_secret(
-            self.state.as_deref(),
-            &want.resource,
-        )));
-        let words: Vec<&str> = request.iter().map(String::as_str).collect();
-        let started = match shell.ask(&key, &words) {
-            Ok(s) => s,
-            Err(why) => {
-                undo();
-                return (
-                    502,
-                    format!("the host did not start it: {why}\nnothing changed\n"),
-                );
+            // **a sealed package's block is on the surface and never mounted** (§9.4)
+            let block_bytes =
+                block_bytes.filter(|_| !want.sealed && block_bytes.unwrap_or(0) >= 4096);
+            if let Some(b) = block_bytes {
+                request.push(format!("block={b}"));
             }
+            request.extend(want.arguments());
+            request.push("--secret".into());
+            request.push(crate::host::hex_secret(&crate::hosting::instance_secret(
+                self.state.as_deref(),
+                &want.resource,
+            )));
+            let words: Vec<&str> = request.iter().map(String::as_str).collect();
+            let started = match shell.ask(&key, &words) {
+                Ok(s) => s,
+                Err(why) => {
+                    undo();
+                    return (
+                        502,
+                        format!("the host did not start it: {why}\nnothing changed\n"),
+                    );
+                }
+            };
+            let (block, block_said) = crate::packages::block_said(&started, block_bytes.is_some());
+            if block.is_some() {
+                if let Some(p) = now.iter_mut().find(|p| p.resource == want.resource) {
+                    p.block = block.clone();
+                }
+                if let Err(why) = crate::packages::write(&hosting, &now) {
+                    let _ = shell.ask(&key, &["stop", &name]);
+                    undo();
+                    return (
+                        500,
+                        format!(
+                            "the package started and its block could not be recorded: {why}; rolled back\n"
+                        ),
+                    );
+                }
+                let (code, said) = self.reload();
+                if code != 200 {
+                    let _ = shell.ask(&key, &["stop", &name]);
+                    undo();
+                    return (
+                        500,
+                        format!(
+                            "the package started and the node did not take its block path: {said}; rolled back\n"
+                        ),
+                    );
+                }
+                if let Some(root) = self.state.as_deref() {
+                    let _ = std::fs::remove_dir(root.join("blocks").join(hex(&want.resource)));
+                }
+            }
+            (block_said, started)
         };
-        // **and where the host mounted a block, the node tells that path**:
-        // recorded with the package and re-read, so the instance is told
-        // `rhtn-block` as the path and no surface block is kept for it
-        let (block, block_said) = crate::packages::block_said(&started, block_bytes.is_some());
-        if block.is_some() {
-            if let Some(p) = now.iter_mut().find(|p| p.resource == want.resource) {
-                p.block = block.clone();
-            }
-            if let Err(why) = crate::packages::write(&hosting, &now) {
-                return (
-                    500,
-                    format!("the package started and its block could not be recorded: {why}\n"),
-                );
-            }
-            let (code, said) = self.reload();
-            if code != 200 {
-                return (
-                    500,
-                    format!(
-                        "the package started and the node did not take its block path: {said}\n"
-                    ),
-                );
-            }
-            // **and the surface block the first re-read made goes** [found on
-            // a WAN droplet, 2026-11-16]: that re-read ran before the host
-            // had said it would mount one, so it provisioned a directory
-            // under the state for a block nothing will use. Removed only
-            // where empty, so nothing a package wrote there is lost
-            if let Some(root) = self.state.as_deref() {
-                let _ = std::fs::remove_dir(root.join("blocks").join(hex(&want.resource)));
-            }
-        }
         tracing::info!(
             target: "daemon",
             step = "surface_act",
@@ -1681,7 +1718,9 @@ impl Surface {
         }
         let outcome = {
             let mut view = node.view.lock().unwrap();
-            view.table.assert(&row)
+            let out = view.table.assert(&row);
+            view.expand_grants();
+            out
         };
         // **pinned, and known.** The pin is what lets the transport resolve
         // the key this member presents; `ids` is what lets the node verify
@@ -1779,7 +1818,9 @@ impl Surface {
         }
         let outcome = {
             let mut view = node.view.lock().unwrap();
-            view.table.retract(&subject, &patron, series, revision)
+            let out = view.table.retract(&subject, &patron, series, revision);
+            view.expand_grants();
+            out
         };
         tracing::info!(
             target: "daemon",
@@ -1895,6 +1936,16 @@ impl Surface {
         let Some((path, limits)) = self.hosting.clone() else {
             return (409, "the configuration names no `resources` file\n".into());
         };
+        // Parse and pre-validate relationships and locations BEFORE mutating
+        // live gateway/federation state so a malformed file leaves nothing half-applied.
+        let parsed_rels = match crate::hosting::relationships(&path) {
+            Ok(rs) => rs,
+            Err(e) => return (400, format!("{}: {e}\n", path.display())),
+        };
+        let parsed_locs = match crate::hosting::locations(&path) {
+            Ok(ls) => ls,
+            Err(e) => return (400, format!("{}: {e}\n", path.display())),
+        };
         let mut view = node.view.lock().unwrap();
         match crate::hosting::apply_in(
             &mut view.resources,
@@ -1910,34 +1961,26 @@ impl Surface {
                 // the same facts a start would have told it (§9.3)
                 applied.over(&self.packages);
                 applied.reached(&crate::hosting::reached_at(self.endpoint_record.as_deref()));
+                // Configure federation planes BEFORE `set_host`, so fresh planes
+                // attach custody storage and restore persisted watermarks/outboxes (§9.2, §9.4).
+                for (res, r) in parsed_rels
+                    .into_iter()
+                    .filter(|(r, _)| !applied.closed.contains(r))
+                {
+                    if let Err(e) = view.federation.configure(res, r) {
+                        return (400, format!("{}: {e}\n", path.display()));
+                    }
+                }
                 for (res, facts) in applied.facts {
                     view.federation.set_host(res, facts);
                 }
                 // §10.2: the operator has just configured roles
                 view.expand_grants();
-                // and the instances' relationships, from the same file
-                match crate::hosting::relationships(&path) {
-                    Ok(rs) => {
-                        // a closed sealed resource has no plane (§9.4)
-                        for (res, r) in rs.into_iter().filter(|(r, _)| !applied.closed.contains(r))
-                        {
-                            if let Err(e) = view.federation.configure(res, r) {
-                                return (400, format!("{}: {e}\n", path.display()));
-                            }
-                        }
+                view.federation.unlocate_all();
+                for (instance, at) in parsed_locs {
+                    if let Err(e) = view.federation.locate(instance, at) {
+                        return (400, format!("{}: {e}\n", path.display()));
                     }
-                    Err(e) => return (400, format!("{}: {e}\n", path.display())),
-                }
-                match crate::hosting::locations(&path) {
-                    Ok(ls) => {
-                        view.federation.unlocate_all();
-                        for (instance, at) in ls {
-                            if let Err(e) = view.federation.locate(instance, at) {
-                                return (400, format!("{}: {e}\n", path.display()));
-                            }
-                        }
-                    }
-                    Err(e) => return (400, format!("{}: {e}\n", path.display())),
                 }
                 // a resource that is no longer hosted has no plane, and a
                 // backend that has just been bound has been told nothing
@@ -2467,6 +2510,7 @@ fn seen(said: String) -> (u16, String) {
 fn resource_views(
     node: &LiveNode,
     state: Option<&std::path::Path>,
+    packages: Option<&std::path::Path>,
 ) -> Vec<crate::operator::ResourceView> {
     let view = node.view.lock().unwrap();
     let g = &view.resources;
@@ -2521,12 +2565,19 @@ fn resource_views(
                     })
                     .collect(),
                 rows,
-                sessions: g.hosted_sessions(),
+                sessions: g.hosted_sessions_for(&resource),
                 throttled: g.throttled(&resource),
                 admin: b.declared.admin.clone(),
-                sealed: state
-                    .filter(|root| crate::sealing::is_sealed(root, &resource))
-                    .map(|root| crate::sealing::is_open(root, &resource)),
+                sealed: state.and_then(|root| {
+                    let configured_sealed = packages
+                        .and_then(|p| crate::packages::read(p).ok())
+                        .is_some_and(|pkgs| {
+                            pkgs.iter()
+                                .any(|pkg| pkg.resource == resource && pkg.sealed)
+                        });
+                    (configured_sealed || crate::sealing::is_sealed(root, &resource))
+                        .then(|| crate::sealing::is_open(root, &resource))
+                }),
                 federation: view.federation.plane(&resource).map(|p| {
                     crate::operator::FederationView {
                         patron: p.relationships.patron,

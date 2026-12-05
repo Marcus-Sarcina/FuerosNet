@@ -88,13 +88,17 @@ object Frames {
      * engine has taken it, which is when the frame may load. A resource's
      * page is in another engine altogether ([Engine]).
      */
-    fun wall(through: String? = null, then: () -> Unit) {
+    fun wall(through: String? = null, onUnsupported: (() -> Unit)? = null, then: () -> Unit) {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         val supported = runCatching {
             WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
         }.getOrDefault(false)
         if (!supported) {
-            main.post(then)
+            if (onUnsupported != null) {
+                main.post(onUnsupported)
+            } else {
+                main.post(then)
+            }
             return
         }
         val config = ProxyConfig.Builder()

@@ -274,9 +274,10 @@ impl Courier {
         }
     }
 
-    /// A resource is asked of the node that served its entry, else the first.
+    /// A resource is asked strictly of the node that hosts it — never falling
+    /// back to an unrelated serving node if the target session is detached.
     async fn resource_at(&self, node: &Keyhash, bytes: &[u8]) -> Option<Vec<u8>> {
-        match self.serving_for(node).or_else(|| self.first()) {
+        match self.serving_for(node) {
             Some(s) => s.resource(self.me(), bytes).await,
             None => None,
         }

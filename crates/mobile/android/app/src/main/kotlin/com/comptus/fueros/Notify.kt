@@ -147,7 +147,7 @@ object Notify {
      * platform allows it.  Whether anything was posted, so a screen can
      * say so in a diagnostic line and never pretend.
      */
-    fun post(context: Context, ask: UtilityAsk): Boolean {
+    fun post(context: Context, ask: UtilityAsk, by: String? = null): Boolean {
         if (!allowed(context, ask.resource.hex())) return false
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") !=
@@ -168,6 +168,7 @@ object Notify {
             )
             val (title, line) = words(ask)
             val open = Intent(context, ResourceActivity::class.java)
+                .apply { if (!by.isNullOrEmpty()) putExtra("by", by) }
                 .putExtra("node", ask.node.hex())
                 .putExtra("resource", ask.resource.hex())
                 .putExtra("name", "A resource")

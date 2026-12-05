@@ -42,6 +42,35 @@ pub fn is_open(state: &Path, resource: &Keyhash) -> bool {
     dir(state, resource).join(OPEN_MARK).is_file()
 }
 
+/// Probe whether the filesystem under `state` supports kernel filesystem
+/// encryption (`infra-client-requirements.md` §9.4: *"A host whose filesystem
+/// cannot seal a directory installs no sealed package, and says why at
+/// installation"*). Cleans up both the temporary key and probe directory.
+pub fn probe(state: &Path) -> Result<(), String> {
+    let root = state.join("sealed");
+    std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let probe_dir = root.join(format!(".probe-{}", std::process::id()));
+    let _ = std::fs::remove_dir(&probe_dir);
+    std::fs::create_dir(&probe_dir).map_err(|e| format!("{}: {e}", probe_dir.display()))?;
+    let mut key = zeroize::Zeroizing::new([0u8; KEY_LEN]);
+    if aws_lc_rs::rand::fill(&mut *key).is_err() {
+        let _ = std::fs::remove_dir(&probe_dir);
+        return Err("random generator unavailable for sealing probe".into());
+    }
+    let res = sys::add_key(&root, &key).and_then(|id| {
+        let set = sys::set_policy(&probe_dir, &id);
+        let _ = sys::remove_key(&root, &id);
+        set
+    });
+    let _ = std::fs::remove_dir(&probe_dir);
+    res.map_err(|why| {
+        format!(
+            "this host's filesystem cannot seal directories under {}: {why}",
+            root.display()
+        )
+    })
+}
+
 /// **Seal a resource's storage at installation**: an empty directory, the
 /// key added and a policy under it set, and the mark written inside it.
 /// A host whose filesystem cannot seal says so, which is ordinary

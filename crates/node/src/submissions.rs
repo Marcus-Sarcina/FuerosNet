@@ -111,7 +111,10 @@ pub fn horizon(
                     .retract(&row.node, &row.patron, row.series, row.revision)
                 {
                     rhtn_archive::topology::Asserting::Stale { .. } => SUBMISSION_REFUSED,
-                    _ => SUBMISSION_ACCEPTED,
+                    _ => {
+                        view.expand_grants();
+                        SUBMISSION_ACCEPTED
+                    }
                 }
             }
         }
@@ -153,7 +156,10 @@ pub fn horizon(
             } else {
                 match view.table.assert(&row) {
                     rhtn_archive::topology::Asserting::Stale { .. } => SUBMISSION_REFUSED,
-                    _ => SUBMISSION_ACCEPTED,
+                    _ => {
+                        view.expand_grants();
+                        SUBMISSION_ACCEPTED
+                    }
                 }
             }
         }

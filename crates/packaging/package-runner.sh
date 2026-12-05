@@ -281,11 +281,28 @@ case "$verb" in
       esac
     done
     limits_for
-    say "start $name $image $LIMITS $*"
+    # Redact any --secret value before writing the host audit log.
+    logged_args=""
+    redact_next=0
+    for a in "$@"; do
+      if [ "$redact_next" -eq 1 ]; then
+        logged_args="$logged_args [redacted]"
+        redact_next=0
+      elif [ "$a" = "--secret" ]; then
+        logged_args="$logged_args $a"
+        redact_next=1
+      else
+        case "$a" in
+          --secret=*) logged_args="$logged_args --secret=[redacted]" ;;
+          *) logged_args="$logged_args $a" ;;
+        esac
+      fi
+    done
+    (umask 077 && say "start $name $image $LIMITS$logged_args")
     "$ENGINE" rm -f "$name" > /dev/null 2>&1 || true
     # shellcheck disable=SC2086
     "$ENGINE" run -d --name "$name" --restart=always --network=host \
-      --read-only --tmpfs /tmp --cap-drop=all --security-opt=no-new-privileges \
+      --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --cap-drop=all --security-opt=no-new-privileges \
       $LIMITS \
       ${BLOCK_VOLUME:+-v "$BLOCK_VOLUME"} \
       "$image" "$@"
@@ -472,6 +489,7 @@ case "$verb" in
           -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RHTN_MV_WORK/known" \
           "root@$RHTN_MV_TO" node-receive > "$RHTN_MV_WORK/said" 2>&1; then
         "$RHTN_MV_ENGINE" rm -f "$RHTN_MV_NODE" > /dev/null 2>&1 || true
+        for p in $pkgs; do "$RHTN_MV_ENGINE" rm -f "$p" > /dev/null 2>&1 || true; done
         what="sent to $RHTN_MV_TO"
       else
         "$RHTN_MV_ENGINE" start "$RHTN_MV_NODE" > /dev/null 2>&1 || true

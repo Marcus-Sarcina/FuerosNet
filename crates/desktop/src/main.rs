@@ -2974,6 +2974,7 @@ fn open_frame(
         },
     );
     let view = web_view(builder, &w)?;
+    rhtn_desktop::window::harden(&view, allowed);
     Ok(FrameWindow {
         by,
         resource: held,

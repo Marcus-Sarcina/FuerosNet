@@ -892,6 +892,11 @@ pub fn opened(declaration: String, name: String, query: Option<String>, at: Stri
     };
     let make = match a.name.as_str() {
         "install" => "Install package",
+        "remove" => "Remove package",
+        "logs" => "Fetch logs",
+        "relate" => "Add relationship",
+        "unrelate" => "Remove relationship",
+        "move" => "Move node",
         "upgrade" => "Upgrade node",
         "grant" => "Grant access",
         "grant-drop" => "Withdraw grant",

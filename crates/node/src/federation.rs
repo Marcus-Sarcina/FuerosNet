@@ -1554,7 +1554,8 @@ impl Federation {
         out
     }
 
-    /// A pending envelope the far node took: no longer pending.
+    /// A pending envelope the far node took: no longer pending, custody file
+    /// removed and item recorded for `?taken=` on the next outbox poll.
     pub fn carried(&mut self, from: &Keyhash, to: &Keyhash, envelope: &Envelope) {
         if let Some(plane) = self.planes.get_mut(from)
             && let Some(i) = plane
@@ -1562,7 +1563,8 @@ impl Federation {
                 .iter()
                 .position(|p| p.to == *to && p.envelope == *envelope)
         {
-            plane.pending.remove(i);
+            let p = plane.pending.remove(i);
+            plane.gave(&p);
         }
     }
 

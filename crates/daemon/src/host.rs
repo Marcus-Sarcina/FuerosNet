@@ -256,8 +256,13 @@ impl HostSurface {
                 .await;
                 return;
             }
-            if let Some(whole) = complete(&buf) {
-                break whole;
+            match complete(&buf) {
+                Ok(Some(whole)) => break whole,
+                Ok(None) => {}
+                Err((code, msg)) => {
+                    let _ = answer(&mut stream, code, msg).await;
+                    return;
+                }
             }
         };
         let (code, body) = self.act(&head, &body);
@@ -447,19 +452,55 @@ impl HostSurface {
     }
 }
 
+type CompleteRequest = (String, Vec<u8>);
+
 /// The head and body of a complete HTTP/1.1 message, where `buf` holds
-/// one: headers to the blank line, then `content-length` bytes.
-fn complete(buf: &[u8]) -> Option<(String, Vec<u8>)> {
-    let end = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+/// one: headers to the blank line, then `content-length` bytes. Rejects
+/// `transfer-encoding`, duplicate `content-length`, invalid lengths, and
+/// overflowing sizes with an HTTP status rather than panicking or reading zero.
+fn complete(buf: &[u8]) -> Result<Option<CompleteRequest>, (u16, &'static str)> {
+    let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return Ok(None);
+    };
     let head = String::from_utf8_lossy(&buf[..end]).to_string();
-    let want = header(&head, "content-length")
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .unwrap_or(0);
-    let from = end + 4;
-    if buf.len() < from + want {
-        return None;
+    let mut cl_seen: Option<usize> = None;
+    for l in head.lines().skip(1) {
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
+        let k = k.trim();
+        if k.eq_ignore_ascii_case("transfer-encoding") {
+            return Err((
+                400,
+                "chunked transfer-encoding is not supported on the host surface\n",
+            ));
+        }
+        if k.eq_ignore_ascii_case("content-length") {
+            if cl_seen.is_some() {
+                return Err((400, "duplicate content-length header\n"));
+            }
+            let parsed = v
+                .trim()
+                .parse::<usize>()
+                .map_err(|_| (400, "invalid content-length header\n"))?;
+            if parsed > MAX_REQUEST {
+                return Err((413, "the request is larger than this surface takes\n"));
+            }
+            cl_seen = Some(parsed);
+        }
     }
-    Some((head, buf[from..from + want].to_vec()))
+    let want = cl_seen.unwrap_or(0);
+    let from = end + 4;
+    let total = from
+        .checked_add(want)
+        .ok_or((413, "the request is larger than this surface takes\n"))?;
+    if total > MAX_REQUEST {
+        return Err((413, "the request is larger than this surface takes\n"));
+    }
+    if buf.len() < total {
+        return Ok(None);
+    }
+    Ok(Some((head, buf[from..total].to_vec())))
 }
 
 /// One header's value, case-insensitively.
