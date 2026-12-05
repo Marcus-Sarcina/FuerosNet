@@ -21,8 +21,8 @@ fn entry() -> String {
     ))
     .expect("the design is beside the workspace");
     let from = design
-        .find("**Template version")
-        .expect("§7.5's registry entry, which opens `**Template version`");
+        .find("Template version")
+        .expect("§7.5's registry entry, which opens `Template version`");
     let rest = &design[from..];
     let to = rest
         .find("**Modality versioning.**")
