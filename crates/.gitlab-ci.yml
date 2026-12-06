@@ -288,25 +288,14 @@ android-publish:
           "size_bytes": apk_path.stat().st_size,
           "filename": versioned,
           "latest_filename": latest,
+          "url": f"https://sarcina.co/fuerosnet/downloads/android/{versioned}",
+          "latest_url": f"https://sarcina.co/fuerosnet/downloads/android/{latest}",
           "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
       }
       (dist / "latest.json").write_text(json.dumps(meta, indent=2) + "\n")
       PY
 
-      # 1. Mirror to GitLab Generic Package Registry
-      upload() {
-        curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" \
-          --upload-file "$1" \
-          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/android/$2/$3"
-      }
-      upload "$DIST/$VERSIONED" "$CI_COMMIT_SHORT_SHA" "$VERSIONED"
-      upload "$DIST/SHA256SUMS.txt" "$CI_COMMIT_SHORT_SHA" SHA256SUMS.txt
-      upload "$DIST/latest.json" "$CI_COMMIT_SHORT_SHA" latest.json
-      upload "$DIST/$LATEST" latest "$LATEST"
-      upload "$DIST/SHA256SUMS.txt" latest SHA256SUMS.txt
-      upload "$DIST/latest.json" latest latest.json
-
-      # 2. Publish to sarcina.co/fuerosnet/downloads/android/ over SSH/rsync
+      # 1. Publish signed APKs and metadata to sarcina.co/fuerosnet/downloads/android/
       if [ -n "${PUBLISH_SSH_KEY_B64:-}" ] && [ -n "${PUBLISH_SSH_KNOWN_HOSTS:-}" ] && [ -n "${PUBLISH_TARGET:-}" ]; then
         SSH_KEY_TMP="$(mktemp)"
         KNOWN_HOSTS_TMP="$(mktemp)"
@@ -322,8 +311,22 @@ android-publish:
           "$DIST/$VERSIONED" "$DIST/$LATEST" "$DIST/SHA256SUMS.txt" "$DIST/latest.json" \
           "$PUBLISH_TARGET/downloads/android/"
       else
-        echo "PUBLISH_SSH_KEY_B64/PUBLISH_SSH_KNOWN_HOSTS/PUBLISH_TARGET unset: published to GitLab Generic Packages only." >&2
+        echo "PUBLISH_SSH_KEY_B64/PUBLISH_SSH_KNOWN_HOSTS/PUBLISH_TARGET unset: skipping sarcina.co APK upload." >&2
       fi
+
+      # 2. Record verifiable SHA-256 and release metadata in GitLab Generic Packages
+      # (GitGud's reverse proxy caps uploads below the ~289 MB GeckoView APK size
+      # with HTTP 413, so the binary itself is served from sarcina.co while the
+      # forge keeps the commit-tied checksum and metadata beside the code.)
+      upload() {
+        curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --upload-file "$1" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/android/$2/$3"
+      }
+      upload "$DIST/SHA256SUMS.txt" "$CI_COMMIT_SHORT_SHA" SHA256SUMS.txt
+      upload "$DIST/latest.json" "$CI_COMMIT_SHORT_SHA" latest.json
+      upload "$DIST/SHA256SUMS.txt" latest SHA256SUMS.txt
+      upload "$DIST/latest.json" latest latest.json
   artifacts:
     expire_in: 1 week
     when: on_success
