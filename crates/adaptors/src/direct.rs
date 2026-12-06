@@ -645,47 +645,77 @@ impl Direct for LightDirect {
                 return Err("sender no longer offers that file or refused access".into());
             }
 
-            if let Some(parent) = save_to.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
             let tmp = save_to.with_extension("part");
-            let mut file = std::fs::File::create(&tmp)
-                .map_err(|e| format!("could not create destination file: {e}"))?;
+            // RAII guard ensures `.part` is removed on every error or
+            // cancellation path unless explicitly disarmed after rename.
+            struct PartGuard(Option<std::path::PathBuf>);
+            impl Drop for PartGuard {
+                fn drop(&mut self) {
+                    if let Some(p) = self.0.take() {
+                        let _ = std::fs::remove_file(p);
+                    }
+                }
+            }
+            let mut part_guard = PartGuard(Some(tmp.clone()));
+
+            let create_path = tmp.clone();
+            let parent = save_to.parent().map(std::path::Path::to_path_buf);
+            let mut file = tokio::task::spawn_blocking(move || -> Result<std::fs::File, String> {
+                if let Some(p) = parent {
+                    let _ = std::fs::create_dir_all(p);
+                }
+                std::fs::File::create(&create_path)
+                    .map_err(|e| format!("could not create destination file: {e}"))
+            })
+            .await
+            .map_err(|e| format!("disk task failed: {e}"))??;
+
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+            let idle = Duration::from_secs(30);
             let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
             let mut total: u64 = 0;
             let mut buf = vec![0u8; 64 * 1024];
             loop {
-                match recv.read(&mut buf).await {
-                    Ok(Some(n)) => {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining.is_zero() {
+                    return Err("direct file transfer exceeded overall deadline".into());
+                }
+                let step = idle.min(remaining);
+                match tokio::time::timeout(step, recv.read(&mut buf)).await {
+                    Ok(Ok(Some(n))) => {
                         total = total.saturating_add(n as u64);
                         if total > MAX_DIRECT_FILE_BYTES {
-                            drop(file);
-                            let _ = std::fs::remove_file(&tmp);
                             return Err("file exceeds 256 MiB direct transfer ceiling".into());
                         }
-                        if let Err(e) = std::io::Write::write_all(&mut file, &buf[..n]) {
-                            drop(file);
-                            let _ = std::fs::remove_file(&tmp);
-                            return Err(format!("disk write error: {e}"));
-                        }
-                        sha2::Digest::update(&mut hasher, &buf[..n]);
+                        let chunk = buf[..n].to_vec();
+                        sha2::Digest::update(&mut hasher, &chunk);
+                        file = tokio::task::spawn_blocking(
+                            move || -> Result<std::fs::File, String> {
+                                std::io::Write::write_all(&mut file, &chunk)
+                                    .map_err(|e| format!("disk write error: {e}"))?;
+                                Ok(file)
+                            },
+                        )
+                        .await
+                        .map_err(|e| format!("disk task failed: {e}"))??;
                     }
-                    Ok(None) => break,
-                    Err(e) => {
-                        drop(file);
-                        let _ = std::fs::remove_file(&tmp);
-                        return Err(format!("transfer interrupted: {e}"));
-                    }
+                    Ok(Ok(None)) => break,
+                    Ok(Err(e)) => return Err(format!("transfer interrupted: {e}")),
+                    Err(_) => return Err("direct file transfer timed out waiting for data".into()),
                 }
             }
             drop(file);
             let actual: [u8; 32] = sha2::Digest::finalize(hasher).into();
             if actual != expected_sha256 {
-                let _ = std::fs::remove_file(&tmp);
                 return Err("downloaded file failed SHA-256 integrity check".into());
             }
-            std::fs::rename(&tmp, &save_to)
+            let src = tmp.clone();
+            let dst = save_to.clone();
+            tokio::task::spawn_blocking(move || std::fs::rename(&src, &dst))
+                .await
+                .map_err(|e| format!("disk task failed: {e}"))?
                 .map_err(|e| format!("could not finalize saved file: {e}"))?;
+            part_guard.0 = None;
             Ok(total)
         })
     }
@@ -694,28 +724,52 @@ impl Direct for LightDirect {
 /// Stream a local file over a bidirectional direct QUIC send stream:
 /// leading `1` byte followed by raw file bytes in 64 KiB chunks.
 async fn stream_file_response(send: &mut quinn::SendStream, path: &std::path::Path) -> bool {
-    let Ok(mut f) = std::fs::File::open(path) else {
+    let open_path = path.to_path_buf();
+    let Ok(Ok(mut f)) = tokio::task::spawn_blocking(move || -> Result<std::fs::File, ()> {
+        let f = std::fs::File::open(&open_path).map_err(|_| ())?;
+        let meta = f.metadata().map_err(|_| ())?;
+        if meta.len() > MAX_DIRECT_FILE_BYTES {
+            return Err(());
+        }
+        Ok(f)
+    })
+    .await
+    else {
         return false;
     };
-    let Ok(meta) = f.metadata() else {
-        return false;
-    };
-    if meta.len() > MAX_DIRECT_FILE_BYTES {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+    let idle = Duration::from_secs(30);
+    if tokio::time::timeout(idle, send.write_all(&[1]))
+        .await
+        .map_or(true, |r| r.is_err())
+    {
         return false;
     }
-    if send.write_all(&[1]).await.is_err() {
-        return false;
-    }
-    let mut buf = vec![0u8; 64 * 1024];
     loop {
-        match std::io::Read::read(&mut f, &mut buf) {
-            Ok(0) => return true,
-            Ok(n) => {
-                if send.write_all(&buf[..n]).await.is_err() {
-                    return false;
-                }
-            }
-            Err(_) => return false,
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        let Ok(Ok((returned, chunk))) =
+            tokio::task::spawn_blocking(move || -> Result<(std::fs::File, Vec<u8>), ()> {
+                let mut buf = vec![0u8; 64 * 1024];
+                let n = std::io::Read::read(&mut f, &mut buf).map_err(|_| ())?;
+                buf.truncate(n);
+                Ok((f, buf))
+            })
+            .await
+        else {
+            return false;
+        };
+        f = returned;
+        if chunk.is_empty() {
+            return true;
+        }
+        if tokio::time::timeout(idle.min(remaining), send.write_all(&chunk))
+            .await
+            .map_or(true, |r| r.is_err())
+        {
+            return false;
         }
     }
 }

@@ -837,7 +837,8 @@ impl LiveNode {
                         let response = match decided {
                             crate::resources::Decided::Answered(r) => r,
                             crate::resources::Decided::Handoff(h) => {
-                                let (resource, requester) = (*h.resource(), *h.requester());
+                                let (resource, requester, session) =
+                                    (*h.resource(), *h.requester(), *h.session());
                                 let carried = tokio::task::spawn_blocking(move || h.carry())
                                     .await
                                     .unwrap_or_else(|_| {
@@ -846,7 +847,10 @@ impl LiveNode {
                                         )
                                     });
                                 let view = v.lock().unwrap();
-                                match view.resources.moved_under(&resource, &requester) {
+                                match view
+                                    .resources
+                                    .moved_under_handoff(&resource, &requester, &session)
+                                {
                                     Some(code) => {
                                         rhtn_archive::catalog::ResourceResponse::code(code)
                                     }

@@ -3,7 +3,7 @@
 **Draft. Spec-derived, unverified by an implementation.** See
 [README.md](README.md).
 
-**Pinned**: wire-format.md `b80ca6491f0a3b8044a846bd99fd2e486faa1186be3b39e8d92861cbc186feca` · network-design.md `a9f1812014d75f89f28af03af6b466960a3554a6efa4643a6856efd593f13eea`
+**Pinned**: wire-format.md `69c7aa3425323856432d7ef3e0f20171839ed9ccafded83915f1a021efb61260` · network-design.md `5e860aac4caba1daf32418c4f4f5fdc6776a74296e90c1973d32c435c1e416b3`
 
 ## The result model is structured, not a single status
 

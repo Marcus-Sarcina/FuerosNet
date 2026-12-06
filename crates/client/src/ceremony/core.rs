@@ -864,11 +864,16 @@ impl Client {
     }
 
     /// This client's topology view combining propagated horizon records with
-    /// this client's own verified archive records and serving-node placements.
+    /// this client's own topology-affecting archive records (skipping
+    /// non-topological presence records) and serving-node placements.
     fn full_table(&self) -> rhtn_archive::topology::Table {
         let mut t = self.horizon.table.clone_for(self.keyhash());
         let empty = std::collections::BTreeMap::new();
-        let mut own: Vec<&Record> = self.archive.records().collect();
+        let mut own: Vec<&Record> = self
+            .archive
+            .records()
+            .filter(|r| r.tx_type != TYPE_PRESENCE)
+            .collect();
         own.sort_by_key(|r| (r.effective, r.txid));
         for rec in own {
             let _ = t.apply_with(
@@ -894,13 +899,14 @@ impl Client {
     }
 
     /// Whether an already-verified `Adoption` record places both parties within
-    /// this client's 2-hop trust horizon (design §15.1), accounting for both
-    /// propagated horizon records and this client's own archive/placements.
+    /// this client's 2-hop trust horizon (design §15.1), returning the
+    /// resulting 2-hop horizon set when admitted so callers can reuse it
+    /// without rebuilding [`Self::full_table`] a second time.
     fn adoption_in_horizon<L: rhtn_crypto::verify::Lookup + ?Sized>(
         &self,
         rec: &Record,
         ids: &L,
-    ) -> bool {
+    ) -> Option<std::collections::BTreeSet<Keyhash>> {
         let me = self.keyhash();
         let mut preview = self.full_table();
         let empty = std::collections::BTreeMap::new();
@@ -912,19 +918,31 @@ impl Client {
             rhtn_archive::topology::Evaluation::Deferred,
         );
         let within = preview.horizon(&me, 2);
-        rec.field_hash(1).is_some_and(|a| within.contains(&a))
-            && rec.field_hash(2).is_some_and(|b| within.contains(&b))
+        (rec.field_hash(1).is_some_and(|a| within.contains(&a))
+            && rec.field_hash(2).is_some_and(|b| within.contains(&b)))
+        .then_some(within)
     }
 
     /// Populate contacts for open members of a verified propagated topology
-    /// record whose key material is now pinned and who sit within this
-    /// client's 2-hop trust horizon (`light-client-requirements.md` §4.3).
-    fn note_horizon_contacts_from_record(&mut self, rec: &Record) {
+    /// record whose key material is now pinned and who sit within `within`
+    /// (this client's 2-hop trust horizon, `light-client-requirements.md` §4.3).
+    fn note_horizon_contacts_from_record(
+        &mut self,
+        rec: &Record,
+        within: Option<&std::collections::BTreeSet<Keyhash>>,
+    ) {
         if rec.tx_type != TYPE_ADOPTION {
             return;
         }
         let me = self.keyhash();
-        let within = self.full_table().horizon(&me, 2);
+        let owned;
+        let within = match within {
+            Some(w) => w,
+            None => {
+                owned = self.full_table().horizon(&me, 2);
+                &owned
+            }
+        };
         for party in [rec.field_hash(1), rec.field_hash(2)].into_iter().flatten() {
             if party == me || !within.contains(&party) || self.store.contacts.contains_key(&party) {
                 continue;
@@ -984,6 +1002,7 @@ impl Client {
             self.learned(who);
         }
         let mut newly_pinned: Option<Identity> = None;
+        let mut checked_horizon: Option<std::collections::BTreeSet<Keyhash>> = None;
         let took = if let Some(ref id) = carried
             && !self.known.iter().any(|k| k.keyhash == id.keyhash)
         {
@@ -996,10 +1015,9 @@ impl Client {
                     // candidate within this client's 2-hop trust horizon.
                     let in_horizon = parsed
                         .as_ref()
-                        .is_some_and(|rec| self.adoption_in_horizon(rec, &trial));
-                    if !in_horizon {
-                        crate::horizon::Took::Refused
-                    } else {
+                        .and_then(|rec| self.adoption_in_horizon(rec, &trial));
+                    if let Some(within) = in_horizon {
+                        checked_horizon = Some(within);
                         let took = self.horizon.ingest(object, &trial);
                         if matches!(
                             took,
@@ -1009,6 +1027,8 @@ impl Client {
                             newly_pinned = Some(id.clone());
                         }
                         took
+                    } else {
+                        crate::horizon::Took::Refused
                     }
                 }
                 Err(rhtn_crypto::verify::Failure::MissingKey(_)) => {
@@ -1023,10 +1043,11 @@ impl Client {
             && rec.tx_type == TYPE_ADOPTION
             && rhtn_crypto::verify::envelope(&self.known, object).is_ok()
         {
-            if !self.adoption_in_horizon(rec, &self.known) {
-                crate::horizon::Took::Refused
-            } else {
+            if let Some(within) = self.adoption_in_horizon(rec, &self.known) {
+                checked_horizon = Some(within);
                 self.horizon.ingest(object, &self.known)
+            } else {
+                crate::horizon::Took::Refused
             }
         } else {
             self.horizon.ingest(object, &self.known)
@@ -1040,7 +1061,7 @@ impl Client {
             crate::horizon::Took::Applied | crate::horizon::Took::Duplicate
         ) {
             if let Some(ref rec) = parsed {
-                self.note_horizon_contacts_from_record(rec);
+                self.note_horizon_contacts_from_record(rec, checked_horizon.as_ref());
             }
             if took == crate::horizon::Took::Applied {
                 self.changed.extend([

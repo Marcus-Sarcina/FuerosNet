@@ -661,12 +661,47 @@ fn a_request_is_decided_before_its_package_is_asked_and_refused_where_the_grant_
 
     // the grant withdrawn while the second was with the package: the
     // package answered, and the answer is not the member's any more
+    let second_session = *second.session();
     g.set_row(R1, kh("carol"), reader(false)).unwrap();
     assert_eq!(second.carry().status, STATUS_DELIVERED);
     assert_eq!(g.moved_under(&R1, &kh("carol")), Some(STATUS_NO_ROLE));
     assert_eq!(
+        g.moved_under_handoff(&R1, &kh("carol"), &second_session),
+        Some(STATUS_NO_ROLE)
+    );
+    assert_eq!(
         g.moved_under(&[0x77; 32], &kh("carol")),
         Some(STATUS_REFUSED)
+    );
+
+    // role-only revocation while keeping `connect = true` retires the hosted
+    // session, so an in-flight request admitted under the broader role set is
+    // refused on completion (`network-design.md` §11.4; GAT-014)
+    g.set_row(
+        R1,
+        kh("carol"),
+        Row {
+            roles: BTreeSet::from(["admin".to_string(), "reader".to_string()]),
+            connect: true,
+        },
+    )
+    .unwrap();
+    let Decided::Handoff(third) = g.decide(&me, &sc.table, &kh("carol"), &request(R1, OK_GET), 10)
+    else {
+        panic!("third request admitted");
+    };
+    let third_session = *third.session();
+    assert_eq!(
+        g.moved_under_handoff(&R1, &kh("carol"), &third_session),
+        None,
+        "session stands while roles are unchanged"
+    );
+    g.set_row(R1, kh("carol"), reader(true)).unwrap();
+    assert_eq!(third.carry().status, STATUS_DELIVERED);
+    assert_eq!(
+        g.moved_under_handoff(&R1, &kh("carol"), &third_session),
+        Some(STATUS_NO_ROLE),
+        "revoking admin while keeping connect must refuse the in-flight answer"
     );
 }
 

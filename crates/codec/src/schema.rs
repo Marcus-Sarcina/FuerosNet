@@ -339,13 +339,15 @@ const HORIZON_ASSERTION: Fields = &[
     (10, false, KeyMaterial),
     (11, true, Nonce16),
 ];
-// §7.11: a signed map, its image and optional encryption key checked by hand,
-// so extensions above 8 are admitted by `check_map_signed`
+// §7.11: a signed map, its alias (required on kinds 0–1, forbidden on kind 2),
+// image (optional on kinds 0–1, forbidden on kind 2) and encryption key
+// (required on kind 2, forbidden on kinds 0–1) checked in `profile_ok`, so
+// extensions above 8 are admitted by `check_map_signed`
 const PROFILE: Fields = &[
     (1, true, Keyhash),
     (2, true, Bytes32),
     (3, true, Uint),
-    (4, true, Tstr(crate::bounds::PROFILE_ALIAS_BYTES)),
+    (4, false, Tstr(crate::bounds::PROFILE_ALIAS_BYTES)),
     (5, false, Any),
     (6, true, Uint),
     (7, true, Any),
@@ -1273,8 +1275,37 @@ fn profile_ok(b: &[u8], m: &[(Item, Item)]) -> Result<(), Error> {
     let kind = map_get(m, 3)
         .and_then(as_uint)
         .ok_or(Error("profile kind"))?;
-    if kind > 1 {
+    if kind > 2 {
         return Err(Error("profile kind out of range"));
+    }
+    if kind == 2 {
+        // Kind 2 (`KIND_ENCRYPTION_KEY`) is the 2-hop horizon encryption-key
+        // object split from the public display profile (kind 0): carries field
+        // 8 (`EncryptionKey`) and neither alias nor image.
+        if map_get(m, 4).is_some() {
+            return Err(Error("an encryption-key object carries no alias"));
+        }
+        if map_get(m, 5).is_some() {
+            return Err(Error("an encryption-key object carries no image"));
+        }
+        let ek_range = value_slice(b, 8).ok_or(Error(
+            "an encryption-key object requires field 8 EncryptionKey",
+        ))?;
+        let ek = &b[ek_range];
+        let ek_item = parse_all(ek)?;
+        check_kind(ek, "EncryptionKey", &ek_item)?;
+        let Item::Map(em) = &ek_item else {
+            return Err(Error("an encryption key is a map"));
+        };
+        if keyhash_at(ek, em, 1) != keyhash_at(b, m, 1) {
+            return Err(Error(
+                "a profile's encryption key names another identity than its subject",
+            ));
+        }
+        return Ok(());
+    }
+    if map_get(m, 4).is_none() {
+        return Err(Error("profile alias required"));
     }
     if let Some(img) = map_get(m, 5) {
         let Item::Array(a) = img else {
@@ -1292,21 +1323,10 @@ fn profile_ok(b: &[u8], m: &[(Item, Item)]) -> Result<(), Error> {
             _ => return Err(Error("profile image bytes out of range")),
         }
     }
-    if let Some(ek_range) = value_slice(b, 8) {
-        if kind != 0 {
-            return Err(Error("a subnet profile carries no encryption key"));
-        }
-        let ek = &b[ek_range];
-        let ek_item = parse_all(ek)?;
-        check_kind(ek, "EncryptionKey", &ek_item)?;
-        let Item::Map(em) = &ek_item else {
-            return Err(Error("an encryption key is a map"));
-        };
-        if keyhash_at(ek, em, 1) != keyhash_at(b, m, 1) {
-            return Err(Error(
-                "a profile's encryption key names another identity than its subject",
-            ));
-        }
+    if value_slice(b, 8).is_some() {
+        return Err(Error(
+            "a display profile (kind 0 or 1) carries no encryption key; use kind 2",
+        ));
     }
     Ok(())
 }

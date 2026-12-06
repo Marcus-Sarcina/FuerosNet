@@ -1,11 +1,11 @@
 {
  "specs": {
-  "network-design.md": "a9f1812014d75f89f28af03af6b466960a3554a6efa4643a6856efd593f13eea",
-  "wire-format.md": "b80ca6491f0a3b8044a846bd99fd2e486faa1186be3b39e8d92861cbc186feca",
-  "light-client-requirements.md": "934e5f19f31d663897f66d255b9e3e0a90af347c431321606518a5c59e82fdec",
-  "infra-client-requirements.md": "17167fbd4a8bea4e6438eceb01069350a162f27c7fd663a0c1d42ebf0795c0a9",
-  "resource-requirements.md": "fad23b4a82824d100a021959b82963e399a29f3594e56d046e4c5059a0778bcd",
-  "functional_tests.md": "30cd95d9f5c9b5eb5ed218d7684f4dbcefdd859b49dd8765169344f7437dcfb0"
+  "network-design.md": "5e860aac4caba1daf32418c4f4f5fdc6776a74296e90c1973d32c435c1e416b3",
+  "wire-format.md": "69c7aa3425323856432d7ef3e0f20171839ed9ccafded83915f1a021efb61260",
+  "light-client-requirements.md": "d0b3c3c1c46b24c4221a16377261a478fdb3d78cc332667fc96dd977fa0e84a6",
+  "infra-client-requirements.md": "e0f7b679165c65c9a38c2e0e8cf5f5a9b4ffb9c3801a75e40bff6236658127cd",
+  "resource-requirements.md": "900f75e9005d3947f12dcc8995224353734ba80bc5136deb38819dd6b5634ffd",
+  "functional_tests.md": "c2b183c341ff15c24923a5c311af4fb4ad1bad5283528d8f5503da1623f787ba"
  },
  "accepted": "2026-12-05",
  "note": "the documents crates/check.sh last passed against; rewritten only by tools/pincheck.py --accept"

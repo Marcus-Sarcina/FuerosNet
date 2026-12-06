@@ -496,10 +496,12 @@ architecture. It is the same shape as
 
 What this means for a package author. Do not design for a single wide-scale
 deployment and expect the network to express its access control; it never sees a
-wide-scale audience. Design for one instance and let the application federate —
-either via the §3.3 exchanges or over its own protocol and port
-(`infra-client-requirements.md` §9.2). See design §11.0.1 for the properties and
-the operator cost that follow.
+wide-scale audience. Design for one instance and let the application federate.
+**The federation exchanges of §3.3 are offered, not required**: a package on a
+socket of its own has its own network (`infra-client-requirements.md` §9.2) and
+may federate in a protocol of its own, on a port of its own, with instances the
+node knows nothing of. See design §11.0.1 for the properties and the operator
+cost that follow.
 
 > **Assumption — resource-layer sibling of A11.** *Patrons will actually do this
 > work.* A11 says ordinary users tolerate ceremony friction rather than routing
@@ -541,9 +543,9 @@ than a per-vendor one, covering the standard federation surface across vendors.
 It does not reduce per-vendor work to zero: vendors still differ in claim mappings,
 tenant configuration, provisioning expectations (SCIM or otherwise), proprietary
 policy hooks, and commercial restrictions on federated IdPs. Standard federation
-turns most of an integration into configuration rather than bespoke code, keeping
-the burden off the vendor and making commercial SaaS the cheapest category (§4) to
-reach.
+turns most of an integration into configuration rather than bespoke code, though
+it does not make one adaptor work unchanged everywhere. Keeping the burden off
+the vendor makes commercial SaaS the cheapest category (§4) to reach.
 
 ### 5.1 What cannot be ported: software that must own the user's device
 
@@ -940,6 +942,16 @@ one is yours to keep sealed where the node cannot open it — unless your
 operator sealed your storage when they installed you
 (`infra-client-requirements.md` §9.4), which keeps it from an image and
 leaves you unavailable after a restart of the machine until they return.
+
+**Informational package directories carry no protocol authority.** A
+distributor or project site may publish a JSON catalog of `fueros://install`
+offerings over HTTPS (the reference clients default to
+`https://sarcina.co/fuerosnet/catalog.json`, user-configurable and fetched only
+on explicit user action; `light-client-requirements.md` §10). That directory is
+distribution convenience only: TLS authenticates the web host serving the JSON
+and nothing more, every listing is untrusted distributor claims, and
+installation still requires a `@sha256:`-pinned image reference and explicit
+operator review of the manifest before anything runs.
 
 ---
 

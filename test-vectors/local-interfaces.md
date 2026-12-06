@@ -1,6 +1,6 @@
 # Local device-to-device interfaces (`wire-format.md` §14.3)
 
-Generated against `wire-format.md` `b80ca6491f0a3b80…`, `network-design.md` `a9f1812014d75f89…` and `light-client-requirements.md` `934e5f19f31d6638…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `69c7aa3425323856…`, `network-design.md` `5e860aac4caba1da…` and `light-client-requirements.md` `d0b3c3c1c46b24c4…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** The encodings
 of `wire-format.md` §14.3, as one coherent exchange: **alice initiates with

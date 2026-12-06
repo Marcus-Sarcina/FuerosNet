@@ -12,11 +12,17 @@ use rhtn_crypto::verify::{self, Lookup};
 
 /// Stream-1 request type of a fetch (`wire-format.md` §9.2), read-only.
 pub const REQUEST_PROFILE: u64 = 14;
-/// `Profile` field 3: the subject's own profile in that subnet.
+/// `Profile` field 3: the subject's own public profile (alias + optional avatar)
+/// in that subnet, served to anyone who asks.
 pub const KIND_OWN: u64 = 0;
 /// `Profile` field 3: the subnet's profile, signed by whoever publishes
-/// it, by convention the root (design §12.8).
+/// it, by convention the root (design §12.8), served to anyone who asks.
 pub const KIND_SUBNET: u64 = 1;
+/// `Profile` field 3: the subject's 2-hop horizon encryption-key object
+/// (field 8 `EncryptionKey`, no alias or image), served only to the subject
+/// or requesters within two hops of the subject (`wire-format.md` §7.11;
+/// design §14.2.3).
+pub const KIND_ENCRYPTION_KEY: u64 = 2;
 /// Image formats (`Profile` field 5).
 pub const IMAGE_PNG: u64 = 1;
 /// JPEG.
@@ -35,27 +41,29 @@ pub struct Profile {
     pub subject: Keyhash,
     /// Field 2: the subnet it is for (design §13.8).
     pub subnet: Txid,
-    /// Field 3: [`KIND_OWN`] or [`KIND_SUBNET`].
+    /// Field 3: [`KIND_OWN`], [`KIND_SUBNET`], or [`KIND_ENCRYPTION_KEY`].
     pub kind: u64,
-    /// Field 4: the alias.  **Display only, never matched.**
+    /// Field 4: the alias (empty for [`KIND_ENCRYPTION_KEY`]).
+    /// **Display only, never matched.**
     pub alias: String,
     /// Field 5: the image, a format tag and its bytes, where one is
-    /// carried.
+    /// carried (absent for [`KIND_ENCRYPTION_KEY`]).
     pub image: Option<(u64, Vec<u8>)>,
     /// Field 6: when it was published; a later one replaces an earlier.
     pub published_at: u64,
     /// Field 8: the subject's signed `EncryptionKey` (§2.5), carried on
-    /// `KIND_OWN` profiles (served only within two hops of the subject,
-    /// design §14.2.3) so members inside a trust horizon can seal direct
-    /// messages without an in-person meeting or card.
+    /// [`KIND_ENCRYPTION_KEY`] objects only (served within two hops of the
+    /// subject, design §14.2.3) so members inside a trust horizon can seal
+    /// direct messages without an in-person meeting or card while keeping
+    /// public display profiles (`KIND_OWN`) readable outside two hops.
     pub encryption_key: Option<Vec<u8>>,
     /// The profile's own bytes, which the signature covers.
     pub bytes: Vec<u8>,
 }
 
 impl Profile {
-    /// Build one without an encryption key, signed classically under the
-    /// profile tag over fields 1 to 6 (§7.11).
+    /// Build a public display profile (`KIND_OWN` or `KIND_SUBNET`) without an
+    /// encryption key, signed classically under the profile tag (§7.11).
     pub fn build(
         subject: &rhtn_crypto::SigningIdentity,
         subnet: &Txid,
@@ -64,28 +72,6 @@ impl Profile {
         image: Option<(u64, &[u8])>,
         published_at: u64,
     ) -> Vec<u8> {
-        Self::build_with_encryption_key(subject, subnet, kind, alias, image, published_at, None)
-            .expect("profile without encryption key always builds")
-    }
-
-    /// Build one, optionally carrying field 8 (`EncryptionKey`, §2.5,
-    /// permitted on `KIND_OWN` only), signed classically under the profile
-    /// tag over canonical CBOR of fields 1–6 and (where present) 8 (§7.11).
-    /// Refuses an encryption key on any kind other than `KIND_OWN` rather than
-    /// silently dropping it.
-    pub fn build_with_encryption_key(
-        subject: &rhtn_crypto::SigningIdentity,
-        subnet: &Txid,
-        kind: u64,
-        alias: &str,
-        image: Option<(u64, &[u8])>,
-        published_at: u64,
-        encryption_key: Option<&[u8]>,
-    ) -> Result<Vec<u8>, &'static str> {
-        if kind != KIND_OWN && encryption_key.is_some() {
-            return Err("a subnet profile cannot carry an encryption key");
-        }
-        let ek = encryption_key;
         let mut head_fields = Vec::new();
         emit_uint(&mut head_fields, 1);
         emit_bstr(&mut head_fields, &subject.public.keyhash);
@@ -105,30 +91,94 @@ impl Profile {
         emit_uint(&mut head_fields, published_at);
 
         let mut payload = Vec::new();
-        emit_map_head(
-            &mut payload,
-            5 + usize::from(image.is_some()) + usize::from(ek.is_some()),
-        );
+        emit_map_head(&mut payload, 5 + usize::from(image.is_some()));
         payload.extend_from_slice(&head_fields);
-        if let Some(ek_bytes) = ek {
-            emit_uint(&mut payload, 8);
-            payload.extend_from_slice(ek_bytes);
-        }
         let sig = subject.sign1_ed_unnamed(rhtn_codec::cose::aad::PROFILE, &payload);
 
         let mut out = Vec::new();
-        emit_map_head(
-            &mut out,
-            6 + usize::from(image.is_some()) + usize::from(ek.is_some()),
-        );
+        emit_map_head(&mut out, 6 + usize::from(image.is_some()));
         out.extend_from_slice(&head_fields);
         emit_uint(&mut out, 7);
         out.extend_from_slice(&sig);
-        if let Some(ek_bytes) = ek {
-            emit_uint(&mut out, 8);
-            out.extend_from_slice(ek_bytes);
+        out
+    }
+
+    /// Build a 2-hop horizon encryption-key object (`KIND_ENCRYPTION_KEY`),
+    /// carrying field 8 (`EncryptionKey`, §2.5) and no alias or image, signed
+    /// classically under the profile tag over canonical CBOR of fields 1, 2,
+    /// 3, 6 and 8 (§7.11).
+    pub fn build_encryption_key(
+        subject: &rhtn_crypto::SigningIdentity,
+        subnet: &Txid,
+        published_at: u64,
+        encryption_key: &[u8],
+    ) -> Vec<u8> {
+        let mut head_fields = Vec::new();
+        emit_uint(&mut head_fields, 1);
+        emit_bstr(&mut head_fields, &subject.public.keyhash);
+        emit_uint(&mut head_fields, 2);
+        emit_bstr(&mut head_fields, subnet);
+        emit_uint(&mut head_fields, 3);
+        emit_uint(&mut head_fields, KIND_ENCRYPTION_KEY);
+        emit_uint(&mut head_fields, 6);
+        emit_uint(&mut head_fields, published_at);
+
+        let mut payload = Vec::new();
+        emit_map_head(&mut payload, 5);
+        payload.extend_from_slice(&head_fields);
+        emit_uint(&mut payload, 8);
+        payload.extend_from_slice(encryption_key);
+        let sig = subject.sign1_ed_unnamed(rhtn_codec::cose::aad::PROFILE, &payload);
+
+        let mut out = Vec::new();
+        emit_map_head(&mut out, 6);
+        out.extend_from_slice(&head_fields);
+        emit_uint(&mut out, 7);
+        out.extend_from_slice(&sig);
+        emit_uint(&mut out, 8);
+        out.extend_from_slice(encryption_key);
+        out
+    }
+
+    /// Build one, validating that `encryption_key` is present if and only if
+    /// `kind == KIND_ENCRYPTION_KEY` (and absent on `KIND_OWN` / `KIND_SUBNET`).
+    pub fn build_with_encryption_key(
+        subject: &rhtn_crypto::SigningIdentity,
+        subnet: &Txid,
+        kind: u64,
+        alias: &str,
+        image: Option<(u64, &[u8])>,
+        published_at: u64,
+        encryption_key: Option<&[u8]>,
+    ) -> Result<Vec<u8>, &'static str> {
+        match (kind, encryption_key) {
+            (KIND_ENCRYPTION_KEY, Some(ek)) => {
+                if !alias.is_empty() || image.is_some() {
+                    return Err("an encryption-key object carries no alias or image");
+                }
+                Ok(Self::build_encryption_key(
+                    subject,
+                    subnet,
+                    published_at,
+                    ek,
+                ))
+            }
+            (KIND_ENCRYPTION_KEY, None) => {
+                Err("an encryption-key object requires an encryption key")
+            }
+            (KIND_OWN | KIND_SUBNET, Some(_)) => {
+                Err("display profiles carry no encryption key; use KIND_ENCRYPTION_KEY")
+            }
+            (KIND_OWN | KIND_SUBNET, None) => Ok(Self::build(
+                subject,
+                subnet,
+                kind,
+                alias,
+                image,
+                published_at,
+            )),
+            _ => Err("profile kind out of range"),
         }
-        Ok(out)
     }
 
     /// Parse one, held to the `Profile` kind.
@@ -146,10 +196,12 @@ impl Profile {
                 _ => Err(format!("field {k}")),
             }
         };
+        let kind = map_get(m, 3).and_then(as_uint).ok_or("field 3")?;
         let alias = match map_get(m, 4) {
             Some(Item::Text(r)) => std::str::from_utf8(&b[r.clone()])
                 .map_err(|_| "alias not utf-8")?
                 .to_string(),
+            None if kind == KIND_ENCRYPTION_KEY => String::new(),
             _ => return Err("field 4".into()),
         };
         let image = match map_get(m, 5) {
@@ -167,7 +219,7 @@ impl Profile {
         Ok(Profile {
             subject: bytes32(1)?,
             subnet: bytes32(2)?,
-            kind: map_get(m, 3).and_then(as_uint).ok_or("field 3")?,
+            kind,
             alias,
             image,
             published_at: map_get(m, 6).and_then(as_uint).ok_or("field 6")?,

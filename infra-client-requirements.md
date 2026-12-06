@@ -542,12 +542,14 @@ it. That node is you.
   who asks** (`wire-format.md` §7.11). It is published to be read: a fetch is
   the weight of a batch node-key fetch and is not logged (§1's
   process-and-discard).
-- **Gate profiles carrying field 8 (`EncryptionKey`) to the subject's horizon**
-  (`wire-format.md` §7.11; design §14.2.3). Serve a kind-0 (`KIND_OWN`) profile
-  carrying field 8 only to the subject itself or to a requester within two hops
-  of the subject in your topology table; answer `unknown` to anyone outside that
-  horizon so strangers still need a card to seal a first message. Refuse a
-  kind-1 (`KIND_SUBNET`) profile carrying field 8.
+- **Gate kind-2 encryption-key objects (field 8 `EncryptionKey`) to the
+  subject's horizon** (`wire-format.md` §7.11; design §14.2.3). Serve public
+  display profiles (kinds 0 and 1) to anyone who asks so contacts outside two
+  hops still learn aliases and avatars, while serving kind-2
+  (`KIND_ENCRYPTION_KEY`) objects only to the subject itself or to a requester
+  within two hops of the subject in your topology table; answer `unknown` to
+  anyone outside that horizon so strangers still need a card to seal a first
+  message. Refuse field 8 on kinds 0 and 1, and refuse kind 2 without field 8.
 - **Take a profile only from the subject it names**
   (`wire-format.md` §7.10), and replace the one you hold only by one
   published later (`wire-format.md` §7.11). A subnet's profile is
@@ -1681,3 +1683,10 @@ not who answers for it (design §11.5), and that asker may see. Nothing floods, 
   over wait for their own node. Where a member instead attaches to a
   grandpatron node in failover, that node already sits on their patron chain,
   so its own queue and band calculation cover its downline as usual.
+- **Custom emoji and stickers are an optional per-node service**
+  (`wire-format.md` §7.13, request type 18). An operator may upload or remove
+  small WebP images (at most 64 KiB each, up to 256 entries, ASCII shortcode
+  `[a-z0-9_-]{2..32}`) through the node's administration surface (§8.3). A node
+  serves list and fetch requests only to attached members over authenticated
+  sessions, never on minted connections, and a node that hosts none answers an
+  empty list and `unknown` (`1`) on fetch.

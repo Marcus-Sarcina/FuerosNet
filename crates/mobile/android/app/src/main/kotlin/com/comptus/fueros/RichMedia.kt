@@ -123,11 +123,9 @@ object RichMedia {
     /** Cached decoded bitmaps for node-hosted custom WebP emoji, keyed by `nodeHex/name`. */
     private val emojiBitmaps = ConcurrentHashMap<String, Bitmap>()
     private val emojiFetching = ConcurrentHashMap.newKeySet<String>()
-
-    /** Cached resource image bitmaps for inline board media, keyed by `node/resource/path`. */
-    private val resourceBitmaps = ConcurrentHashMap<String, Bitmap>()
-    private val resourceErrors = ConcurrentHashMap<String, String>()
-    private val resourceFetching = ConcurrentHashMap.newKeySet<String>()
+    private val emojiSyncing = ConcurrentHashMap.newKeySet<String>()
+    private val emojiSyncedAt = ConcurrentHashMap<String, Long>()
+    private const val EMOJI_SYNC_COOLDOWN_MS = 60_000L
 
     /** Local download status for P2P file offers, keyed by `transferId`. */
     sealed class TransferState {
@@ -164,7 +162,13 @@ object RichMedia {
         return File(File(context.filesDir, "emoji/$folder"), "$name.webp")
     }
 
-    /** Return cached WebP bitmap for a custom emoji, or kick off a background node fetch. */
+    /**
+     * Return cached WebP bitmap for a custom emoji, falling back to an on-demand
+     * fetch from the explicitly attached/trusted serving node on cache miss so
+     * newly added assets still render in active conversations. Bulk pre-fetch
+     * via [syncNodeEmojis] on attach reduces timing opportunities for normal
+     * traffic.
+     */
     fun customEmojiBitmap(
         context: Context,
         by: String,
@@ -182,13 +186,15 @@ object RichMedia {
                 return bmp
             }
         }
+        val appCtx = context.applicationContext
         if (emojiFetching.add(key)) {
             Thread({
                 try {
                     val bytes = Gateway.emojiFetch(by, nodeHex?.takeIf { it.length == 64 }, name)
                     if (bytes != null && bytes.isNotEmpty()) {
-                        disk.parentFile?.mkdirs()
-                        runCatching { disk.writeBytes(bytes) }
+                        val outFile = emojiCacheFile(appCtx, nodeHex.orEmpty(), name)
+                        outFile.parentFile?.mkdirs()
+                        runCatching { outFile.writeBytes(bytes) }
                         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         if (bmp != null) {
                             emojiBitmaps[key] = bmp
@@ -201,6 +207,58 @@ object RichMedia {
             }, "fueros-emoji-fetch").start()
         }
         return null
+    }
+
+    /**
+     * Wholesale-sync a node's entire custom emoji set on attach or picker open
+     * so individual message renders never issue per-name network requests.
+     */
+    fun syncNodeEmojis(
+        context: Context,
+        by: String,
+        nodeHex: String?,
+        force: Boolean = false,
+        onComplete: (() -> Unit)? = null,
+    ) {
+        val target = nodeHex?.takeIf { it.length == 64 }
+        val syncKey = "$by/${target.orEmpty()}"
+        val now = System.currentTimeMillis()
+        if (!force) {
+            val last = emojiSyncedAt[syncKey]
+            if (last != null && now - last < EMOJI_SYNC_COOLDOWN_MS) {
+                onComplete?.invoke()
+                return
+            }
+        }
+        if (!emojiSyncing.add(syncKey)) return
+        val appCtx = context.applicationContext
+        Thread({
+            try {
+                val list = Gateway.emojiList(by, target)
+                for (item in list) {
+                    val key = "${target.orEmpty()}/${item.name}"
+                    if (emojiBitmaps.containsKey(key)) continue
+                    val disk = emojiCacheFile(appCtx, target.orEmpty(), item.name)
+                    if (disk.isFile) {
+                        runCatching { BitmapFactory.decodeFile(disk.absolutePath) }.getOrNull()?.let {
+                            emojiBitmaps[key] = it
+                            continue
+                        }
+                    }
+                    val bytes = Gateway.emojiFetch(by, target, item.name) ?: continue
+                    if (bytes.isEmpty()) continue
+                    disk.parentFile?.mkdirs()
+                    runCatching { disk.writeBytes(bytes) }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let {
+                        emojiBitmaps[key] = it
+                    }
+                }
+                emojiSyncedAt[syncKey] = System.currentTimeMillis()
+                onComplete?.invoke()
+            } finally {
+                emojiSyncing.remove(syncKey)
+            }
+        }, "fueros-emoji-sync").start()
     }
 
     /**
@@ -398,10 +456,16 @@ object RichMedia {
     }
 
     /**
-     * Render a `fueros://resource` asset card. When [autoLoadImage] is true (on 3C Boards)
-     * and the link declares an image MIME type, fetches the asset over FuerosNet's
-     * permission-checked `ResourceRequest` (§11) and renders it inline.
+     * Render a `fueros://resource` asset card.
+     *
+     * **Never fetches a resource on render** (`light-client-requirements.md` §8:
+     * "Open no channel and run no code for a resource the person has not opened
+     * at least once … no page of its is fetched"). Fetching on render would both
+     * act as a read-receipt tracking pixel and let any poster trigger
+     * authenticated `GET` requests under every reader's roles. The resource is
+     * contacted only when the person explicitly taps the card.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun resourceCard(
         activity: Activity,
         by: String,
@@ -428,71 +492,6 @@ object RichMedia {
             isFocusable = true
             setOnClickListener { openResourceLink(activity, by, link) }
         }
-        val effectiveBy = link.subnet?.let { subId ->
-            Model.subnets.firstOrNull { it.row.id.hex().equals(subId, ignoreCase = true) }?.by
-        } ?: by
-        val key = "$effectiveBy/${link.node}/${link.resource}/${link.path}"
-        val isImg = autoLoadImage && richIsInlineImage(link.mime)
-        if (isImg) {
-            val bmp = resourceBitmaps[key]
-            val err = resourceErrors[key]
-            if (bmp != null) {
-                card.addView(
-                    ImageView(activity).apply {
-                        setImageBitmap(bmp)
-                        adjustViewBounds = true
-                        maxHeight = px(240)
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT,
-                        ).apply { setMargins(0, 0, 0, px(6)) }
-                    },
-                )
-            } else if (err != null) {
-                card.addView(
-                    TextView(activity).apply {
-                        text = err
-                        textSize = 12f
-                        setTextColor(c.muted)
-                        setPadding(0, 0, 0, px(4))
-                    },
-                )
-            } else if (resourceFetching.add(key)) {
-                card.addView(
-                    TextView(activity).apply {
-                        text = "Loading resource media…"
-                        textSize = 12f
-                        setTextColor(c.muted)
-                        setPadding(0, 0, 0, px(4))
-                    },
-                )
-                Thread({
-                    try {
-                        val ans = Gateway.askAs(effectiveBy, link.node, link.resource, link.path)
-                        if (ans == null) {
-                            resourceErrors[key] = "Resource node unreachable right now"
-                        } else if (ans.status != 0uL) {
-                            resourceErrors[key] = "Access restricted (${uniffi.rhtn_shell.frameDelivery(ans.status)})"
-                        } else if (!richIsInlineImage(ans.page?.media)) {
-                            // light-client-requirements.md §8: obey the server's declared Content-Type, never sniff body bytes.
-                            resourceErrors[key] = "Tap to open in resource app"
-                        } else {
-                            val body = ans.page?.body
-                            val decoded = body?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                            if (decoded != null) {
-                                resourceBitmaps[key] = decoded
-                            } else {
-                                resourceErrors[key] = "Tap to open in resource app"
-                            }
-                        }
-                        onImageUpdated()
-                    } finally {
-                        resourceFetching.remove(key)
-                    }
-                }, "fueros-board-media").start()
-            }
-        }
         card.addView(
             TextView(activity).apply {
                 text = link.label ?: link.path
@@ -506,6 +505,7 @@ object RichMedia {
             append("Fueros resource · ")
             append(link.path)
             link.mime?.let { append(" · $it") }
+            append(" · Tap to open")
         }
         card.addView(
             TextView(activity).apply {
@@ -796,7 +796,7 @@ object RichMedia {
                 setPadding(px(8), px(12), px(8), px(12))
             }
             gridHost.addView(loading)
-            Thread({
+            syncNodeEmojis(activity, by, nodeHex, force = true) {
                 val list = Gateway.emojiList(by, nodeHex?.takeIf { it.length == 64 })
                 activity.runOnUiThread {
                     if (!showingNodeTab) return@runOnUiThread
@@ -833,12 +833,7 @@ object RichMedia {
                                     layoutParams = LinearLayout.LayoutParams(px(48), px(48))
                                     scaleType = ImageView.ScaleType.FIT_CENTER
                                 }
-                                val bmp = customEmojiBitmap(activity, by, nodeHex, item.name) {
-                                    activity.runOnUiThread {
-                                        customEmojiBitmap(activity, by, nodeHex, item.name)?.let { iv.setImageBitmap(it) }
-                                    }
-                                }
-                                if (bmp != null) iv.setImageBitmap(bmp)
+                                customEmojiBitmap(activity, by, nodeHex, item.name)?.let { iv.setImageBitmap(it) }
                                 cell.addView(iv)
                                 cell.addView(
                                     TextView(activity).apply {
@@ -864,7 +859,7 @@ object RichMedia {
                         gridHost.addView(line)
                     }
                 }
-            }, "fueros-emoji-list").start()
+            }
         }
 
         val tabs = LinearLayout(activity).apply {
@@ -919,7 +914,6 @@ object RichMedia {
         conn.connectTimeout = 5_000
         conn.readTimeout = 5_000
         conn.instanceFollowRedirects = true
-        conn.setRequestProperty("User-Agent", "FuerosNet/1.0")
         val html = try {
             if (conn.responseCode !in 200..299) return null
             val bytes = conn.inputStream.use { inp ->

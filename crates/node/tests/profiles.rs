@@ -205,63 +205,50 @@ fn sub_13_a_node_holds_the_current_profile_and_no_history_of_its_publications() 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `Profile` field 8 carries the subject's signed `EncryptionKey` (§7.11,
-/// §2.5) on `KIND_OWN` profiles so horizon members can seal direct messages
-/// without meeting or scanning a card. A mismatched encryption key or one
-/// placed on `KIND_SUBNET` is refused, and `NodeView::answer_profile` serves
-/// a field-8 profile only to the subject or requesters within 2 hops of the
-/// subject.
+/// `Profile` kind 2 (`KIND_ENCRYPTION_KEY`) carries the subject's signed
+/// `EncryptionKey` (§7.11, §2.5) separately from the public display profile
+/// (`KIND_OWN`, kind 0) so contacts outside two hops can still fetch names and
+/// avatars while the encryption key stays gated to the 2-hop trust horizon.
+/// Field 8 is refused on `KIND_OWN` and `KIND_SUBNET`, and a mismatched
+/// encryption key is refused on `KIND_ENCRYPTION_KEY`.
 #[test]
 fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_kind() {
+    use rhtn_archive::profile::KIND_ENCRYPTION_KEY;
+
     let mut n = view("bob", Table::with_me(kh("bob")), "alice", &[]);
     let carol = id("carol");
     let carol_ek = rhtn_crypto::encryption_key::own(&carol);
-    let own = Profile::build_with_encryption_key(
-        &carol,
-        &SUBNET,
-        KIND_OWN,
-        "Carol",
-        None,
-        1_800_000_001,
-        Some(&carol_ek),
-    )
-    .expect("KIND_OWN accepts encryption key");
-    let parsed = Profile::parse(&own).expect("profile with field 8 parses");
+    let ek_obj = Profile::build_encryption_key(&carol, &SUBNET, 1_800_000_001, &carol_ek);
+    let parsed = Profile::parse(&ek_obj).expect("kind 2 encryption-key object parses");
+    assert_eq!(parsed.kind, KIND_ENCRYPTION_KEY);
+    assert!(parsed.alias.is_empty());
+    assert!(parsed.image.is_none());
     assert_eq!(parsed.encryption_key.as_deref(), Some(carol_ek.as_slice()));
-    assert_eq!(publish(&mut n, "carol", own, 11), SUBMISSION_ACCEPTED);
+    assert_eq!(publish(&mut n, "carol", ek_obj, 11), SUBMISSION_ACCEPTED);
 
     // Reply round-trips field 8 intact via raw store
     let req = ProfileRequest {
         subject: kh("carol"),
         subnet: SUBNET,
-        kind: KIND_OWN,
+        kind: KIND_ENCRYPTION_KEY,
         nonce: [12; 16],
     }
     .encode();
     let reply = ProfileReply::decode(&n.profiles.answer(&req).expect("reply")).unwrap();
-    let fetched = Profile::parse(reply.profile.as_deref().expect("profile held")).unwrap();
+    let fetched = Profile::parse(reply.profile.as_deref().expect("object held")).unwrap();
     assert_eq!(
         fetched.encryption_key.as_deref(),
         Some(carol_ek.as_slice()),
-        "ProfileReply preserves field 8 EncryptionKey"
+        "ProfileReply preserves field 8 EncryptionKey on KIND_ENCRYPTION_KEY"
     );
 
     // An EncryptionKey belonging to another identity (alice) inside carol's
-    // profile fails schema validation (field 8 subject != field 1 subject).
+    // kind-2 object fails schema validation (field 8 subject != field 1 subject).
     let alice_ek = rhtn_crypto::encryption_key::own(&id("alice"));
-    let bad = Profile::build_with_encryption_key(
-        &carol,
-        &SUBNET,
-        KIND_OWN,
-        "Carol",
-        None,
-        1_800_000_002,
-        Some(&alice_ek),
-    )
-    .expect("builder encodes mismatched key for schema refusal test");
+    let bad = Profile::build_encryption_key(&carol, &SUBNET, 1_800_000_002, &alice_ek);
     assert!(
         Profile::parse(&bad).is_err(),
-        "schema rejects a profile whose EncryptionKey names another identity"
+        "schema rejects an encryption-key object whose EncryptionKey names another identity"
     );
     assert!(
         rhtn_node::submissions::profile(
@@ -278,8 +265,20 @@ fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_ki
         "ProfilePublication containing a mismatched EncryptionKey fails wire decode"
     );
 
-    // build_with_encryption_key refuses field 8 on KIND_SUBNET instead of
-    // silently dropping it.
+    // build_with_encryption_key refuses field 8 on BOTH KIND_OWN and KIND_SUBNET.
+    assert!(
+        Profile::build_with_encryption_key(
+            &carol,
+            &SUBNET,
+            KIND_OWN,
+            "Carol",
+            None,
+            1_800_000_003,
+            Some(&carol_ek),
+        )
+        .is_err(),
+        "KIND_OWN display profile must refuse an encryption key"
+    );
     assert!(
         Profile::build_with_encryption_key(
             &carol,
@@ -307,12 +306,15 @@ fn own_profile_carries_verified_encryption_key_and_refuses_mismatch_or_subnet_ki
     assert!(sp.encryption_key.is_none());
 }
 
-/// `NodeView::answer_profile` gates `KIND_OWN` profiles carrying field 8
-/// (`EncryptionKey`) to the subject or requesters within 2 hops of the subject
-/// so strangers cannot harvest encryption keys for cold calls without a card.
+/// `NodeView::answer_profile` serves public display profiles (`KIND_OWN`) to
+/// anyone — including 3-hop parties and unconnected contacts — while gating
+/// `KIND_ENCRYPTION_KEY` (kind 2, field 8 `EncryptionKey`) strictly to the
+/// subject or requesters within 2 hops of the subject.
 // functional: PAY-027
 #[test]
 fn field_8_profile_is_served_only_to_horizon_members_and_subject() {
+    use rhtn_archive::profile::KIND_ENCRYPTION_KEY;
+
     let mut w = World::new();
     let (adopt_bob, _p1) = w.adopt("bob", "alice", 1);
     let (adopt_carol, _p2) = w.adopt("carol", "bob", 1);
@@ -322,76 +324,103 @@ fn field_8_profile_is_served_only_to_horizon_members_and_subject() {
 
     let carol = id("carol");
     let carol_ek = rhtn_crypto::encryption_key::own(&carol);
-    let own = Profile::build_with_encryption_key(
-        &carol,
-        &SUBNET,
-        KIND_OWN,
-        "Carol",
-        None,
-        1_800_000_010,
-        Some(&carol_ek),
-    )
-    .unwrap();
+    let own = Profile::build(&carol, &SUBNET, KIND_OWN, "Carol", None, 1_800_000_010);
+    let ek_obj = Profile::build_encryption_key(&carol, &SUBNET, 1_800_000_010, &carol_ek);
     assert_eq!(
         publish(&mut n, "carol", own.clone(), 20),
         SUBMISSION_ACCEPTED
     );
+    assert_eq!(
+        publish(&mut n, "carol", ek_obj.clone(), 21),
+        SUBMISSION_ACCEPTED
+    );
 
-    let req = ProfileRequest {
+    let req_own = ProfileRequest {
         subject: kh("carol"),
         subnet: SUBNET,
         kind: KIND_OWN,
         nonce: [21; 16],
     }
     .encode();
+    let req_ek = ProfileRequest {
+        subject: kh("carol"),
+        subnet: SUBNET,
+        kind: KIND_ENCRYPTION_KEY,
+        nonce: [22; 16],
+    }
+    .encode();
 
-    // Subject itself receives the profile.
-    let self_reply = ProfileReply::decode(&n.answer_profile(&kh("carol"), &req).unwrap()).unwrap();
-    assert_eq!(self_reply.profile.as_deref(), Some(own.as_slice()));
+    // Public display profile (KIND_OWN) is served to everyone, including
+    // unconnected contact w1 (`light-client-requirements.md` §4.3).
+    for who in ["carol", "alice", "c1", "w1"] {
+        let r = ProfileReply::decode(&n.answer_profile(&kh(who), &req_own).unwrap()).unwrap();
+        assert_eq!(
+            r.profile.as_deref(),
+            Some(own.as_slice()),
+            "{who} must receive public KIND_OWN alias/avatar"
+        );
+    }
 
-    // Alice (grandpatron, distance 2) receives the profile.
-    let gp_reply = ProfileReply::decode(&n.answer_profile(&kh("alice"), &req).unwrap()).unwrap();
-    assert_eq!(gp_reply.profile.as_deref(), Some(own.as_slice()));
+    // Subject itself, grandpatron (distance 2), and subordinate (distance 1)
+    // receive KIND_ENCRYPTION_KEY.
+    for who in ["carol", "alice", "c1"] {
+        let r = ProfileReply::decode(&n.answer_profile(&kh(who), &req_ek).unwrap()).unwrap();
+        assert_eq!(
+            r.profile.as_deref(),
+            Some(ek_obj.as_slice()),
+            "{who} within 2 hops must receive KIND_ENCRYPTION_KEY"
+        );
+    }
 
-    // c1 (subordinate, distance 1) receives the profile.
-    let sub_reply = ProfileReply::decode(&n.answer_profile(&kh("c1"), &req).unwrap()).unwrap();
-    assert_eq!(sub_reply.profile.as_deref(), Some(own.as_slice()));
-
-    // w1 (unconnected stranger) is refused with FAIL_UNKNOWN.
-    let stranger_reply = ProfileReply::decode(&n.answer_profile(&kh("w1"), &req).unwrap()).unwrap();
+    // w1 (unconnected stranger) is refused KIND_ENCRYPTION_KEY with FAIL_UNKNOWN.
+    let stranger_reply =
+        ProfileReply::decode(&n.answer_profile(&kh("w1"), &req_ek).unwrap()).unwrap();
     assert_eq!(
         (stranger_reply.profile, stranger_reply.code),
         (None, Some(FAIL_UNKNOWN)),
-        "stranger must not receive a field-8 profile"
+        "stranger must not receive KIND_ENCRYPTION_KEY"
     );
 
-    // A 3-hop party (alice -> bob -> carol -> c1 -> w2? Test alice asking for c1: distance 3!)
+    // A 3-hop party (alice -> bob -> carol -> c1: distance 3) CAN fetch c1's
+    // public alias (KIND_OWN) and CANNOT fetch c1's KIND_ENCRYPTION_KEY.
     let c1 = id("c1");
     let c1_ek = rhtn_crypto::encryption_key::own(&c1);
-    let c1_own = Profile::build_with_encryption_key(
-        &c1,
-        &SUBNET,
-        KIND_OWN,
-        "C1",
-        None,
-        1_800_000_011,
-        Some(&c1_ek),
-    )
-    .unwrap();
-    assert_eq!(publish(&mut n, "c1", c1_own, 22), SUBMISSION_ACCEPTED);
-    let ask_c1 = ProfileRequest {
+    let c1_own = Profile::build(&c1, &SUBNET, KIND_OWN, "C1", None, 1_800_000_011);
+    let c1_ek_obj = Profile::build_encryption_key(&c1, &SUBNET, 1_800_000_011, &c1_ek);
+    assert_eq!(
+        publish(&mut n, "c1", c1_own.clone(), 23),
+        SUBMISSION_ACCEPTED
+    );
+    assert_eq!(publish(&mut n, "c1", c1_ek_obj, 24), SUBMISSION_ACCEPTED);
+
+    let ask_c1_own = ProfileRequest {
         subject: kh("c1"),
         subnet: SUBNET,
         kind: KIND_OWN,
-        nonce: [23; 16],
+        nonce: [25; 16],
     }
     .encode();
-    let three_hop =
-        ProfileReply::decode(&n.answer_profile(&kh("alice"), &ask_c1).unwrap()).unwrap();
+    let three_hop_own =
+        ProfileReply::decode(&n.answer_profile(&kh("alice"), &ask_c1_own).unwrap()).unwrap();
     assert_eq!(
-        (three_hop.profile, three_hop.code),
+        three_hop_own.profile.as_deref(),
+        Some(c1_own.as_slice()),
+        "a 3-hop contact still receives public KIND_OWN alias/avatar"
+    );
+
+    let ask_c1_ek = ProfileRequest {
+        subject: kh("c1"),
+        subnet: SUBNET,
+        kind: KIND_ENCRYPTION_KEY,
+        nonce: [26; 16],
+    }
+    .encode();
+    let three_hop_ek =
+        ProfileReply::decode(&n.answer_profile(&kh("alice"), &ask_c1_ek).unwrap()).unwrap();
+    assert_eq!(
+        (three_hop_ek.profile, three_hop_ek.code),
         (None, Some(FAIL_UNKNOWN)),
-        "a 3-hop party is outside the subject's horizon and must not receive a field-8 profile"
+        "a 3-hop party is outside the subject's horizon and must not receive KIND_ENCRYPTION_KEY"
     );
 }
 

@@ -526,9 +526,22 @@ pub(crate) struct Net {
     /// pool it keeps is bounded in time regardless.
     beyonder: Arc<Beyonder>,
     beyond: Arc<Beyond>,
-    /// Local files offered for direct peer-to-peer download, keyed by `(authorized_peer, transfer_id)`.
-    file_offers: Arc<Mutex<std::collections::HashMap<(Keyhash, String), std::path::PathBuf>>>,
+    /// Local files offered for direct peer-to-peer download, keyed by
+    /// `(authorized_peer, transfer_id)`, paired with registration time so
+    /// offers expire after [`FILE_OFFER_TTL`] and stay bounded by
+    /// [`MAX_FILE_OFFERS`].
+    file_offers: FileOffers,
 }
+
+/// Active local P2P file offers, keyed by `(authorized_peer, transfer_id)`.
+type FileOffers = Arc<
+    Mutex<std::collections::HashMap<(Keyhash, String), (std::path::PathBuf, std::time::Instant)>>,
+>;
+
+/// How long a local P2P file offer stays fetchable before expiring.
+const FILE_OFFER_TTL: Duration = Duration::from_secs(3600);
+/// Maximum concurrent local P2P file offers retained in memory.
+const MAX_FILE_OFFERS: usize = 64;
 
 /// How long one dial may take before the next endpoint is tried: the
 /// client's own number (`light-client-requirements.md` §4), no part of the
@@ -645,10 +658,20 @@ impl Net {
         transfer_id: String,
         path: std::path::PathBuf,
     ) {
-        self.file_offers
-            .lock()
-            .unwrap()
-            .insert((peer, transfer_id), path);
+        let now = std::time::Instant::now();
+        let mut map = self.file_offers.lock().unwrap();
+        map.retain(|_, (_, at)| now.duration_since(*at) < FILE_OFFER_TTL);
+        while map.len() >= MAX_FILE_OFFERS {
+            let Some(oldest) = map
+                .iter()
+                .min_by_key(|(_, (_, at))| *at)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            map.remove(&oldest);
+        }
+        map.insert((peer, transfer_id), (path, now));
     }
 
     /// Download an offered file directly peer-to-peer from `peer` over a direct QUIC stream.
@@ -989,7 +1012,10 @@ impl Net {
                         })
                     }),
                     file_serve: Some(Arc::new(move |peer, tid| {
-                        offers.lock().unwrap().get(&(peer, tid)).cloned()
+                        let now = std::time::Instant::now();
+                        let mut map = offers.lock().unwrap();
+                        map.retain(|_, (_, at)| now.duration_since(*at) < FILE_OFFER_TTL);
+                        map.get(&(peer, tid)).map(|(path, _)| path.clone())
                     })),
                 }
             };

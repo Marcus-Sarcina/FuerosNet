@@ -642,9 +642,10 @@ check(len(blocks) == len(control) + len(requests) + len(relayed_blocks) + len(re
 # AttachAck is the last control frame but one [2026-10-02], the AttachAck
 # carrying field 7 the last [2026-11-20]
 # request types 9 and 10 are retired (§9.2): their places in the list went to
-# two Attach frames, with and without field 5 [2026-11-20]
+# two Attach frames, with and without field 5 [2026-11-20];
+# EmojiRequest list + fetch (type 18) appended 2026-12-05 (§7.13)
 EXPECT_FRAMES = [1, 2, 3, 4, 4, 5, 6, 6, 1, 1, 1, 2, 7, 5, 5, 2, 2,
-                 1, 2, 3, 3, 4, 5, 6, 7, 8, 11, 12, 12, 13, 14]
+                 1, 2, 3, 3, 4, 5, 6, 7, 8, 11, 12, 12, 13, 14, 18, 18]
 framed = control + requests
 check(len(framed) == len(EXPECT_FRAMES),
       f'messages: {len(EXPECT_FRAMES)} framed fixtures, one per family and variant')
@@ -705,6 +706,19 @@ check(verify_sig(BY[prof[1]], -8, bytes.fromhex(prof[7][3]),
       'Profile: signed by its subject under the profile tag')
 prof_req = frame_objs[EXPECT_FRAMES.index(14)][1]
 check(set(prof_req) == {1, 2, 3, 4}, 'ProfileRequest: subject, subnet, kind and nonce')
+
+emoji_list_idx = EXPECT_FRAMES.index(18)
+emoji_list_req = frame_objs[emoji_list_idx][1]
+emoji_fetch_req = frame_objs[emoji_list_idx + 1][1]
+check(set(emoji_list_req) == {1} and set(emoji_fetch_req) == {1, 2} and emoji_fetch_req[2] == ('tstr', 'crown'),
+      'EmojiRequest (type 18): list has nonce alone, fetch adds shortcode')
+er_list, er_fetch, er_unk = [canonical(bytes.fromhex(h.replace('\n', ''))) for h in replies[-3:]]
+er_webp = bytes.fromhex(er_fetch[3])
+check(set(er_list) == {1, 2} and len(er_list[2]) == 1 and er_list[2][0][0] == ('tstr', 'crown')
+      and set(er_fetch) == {1, 3} and hashlib.sha256(er_webp).hexdigest() == er_list[2][0][1]
+      and len(er_webp) == er_list[2][0][2]
+      and set(er_unk) == {1, 4} and er_unk[4] == 1,
+      'EmojiReply: list SHA-256/size match fetch WebP payload, and failure code 1 is unknown')
 
 # the second end-to-end block is the LateResponse; the conversation's kinds
 # follow it [2026-10-02]
@@ -865,11 +879,11 @@ check(len(_ixn) == 11 and _ixn[9] is None and isinstance(_ixn[10], list) and len
       "s14.3: nodeless carried node carries [P-adopt-min, bob KeyMaterial] at field 11")
 _pek = canonical(bytes.fromhex(byid['B-profile-encryption-key']['hex']))
 _pek_payload = enc({k: _pek[k] for k in (1, 2, 3, 4, 5, 6, 8) if k in _pek})
-check(_pek[3] == 0 and 8 in _pek and verify_encryption_key(_pek[8], 'alice')
+check(_pek[3] == 2 and 4 not in _pek and 5 not in _pek and 8 in _pek and verify_encryption_key(_pek[8], 'alice')
       and _pek[8][1] == _pek[1]
       and verify_sig(BY[_pek[1]], -8, bytes.fromhex(_pek[7][3]),
                      sig_sign1(bytes.fromhex(_pek[7][0]), b'rhtn/1:profile', _pek_payload)),
-      "s7.11: B-profile-encryption-key carries alice's EncryptionKey covered by the profile signature")
+      "s7.11: B-profile-encryption-key is kind 2 carrying alice's EncryptionKey covered by the profile signature")
 
 # ---------------------------------------------------------------- curated bundle entries (bar 3, corpus)
 # the six entries are corpus objects: each well-formed one verifies as an

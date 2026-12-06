@@ -211,9 +211,9 @@ async fn a_transaction_crosses_two_daemon_processes_and_survives_a_restart() {
     // first has landed
     let (w_pop, w_adopt) = s.adopt("w1", "bob", "alice", &[0, 3]);
 
-    // an observer attached to N sees what N forwards, which is how a
-    // scenario outside both processes learns what N stored
-    let mut observer = attach_to("carol", kh("bob"), n_addr).await;
+    // an observer attached as N's own identity sees what N stores and forwards
+    // (unplaced outsiders are excluded by the per-client 2-hop horizon filter)
+    let mut observer = attach_to("bob", kh("bob"), n_addr).await;
     // and an injector attached to P puts the records in
     let injector = attach_to("w1", kh("alice"), p_addr).await;
     for r in [&n_pop, &n_adopt] {
@@ -279,7 +279,7 @@ async fn a_daemon_answers_a_resolution_from_the_topology_it_was_pushed() {
     let mut s = Signers::new();
     let (n_pop, n_adopt) = s.adopt("bob", "alice", "alice", &[0]);
     let (c_pop, c_adopt) = s.adopt("carol", "bob", "alice", &[0, 2]);
-    let mut observer = attach_to("w1", kh("alice"), p_addr).await;
+    let mut observer = attach_to("alice", kh("alice"), p_addr).await;
     let injector = attach_to("witness", kh("alice"), p_addr).await;
     for r in [&n_pop, &n_adopt] {
         push(&injector, &r.bytes);

@@ -327,9 +327,16 @@ nothing. What is worth a line:
 
 ### Decisions are attributed and dated, and never invented
 
-**The author's decisions are marked as his**, in the documents' own form:
-`[author, 2026-10-04]`. A drafter's choice is unmarked, which is what the
-absence of a mark means.
+**The five root design documents are kept tagless** (`network-design.md`,
+`wire-format.md`, `light-client-requirements.md`, `infra-client-requirements.md`,
+and `resource-requirements.md`): they state the design itself without inline
+`[author, YYYY-MM-DD]` drafting stamps. Commit `4e5d3ba7` (`6526922c^`) is the
+historical provenance baseline for every earlier tagged ruling across those five
+documents; new rulings and their exact author words are recorded in
+`change-log.md` and, where appropriate, in source comments and
+`functional_tests.md` using `[author, YYYY-MM-DD]`. A drafter's choice in
+source or `change-log.md` is unmarked, which is what the absence of a mark
+means.
 
 **Where he decided something and gave no reason, the comment records the
 decision and stops.** Inventing a plausible rationale creates a dependency

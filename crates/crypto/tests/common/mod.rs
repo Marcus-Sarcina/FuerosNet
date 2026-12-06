@@ -121,6 +121,7 @@ pub fn family_by_name(name: &str) -> Option<Family> {
         "ResourceRegistrationReply" => Family::ResourceRegistrationReply,
         "SubmissionReply" => Family::SubmissionReply,
         "ProfileReply" => Family::ProfileReply,
+        "EmojiReply" => Family::EmojiReply,
         _ => return None,
     })
 }

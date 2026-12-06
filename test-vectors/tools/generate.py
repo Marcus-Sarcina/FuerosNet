@@ -2949,7 +2949,9 @@ CONTROL_NAMES = ('Attach', 'Heartbeat', 'SiblingUpdate', 'TopologyPush', 'Topolo
 AAD_PROFILE = b'rhtn/1:profile'
 def _profile(subject, kind, alias, image, at, ek=None):
     fields = [(e_uint(1), e_bstr(subject.keyhash)), (e_uint(2), e_bstr(SUBNET)),
-              (e_uint(3), e_uint(kind)), (e_uint(4), e_tstr(alias))]
+              (e_uint(3), e_uint(kind))]
+    if alias is not None:
+        fields.append((e_uint(4), e_tstr(alias)))
     if image is not None:
         fields.append((e_uint(5), e_arr([e_uint(image[0]), e_bstr(image[1])])))
     fields.append((e_uint(6), e_uint(at)))
@@ -3036,6 +3038,25 @@ _reply_pairs.extend([
     # appended 2026-10-15
     ('ProfileReply — the profile held, echoing the fetch\'s nonce (§7.11)', r_profile),
     ('ProfileReply — 0 unknown: nothing held for that triple (§7.11)', r_profile_none),
+])
+# appended 2026-12-05: node-hosted custom emoji (request type 18, §7.13)
+_emoji_webp = b'RIFF\x14\x00\x00\x00WEBPVP8 \x08\x00\x00\x00\x00\x00\x00\x00'
+f_emoji_list = frame(18, e_map([(e_uint(1), e_bstr(NONCE(b'emoji-list')))]))
+f_emoji_fetch = frame(18, e_map([(e_uint(1), e_bstr(NONCE(b'emoji-fetch'))), (e_uint(2), e_tstr('crown'))]))
+r_emoji_list = e_map([
+    (e_uint(1), e_bstr(NONCE(b'emoji-list'))),
+    (e_uint(2), e_arr([e_arr([e_tstr('crown'), e_bstr(H(_emoji_webp)), e_uint(len(_emoji_webp))])])),
+])
+r_emoji_fetch = e_map([(e_uint(1), e_bstr(NONCE(b'emoji-fetch'))), (e_uint(3), e_bstr(_emoji_webp))])
+r_emoji_unknown = e_map([(e_uint(1), e_bstr(NONCE(b'emoji-fetch'))), (e_uint(4), e_uint(1))])
+_msg_pairs.extend([
+    ('EmojiRequest (request 18) — list hosted custom emoji, read-only (§7.13)', f_emoji_list),
+    ('EmojiRequest (request 18) — fetch custom emoji `crown`, read-only (§7.13)', f_emoji_fetch),
+])
+_reply_pairs.extend([
+    ('EmojiReply — list of hosted custom emoji with SHA-256 and size (§7.13)', r_emoji_list),
+    ('EmojiReply — WebP payload for `crown`, echoing the fetch\'s nonce (§7.13)', r_emoji_fetch),
+    ('EmojiReply — 1 unknown: shortcode not hosted (§7.13)', r_emoji_unknown),
 ])
 # the ceremony's conversation (s7.10.1 kinds 9-18; the structures are
 # s7.10.2): what the two participants and their witnesses say to one another
@@ -3600,16 +3621,22 @@ reg('B-profile-image-over', 'bytes', REJ('Profile', 'schema', '65,537 bytes exce
     _profile(alice, 0, 'Alice', (2, b'\x00' * 65537), TS_2026))
 reg('B-profile-format', 'bytes', REJ('Profile', 'schema', 'image format 4 is not one the wire names'),
     _profile(alice, 0, 'Alice', (4, b'x'), TS_2026))
-reg('B-profile-kind', 'bytes', REJ('Profile', 'schema', 'kind 2 is neither the subject\'s own nor the subnet\'s'),
+reg('B-profile-kind', 'bytes', REJ('Profile', 'schema', 'kind 2 without field 8 (and carrying an alias) is malformed'),
     _profile(alice, 2, 'Alice', None, TS_2026))
-# Profile field 8 (EncryptionKey, §7.11; design §14.2.3): permitted on kind 0
-# (subject's own profile) when naming the subject, forbidden on kind 1.
+reg('B-profile-kind-3', 'bytes', REJ('Profile', 'schema', 'kind 3 is out of range'),
+    _profile(alice, 3, 'Alice', None, TS_2026))
+# Profile kind 2 (KIND_ENCRYPTION_KEY, §7.11; design §14.2.3): split from
+# display profiles (kinds 0 and 1); carries field 8 EncryptionKey naming the
+# subject with no alias or image. Field 8 is forbidden on kinds 0 and 1.
 reg('B-profile-encryption-key', 'bytes',
-    ACC('Profile', "alice's own, carrying field 8 EncryptionKey (design §14.2.3)"),
-    _profile(alice, 0, 'Alice', None, TS_2026, ek=encryption_key(alice)))
+    ACC('Profile', "alice's kind-2 encryption-key object carrying field 8 EncryptionKey (design §14.2.3)"),
+    _profile(alice, 2, None, None, TS_2026, ek=encryption_key(alice)))
 reg('B-profile-ek-mismatch', 'bytes',
     REJ('Profile', 'schema', "field 8 EncryptionKey names another identity than the profile's subject"),
-    _profile(alice, 0, 'Alice', None, TS_2026, ek=encryption_key(bob)))
+    _profile(alice, 2, None, None, TS_2026, ek=encryption_key(bob)))
+reg('B-profile-own-ek', 'bytes',
+    REJ('Profile', 'schema', "a public display profile (kind 0) cannot carry field 8 EncryptionKey"),
+    _profile(alice, 0, 'Alice', None, TS_2026, ek=encryption_key(alice)))
 reg('B-profile-subnet-ek', 'bytes',
     REJ('Profile', 'schema', "a subnet profile (kind 1) cannot carry field 8 EncryptionKey"),
     _profile(bob, 1, 'Bowling League', None, TS_2026, ek=encryption_key(bob)))

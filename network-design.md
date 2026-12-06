@@ -54,7 +54,8 @@ Aug. 2026
 **Status:** Design, with a reference implementation under way.
 
 Topology, transactions, the archive, proof of presence, addressing and
-resolution, transport sessions, the split-seal payload path (§14.2.4), the trust
+resolution, transport sessions, the split-seal payload path (§14.2.4, composed
+from standard hybrid encapsulation rather than a new primitive), the trust
 model, resources, and group operations are specified here, with canonical test
 vectors in `test-vectors/` (§23.4) and encoding in `wire-format.md`.
 
@@ -64,7 +65,8 @@ Nothing currently blocks a subsystem (§22.1); nine parameters remain unset (§2
 **Reading order.** Start with §1 (thesis and privacy target) and §2 (vocabulary),
 then §3 and §6 for topology and transactions, §7–§9 for proof of presence, §10
 for the archive, and §11 for resources. §§17–19 document known weaknesses, §20
-records unestablished assumptions, and Appendix A sets the document conventions.
+records unestablished assumptions (read that before trusting any quantitative
+claim), and Appendix A sets the document conventions.
 
 ## Document set
 
@@ -299,7 +301,8 @@ exists, remote examiners in classes one and two cannot separate real subnets fro
 synthesized ones, while class three can reach counterparties to defeat the discount
 yet is also bound by rules of evidence. Where the cost is real and unoffset is a
 class-three investigator who obtains an archive and can afford to check its signed
-meeting claims (§1.2.4).
+meeting claims; §1.2.4's concession stands for that case and should not be read
+more broadly.
 
 #### 1.2.3 Not a platform for evading the state
 
@@ -3441,9 +3444,9 @@ Two consequences requiring mitigation:
     **Nothing compels this and no patron can detect its absence.** A patron
     receiving no notice cannot distinguish *no divergence was observed* from *an
     inquirer observed it and said nothing* — the inquirer is an arbitrary third
-    party sharing state with neither patron (§1.1). As noted above, no separate
-    signed fork-notice object is defined, because upstream nodes along the memo
-    path already see the divergence directly.
+    party sharing state with neither patron (§1.1). **What can be made durable is
+    the observation, not the behaviour**: an inquirer-signed notice naming the two
+    conflicting assertions would be evidence standing on its own. Unspecified.
 
     **The disclosure this creates runs in the design's favor.** It reads at first
     as a privacy cost — a stranger's inquiry generating notifications that name
@@ -4378,15 +4381,23 @@ nodes at f = 10 (§15.1); one row each, per resource.
 stands, which makes authorization deterministic, fast, and inspectable — an
 operator can read who has what, rather than deriving it.
 
-**A table update is enforced at issuance and reconnection, and never against a
-request already running** — it neither upgrades nor interrupts one mid-flight.
-What it ends is the **resource-facing hosted session**: where the node itself
+**A table update is enforced at issuance, at reconnection, and on the answer
+to a request already running.** It never upgrades a request mid-flight, and the
+node does not reach into a package to stop one. But where the caller's grant or
+the resource's binding has lapsed by the time the package answers, the node
+discards that answer and returns a refusal (`infra-client-requirements.md`
+§10.1). Nothing assures a maximum time a request may run, so one left to finish
+under the access it began with would be a way round a revocation. The package
+may already have carried the request out: what the caller is refused is the
+answer, and a caller that asks again is evaluated afresh.
+An update also ends the **resource-facing hosted session**: where the node itself
 holds that session — a hosted package, or its own leg of a proxied path —
 dropping it on an authorization change is mandatory
 (`infra-client-requirements.md` §10.5), so the caller's next request is evaluated
 afresh under a new identifier. The underlying `rhtn/1` transport connection is
 untouched, an authorization change at one resource not being a connectivity
-event. Three things, and only the middle one is dropped. A non-intermediated connection, brokered
+event. Three things: a running request loses its answer, the hosted session is
+dropped, and the transport is left alone. A non-intermediated connection, brokered
 past the node, cannot be relied on to drop: enforcement there is at
 establishment, and an existing session continues on the service's terms (§11.2).
 
@@ -6050,6 +6061,14 @@ preferring a direct path where one works and using the serving node where none
 does. That order is RFC 8445's and this profile defers to it: an implementation checks pairs as the RFC schedules them rather
 than dialling every candidate at once and keeping the first to complete.
 
+**Direct peer-to-peer file transfers ride only the direct path**
+(`wire-format.md` §9.1, control byte `3`, `CONTROL_FILE_FETCH`). A sender may
+offer a local file (up to 256 MiB) to a specific authenticated contact under a
+fresh transfer identifier and SHA-256 digest; the recipient fetches the file
+directly over a bidirectional control stream on the direct connection, verifies
+the digest before finalising, and falls back to no node relay — keeping bulk
+file carriage off infrastructure nodes altogether.
+
 **Feature capabilities are separate from the handshake and deliberately
 non-fatal** (`wire-format.md` §8.1): parameters set limits rather than gating a
 session, so version skew costs features and never connectivity, which matters
@@ -6500,14 +6519,17 @@ existing identity a different one; as an element of its own, signed by the
 identity, it is checked against the keyhash the card names and changes nothing
 the keyhash already identifies.
 
-**Within a trust horizon, it may also travel on the subject's own profile**
-(`wire-format.md` §7.11 field 8). A serving node serves a `KIND_OWN` profile
-carrying an encryption key only to the subject itself or to a requester within
-two hops of the subject in its topology table (`infra-client-requirements.md`
-§6.2), and answers `unknown` to strangers outside that horizon. Members of a
-trust horizon can therefore seal direct messages to one another without first
-meeting or scanning a card, while cold calls from outside the horizon still
-require holding the recipient's card.
+**Within a trust horizon, the subject's encryption key is published as a
+separate kind-2 profile object** (`wire-format.md` §7.11, `KIND_ENCRYPTION_KEY`),
+distinct from the public display profile (`KIND_OWN`, kind 0, alias and optional
+image only). A serving node serves display profiles (`KIND_OWN` and
+`KIND_SUBNET`) to anyone who asks so contacts outside two hops still learn names
+and avatars, while serving `KIND_ENCRYPTION_KEY` (field 8 `EncryptionKey`) only
+to the subject itself or to a requester within two hops of the subject in its
+topology table (`infra-client-requirements.md` §6.2), answering `unknown` to
+strangers outside that horizon. Members of a trust horizon can therefore seal
+direct messages to one another without first meeting or scanning a card, while
+cold calls from outside the horizon still require holding the recipient's card.
 
 #### 14.2.4 Construction — the split seal
 
@@ -7283,9 +7305,9 @@ saturates the metric, and deeper is always better for them. At λ = 0.05 the
 series converges to ~2 and the whole million-node subtree is worth at most twice
 a single node.
 
-λ < 1/f is a soundness condition, not a protocol mandate. Trust policy is
-expressly local and pluggable (§16.1), so the spec cannot compel a foreign
-implementation's choice of λ.
+λ < 1/f is a soundness condition, not a protocol mandate. **Stating it as a
+requirement would be a category error**: a MUST aimed at a foreign
+implementation's private policy choice, which §16.1 puts beyond reach.
 
 And it is necessary, not sufficient. The series above
 counts an attacker's fake *subtree*, where branching is bounded by f, but f
@@ -8126,8 +8148,10 @@ several at once, not one per acquisition.
   cost of heavy selection machinery; declined.
 - **A stolen infra operator's phone is stolen infrastructure authority.** While
   the server instance holds only a time-bounded delegated credential for
-  transport and unattended acknowledgments (§23.3, `wire-format.md` §8.2; see
-  §18.1), the operator's ceremony phone holds the signing key behind every
+  transport and unattended acknowledgments (§23.3, `wire-format.md` §8.2) — so a
+  stolen instance satisfies those two contexts for the credential's window and no
+  durable one, which is §18.1's residual and not this entry's — the operator's
+  ceremony phone holds the signing key behind every
   archive-advancing act — countersignatures, disavowals, peering, and topology
   origination — with no compromise of the host at all. The remedy is rotation
   via a patron-countersigned reissue the thief cannot forge. Inside the window
@@ -8216,9 +8240,11 @@ several at once, not one per acquisition.
   mediates. Because proof of presence is ungated (§6.4), any physical meeting
   still produces evidence the patron cannot suppress, but it costs an in-person
   meeting rather than a message at the moment the user is least likely to notice
-  the need. A user adopted in two independent subnets has no single party
-  controlling their view, so the reference client should surface "every contact
-  came through one patron" and encourage a second independent adoption early.
+  the need. The reference client should encourage a second independent adoption
+  early, while it is cheap. **It is also the structural answer to eclipse**: a
+  user adopted in two independent subnets has no single party controlling their
+  view, so the reference client should treat "every contact you have came
+  through one patron" as a warning worth surfacing.
 
   **The cheap form is selective, and it needs no occupation**. A
   serving node need not eclipse a whole view: answering chosen resolutions

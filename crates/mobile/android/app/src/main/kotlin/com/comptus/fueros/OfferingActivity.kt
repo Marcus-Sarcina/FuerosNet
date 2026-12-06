@@ -53,20 +53,27 @@ class OfferingActivity : Activity() {
         private const val MAX_CATALOG_BYTES = 512 * 1024
     }
 
-    private fun storeUrl(): String =
-        getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_URL, null)
+    private fun storeUrl(): String {
+        val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_URL)) return storeDefaultUrl()
+        return prefs.getString(KEY_URL, "")
             ?.trim()
             ?.takeIf { it.startsWith("https://") }
-            ?: storeDefaultUrl()
+            ?: ""
+    }
 
     private fun saveStoreUrl(url: String) {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (url.isBlank() || url == storeDefaultUrl()) {
+        val trimmed = url.trim()
+        if (trimmed == storeDefaultUrl()) {
             prefs.edit().remove(KEY_URL).apply()
         } else {
-            prefs.edit().putString(KEY_URL, url).apply()
+            prefs.edit().putString(KEY_URL, trimmed).apply()
         }
+    }
+
+    private fun resetStoreUrl() {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_URL).apply()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -256,11 +263,62 @@ class OfferingActivity : Activity() {
             )
             isClickable = true
             isFocusable = true
-            setOnClickListener { editRegistryUrl { loadStore(storeBox) } }
+            setOnClickListener { editRegistryUrl { showStorePrompt(storeBox) } }
         }
 
         setContentView(Screen.pinnedPage(this, "Resource Store", body, trailing = listOf(urlBtn)))
-        loadStore(storeBox)
+        showStorePrompt(storeBox)
+    }
+
+    private fun showStorePrompt(container: LinearLayout) {
+        container.removeAllViews()
+        val accent = OperatorUi.identityAccent(this, by)
+        val url = storeUrl()
+        container.addView(
+            OperatorUi.card(this, topMarginDp = 4).apply {
+                addView(
+                    TextView(this@OfferingActivity).apply {
+                        text = "Browse packaged resources"
+                        textSize = 15.5f
+                        typeface = Type.bold
+                        setTextColor(Palette.now.ink)
+                    },
+                )
+                addView(
+                    TextView(this@OfferingActivity).apply {
+                        text = if (url.isEmpty()) {
+                            "No registry URL is configured. Set an HTTPS catalog URL under Registry, or switch to the Link / QR tab to install directly from a distributor's offering."
+                        } else {
+                            "Catalog listings are informational distributor claims fetched over HTTPS from the registry below. Nothing is contacted until you browse, and nothing installs until you review the manifest and confirm."
+                        }
+                        textSize = 13f
+                        setTextColor(Palette.now.sub)
+                        setPadding(0, OperatorUi.dp(context, 4), 0, OperatorUi.dp(context, 8))
+                    },
+                )
+                if (url.isNotEmpty()) {
+                    addView(
+                        TextView(this@OfferingActivity).apply {
+                            text = url
+                            textSize = 11.5f
+                            typeface = Type.mono
+                            setTextColor(Palette.now.sub)
+                            setPadding(0, 0, 0, OperatorUi.dp(context, 10))
+                        },
+                    )
+                    addView(
+                        OperatorUi.primaryButton(this@OfferingActivity, "Browse catalog", fill = accent) {
+                            loadStore(container)
+                        },
+                    )
+                }
+                addView(
+                    OperatorUi.secondaryButton(this@OfferingActivity, "Change registry URL") {
+                        editRegistryUrl { showStorePrompt(container) }
+                    },
+                )
+            },
+        )
     }
 
     private fun editRegistryUrl(onUpdated: () -> Unit) {
@@ -271,7 +329,7 @@ class OfferingActivity : Activity() {
             setPadding(p, OperatorUi.dp(context, 8), p, 0)
             addView(
                 TextView(this@OfferingActivity).apply {
-                    text = "Catalog JSON URL (default: ${storeDefaultUrl()})"
+                    text = "Catalog JSON HTTPS URL (leave blank to disable; default: ${storeDefaultUrl()})"
                     textSize = 12.5f
                     setTextColor(Palette.now.sub)
                     setPadding(0, 0, 0, OperatorUi.dp(context, 8))
@@ -287,7 +345,7 @@ class OfferingActivity : Activity() {
                 onUpdated()
             }
             .setNeutralButton("Reset default") { _, _ ->
-                saveStoreUrl("")
+                resetStoreUrl()
                 onUpdated()
             }
             .setNegativeButton("Cancel", null)
@@ -297,6 +355,10 @@ class OfferingActivity : Activity() {
     private fun loadStore(container: LinearLayout) {
         container.removeAllViews()
         val url = storeUrl()
+        if (url.isEmpty()) {
+            showStorePrompt(container)
+            return
+        }
         val loading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -364,7 +426,6 @@ class OfferingActivity : Activity() {
             readTimeout = 15_000
             instanceFollowRedirects = true
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "FuerosNet-Android/1")
         }
         try {
             val code = conn.responseCode

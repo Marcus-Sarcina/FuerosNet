@@ -309,6 +309,82 @@ impl NodeView {
             .collect()
     }
 
+    /// **Whether a topology transaction belongs in a client's 2-hop trust
+    /// horizon** (`wire-format.md` §10.1.1, §10.1.3; `infra-client-requirements.md`
+    /// §4.3; TOP-050). A peering joins a horizon member to a peer in another
+    /// subnet, so it is in range when either endpoint sits within two hops
+    /// (matching [`crate::store::stores`]); other topology transactions require
+    /// their named parties to sit within two hops.
+    fn record_in_horizon(peer_horizon: &BTreeSet<Keyhash>, rec: &Record) -> bool {
+        let p1 = rec.field_hash(1);
+        let p2 = rec.field_hash(2);
+        if rec.tx_type == rhtn_archive::tx::TYPE_PEERING {
+            return p1.is_some_and(|a| peer_horizon.contains(&a))
+                || p2.is_some_and(|b| peer_horizon.contains(&b));
+        }
+        match (p1, p2) {
+            (Some(a), Some(b)) => peer_horizon.contains(&a) && peer_horizon.contains(&b),
+            (Some(a), None) => peer_horizon.contains(&a),
+            _ => false,
+        }
+    }
+
+    /// **Whether a topology object belongs in an attached light client's 2-hop
+    /// trust horizon** (`wire-format.md` §10.1.3; `infra-client-requirements.md`
+    /// §4.3; TOP-050). Used on both initial replay and live push forwarding so
+    /// a light client never receives records beyond its own horizon.
+    fn object_in_horizon(
+        me: &Keyhash,
+        peer_horizon: &BTreeSet<Keyhash>,
+        kind: u64,
+        object: &[u8],
+    ) -> bool {
+        match kind {
+            KIND_TRANSACTION => {
+                Record::parse(object).is_ok_and(|rec| Self::record_in_horizon(peer_horizon, &rec))
+            }
+            KIND_ENDPOINT_RECORD => EndpointRecord::parse(object)
+                .is_ok_and(|er| er.node == *me || peer_horizon.contains(&er.node)),
+            KIND_DELEGATION => rhtn_crypto::verify::delegation_fields(object)
+                .is_ok_and(|d| d.keyhash == *me || peer_horizon.contains(&d.keyhash)),
+            KIND_SUBTREE_ACK => ack_parties(object).is_some_and(|(gp, node)| {
+                peer_horizon.contains(&gp) && peer_horizon.contains(&node)
+            }),
+            _ => false,
+        }
+    }
+
+    /// Forward a `TopologyPush` to every eligible adjacency except `except`,
+    /// applying the per-recipient 2-hop horizon filter to attached light
+    /// clients (`self.attached` excluding the node's own identity).
+    /// `pre_horizons` optionally carries each attached client's 2-hop horizon
+    /// prior to folding a trust-reducing transaction (departure/disavowal), so
+    /// a client still receives the record that removed a node from its horizon.
+    fn forward_push(
+        &self,
+        adj: &dyn Adjacency,
+        except: Option<&Keyhash>,
+        kind: u64,
+        object: &[u8],
+        pre_horizons: Option<&BTreeMap<Keyhash, BTreeSet<Keyhash>>>,
+    ) {
+        let me = self.me();
+        let push = encode_push(kind, object);
+        for p in self.adjacent(adj, except) {
+            if self.attached.contains(&p) && p != me {
+                let post_ok =
+                    Self::object_in_horizon(&me, &self.table.horizon(&p, 2), kind, object);
+                let pre_ok = pre_horizons
+                    .and_then(|m| m.get(&p))
+                    .is_some_and(|h| Self::object_in_horizon(&me, h, kind, object));
+                if !post_ok && !pre_ok {
+                    continue;
+                }
+            }
+            adj.send(&p, FRAME_TOPOLOGY_PUSH, &push);
+        }
+    }
+
     /// Receive a `TopologyPush` on the session from `from`, decide against
     /// this node's own view, and forward what it stored.
     pub fn receive_push<L: Lookup + ?Sized>(
@@ -401,34 +477,39 @@ impl NodeView {
         let decision = self.store.accept(kind, object, from, ids, hz);
         match &decision {
             Decision::Stored => {
-                // forward byte-for-byte, on every adjacency but the arrival one
-                let push = encode_push(kind, object);
-                for p in self.adjacent(adj, Some(from)) {
-                    adj.send(&p, FRAME_TOPOLOGY_PUSH, &push);
-                }
-                // **a party to it files its own copy** [author, 2026-09-23]:
-                // a copy of each transaction sits in the archive of every
-                // participating node and none is authoritative over the
-                // others.  Best effort: a record whose predecessors this
-                // archive does not hold is one to fetch (§7.9), not one to
-                // refuse the storage decision over
-                if kind == KIND_TRANSACTION
-                    && let Ok(rec) = Record::parse(object)
-                    && rec.signers.contains(&me)
-                {
-                    self.store.keep_own(rec.txid, object.to_vec());
-                    // and in the chain too where it fits: the archive
-                    // refuses a record whose predecessors it lacks, which
-                    // is a fetch (§7.9) rather than a reason to refuse the
-                    // storage decision
-                    let _ = self.archive.append(rec);
-                }
                 if kind == KIND_TRANSACTION {
+                    // Snapshot attached clients' pre-fold horizons so a
+                    // departure or disavowal that removes someone from a
+                    // client's 2-hop horizon is still delivered to them, while
+                    // an adoption bringing someone into their horizon matches
+                    // the post-fold table.
+                    let pre_horizons: BTreeMap<Keyhash, BTreeSet<Keyhash>> = self
+                        .attached
+                        .iter()
+                        .filter(|p| **p != me)
+                        .map(|p| (*p, self.table.horizon(p, 2)))
+                        .collect();
+                    // **a party to it files its own copy** [author, 2026-09-23]:
+                    // must run before `apply_stored` so own acts are filed in
+                    // `own` and not duplicated into `kept` relationship records.
+                    if let Ok(rec) = Record::parse(object)
+                        && rec.signers.contains(&me)
+                    {
+                        self.store.keep_own(rec.txid, object.to_vec());
+                        // and in the chain too where it fits: the archive
+                        // refuses a record whose predecessors it lacks, which
+                        // is a fetch (§7.9) rather than a reason to refuse the
+                        // storage decision
+                        let _ = self.archive.append(rec);
+                    }
+                    // Fold into this node's table before forwarding so
+                    // per-client post-fold horizon checks see the new edge.
+                    let (slot, acks) = self.apply_stored(object, ids);
+                    self.forward_push(adj, Some(from), kind, object, Some(&pre_horizons));
                     // a change to one of this node's own slots travels rootward
                     // as a memo (§10.2); an adoption under one of them may be
                     // acknowledged under standing policy, and the
-                    // acknowledgement goes to every adjacency (§7.5)
-                    let (slot, acks) = self.apply_stored(object, ids);
+                    // acknowledgement goes to every eligible adjacency (§7.5)
                     if let Some(slot) = slot {
                         self.originate_memo(adj, slot);
                     } else if let Some(memo) = self.memo_for_served(object) {
@@ -439,10 +520,7 @@ impl NodeView {
                         self.send_memo(adj, &memo);
                     }
                     for ack in acks {
-                        let push = encode_push(KIND_SUBTREE_ACK, &ack);
-                        for p in self.adjacent(adj, None) {
-                            adj.send(&p, FRAME_TOPOLOGY_PUSH, &push);
-                        }
+                        self.forward_push(adj, None, KIND_SUBTREE_ACK, &ack, None);
                     }
                     // **membership moved, so the role table moves with
                     // it** (`infra-client-requirements.md` §10.2): a node
@@ -453,6 +531,9 @@ impl NodeView {
                     self.expand_grants();
                     // and the downline's shape with it (design §15.2.2)
                     self.sync_downline();
+                } else {
+                    // forward byte-for-byte, on every eligible adjacency but the arrival one
+                    self.forward_push(adj, Some(from), kind, object, None);
                 }
                 // **an endpoint record is what says its subject is
                 // infrastructure** (`wire-format.md` §7.6: published by
@@ -486,10 +567,7 @@ impl NodeView {
                             && let Some((a, g)) = ack_pair(&bytes)
                             && self.store.keep_ack(a, g, bytes.clone())
                         {
-                            let push = encode_push(KIND_SUBTREE_ACK, &bytes);
-                            for p in self.adjacent(adj, None) {
-                                adj.send(&p, FRAME_TOPOLOGY_PUSH, &push);
-                            }
+                            self.forward_push(adj, None, KIND_SUBTREE_ACK, &bytes, None);
                         }
                     }
                 }
@@ -545,10 +623,7 @@ impl NodeView {
         match taken {
             Ok(AckTaken::Taken) => {
                 self.store.keep_ack(adoption, grandpatron, object.to_vec());
-                let push = encode_push(KIND_SUBTREE_ACK, object);
-                for p in self.adjacent(adj, Some(from)) {
-                    adj.send(&p, FRAME_TOPOLOGY_PUSH, &push);
-                }
+                self.forward_push(adj, Some(from), KIND_SUBTREE_ACK, object, None);
                 Decision::Stored
             }
             Ok(AckTaken::Deferred(_)) => Decision::Held(Pending {
@@ -1132,18 +1207,24 @@ impl NodeView {
     }
 
     /// **Answer a `ProfileRequest` from authenticated `requester`**
-    /// (`wire-format.md` §7.11; `network-design.md` §14.2.3): a `KIND_OWN`
-    /// profile carrying field 8 (`EncryptionKey`) is served only when
-    /// `requester` is the subject or within the subject's 2-hop trust
-    /// horizon, preserving "cold calls require holding a card" for strangers.
+    /// (`wire-format.md` §7.11; `network-design.md` §14.2.3): public display
+    /// profiles (`KIND_OWN`, `KIND_SUBNET`) are served to anyone who asks so
+    /// contacts outside two hops still learn aliases and avatars, while the
+    /// separate `KIND_ENCRYPTION_KEY` object (field 8 `EncryptionKey`) is
+    /// served only when `requester` is the subject or within the subject's
+    /// 2-hop trust horizon, preserving "cold calls require holding a card"
+    /// for strangers.
     pub fn answer_profile(&self, requester: &Keyhash, body: &[u8]) -> Option<Vec<u8>> {
-        use rhtn_archive::profile::{FAIL_UNKNOWN, Profile, ProfileReply, ProfileRequest};
+        use rhtn_archive::profile::{
+            FAIL_UNKNOWN, KIND_ENCRYPTION_KEY, Profile, ProfileReply, ProfileRequest,
+        };
         let r = ProfileRequest::decode(body).ok()?;
         let held = self.profiles.get(&r.subject, &r.subnet, r.kind).cloned();
         let allowed = match held {
             Some(bytes) => {
-                let carries_ek = Profile::parse(&bytes).is_ok_and(|p| p.encryption_key.is_some());
-                if carries_ek
+                let restricted = r.kind == KIND_ENCRYPTION_KEY
+                    || Profile::parse(&bytes).is_ok_and(|p| p.encryption_key.is_some());
+                if restricted
                     && *requester != r.subject
                     && self.table.distance(&r.subject, requester, 2).is_none()
                 {
@@ -1175,15 +1256,8 @@ impl NodeView {
         use rhtn_archive::tx::TYPE_ADOPTION;
         let me = self.me();
         let peer_horizon = self.table.horizon(peer, 2);
-        let in_peer_horizon = |rec: &Record| -> bool {
-            let p1 = rec.field_hash(1);
-            let p2 = rec.field_hash(2);
-            match (p1, p2) {
-                (Some(a), Some(b)) => peer_horizon.contains(&a) && peer_horizon.contains(&b),
-                (Some(a), None) => peer_horizon.contains(&a),
-                _ => false,
-            }
-        };
+        let in_peer_horizon =
+            |rec: &Record| -> bool { Self::record_in_horizon(&peer_horizon, rec) };
         let mut seen = std::collections::BTreeSet::new();
         let mut txs: Vec<(u8, u64, u64, Vec<u8>)> = Vec::new();
         let mut other: Vec<Vec<u8>> = Vec::new();
@@ -1197,21 +1271,8 @@ impl NodeView {
                     let depth = rec.locator().map_or(u64::MAX, |l| l.nibbles);
                     txs.push((phase, depth, rec.effective, object));
                 }
-            } else {
-                let keep_other = match kind {
-                    crate::store::KIND_ENDPOINT_RECORD => {
-                        rhtn_archive::endpoint::EndpointRecord::parse(&object)
-                            .is_ok_and(|er| er.node == me || peer_horizon.contains(&er.node))
-                    }
-                    crate::store::KIND_DELEGATION => {
-                        rhtn_crypto::verify::delegation_fields(&object)
-                            .is_ok_and(|d| d.keyhash == me || peer_horizon.contains(&d.keyhash))
-                    }
-                    _ => true,
-                };
-                if keep_other {
-                    other.push(encode_push(kind, &object));
-                }
+            } else if Self::object_in_horizon(&me, &peer_horizon, kind, &object) {
+                other.push(encode_push(kind, &object));
             }
         }
         for rec in self.store.kept() {
@@ -1984,4 +2045,21 @@ pub fn ack_pair(bytes: &[u8]) -> Option<(Txid, Keyhash)> {
         }
     };
     Some((kh(1)?, kh(2)?))
+}
+
+/// The `(grandpatron, node)` parties named by a `SubtreeAck` (`wire-format.md` §7.5).
+fn ack_parties(bytes: &[u8]) -> Option<(Keyhash, Keyhash)> {
+    let item = rhtn_codec::cbor::parse_all(bytes).ok()?;
+    let rhtn_codec::cbor::Item::Map(m) = &item else {
+        return None;
+    };
+    let kh = |k: u64| -> Option<[u8; 32]> {
+        match rhtn_codec::cbor::map_get(m, k) {
+            Some(rhtn_codec::cbor::Item::Bytes(r)) if r.len() == 32 => {
+                bytes[r.clone()].try_into().ok()
+            }
+            _ => None,
+        }
+    };
+    Some((kh(2)?, kh(3)?))
 }

@@ -1,25 +1,25 @@
 {
  "specs": {
-  "wire-format.md": "b80ca6491f0a3b8044a846bd99fd2e486faa1186be3b39e8d92861cbc186feca",
-  "network-design.md": "a9f1812014d75f89f28af03af6b466960a3554a6efa4643a6856efd593f13eea",
-  "light-client-requirements.md": "934e5f19f31d663897f66d255b9e3e0a90af347c431321606518a5c59e82fdec"
+  "wire-format.md": "69c7aa3425323856432d7ef3e0f20171839ed9ccafded83915f1a021efb61260",
+  "network-design.md": "5e860aac4caba1daf32418c4f4f5fdc6776a74296e90c1973d32c435c1e416b3",
+  "light-client-requirements.md": "d0b3c3c1c46b24c4221a16377261a478fdb3d78cc332667fc96dd977fa0e84a6"
  },
- "generator": "3154e277b79e115d17f1059607a49151e2236a80a36d0fb0f9804ba144d9469a",
- "verifier": "acd5c09d7b5a100c6be3e97f0ab808d2e361134369347fdf6c0d5b542bbfdb13",
+ "generator": "360254db884610ca4c2f219ab5c615f5cbf9f5ced250c0621db29b07a903af2a",
+ "verifier": "026c0c8d3965b87e46fb63eda834f6802e789a6fcc10a237af1f5651967706de",
  "deps": {
   "dilithium-py": "1.4.0",
   "cryptography": "41.0.7"
  },
  "outputs": {
-  "keys.md": "49bc611a171829115e4c89f5a3fc8aaa9456aa399e215e2986a716a8c9e3f2f8",
-  "primitives.md": "0b54082970fd54629f8e4f55987444986e7bda4d4de168069193c3f9b04ebd5a",
-  "transactions.md": "140d5d7f54823fdae6908da6ae56ad45af6677c444262fa79201843645298032",
-  "records.md": "90b7080c61d84f462fe4a2fa4fbacc570f9a73f86645422a3e06447e6b2fc965",
-  "verifier-selection.md": "d6775098cfb2dbec73d1ac646f8107c150d5ccead336112c0065275709db8592",
-  "messages.md": "cddda060818c225baa216c2e4c40e5117c76d3a0ec86da981382a6c8f059498d",
-  "local-interfaces.md": "0eb93517830bd43be3e6e301b463b28106b1ec7a626229024f086683d29b54a5",
-  "corpus.json": "390f33cdaf83a5b387c25ef573d9a4640c65ab0a5ec4400422535fd930297c4f",
-  "README.md": "52711efed14e4c858e1343dc9447bc71c56a790402085cdf2910ec74cdb73fee",
-  "negative-vectors.md": "92157247de02b3024c2b32c21f3513d80cf3abeb2bf32e4272fe0dbcfe0e0176"
+  "keys.md": "a8380664a2c6ca9b51d9d6741fa61b39675a6dbbf4a83b105829c3b696aac08f",
+  "primitives.md": "b19580a70fba0faf981d31e438a02f562124a7e9d36e77f59c04d6deb6760c81",
+  "transactions.md": "f777b8cab0748202c0c65a0ce0df2c33545ec2ae02b0d68960f24a7d2ae9f066",
+  "records.md": "c7e6016484cd6ee188338b74abaf85908f2d465f87eb1b043f3df67a97b31afd",
+  "verifier-selection.md": "8ff9edb61ded8800a23f07de23e98610c42422157c7b684a7ad9db99b9558e93",
+  "messages.md": "018cc377b6ae7e0fae9d59e0f37677320a8cee8bfddeac9f9b35fd1944e453ab",
+  "local-interfaces.md": "53d504a4d860a715c755ccbec4b1f82daf5e397630f1382a15832c7baffb7e6d",
+  "corpus.json": "bd628ae878638d508beee76088dffae23bbbc748ecb71a0333d1508a4f35b840",
+  "README.md": "77ca0c9401fa0c014f43c951b97c52b584467e26c67ad79845c0bb8eee07441c",
+  "negative-vectors.md": "8166399bbf5d42e4a85869a9f69cdf9731c37da42bd058e83ea6f7e87facb914"
  }
 }

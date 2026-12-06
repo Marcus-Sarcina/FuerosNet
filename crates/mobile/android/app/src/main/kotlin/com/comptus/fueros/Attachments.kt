@@ -307,6 +307,14 @@ object Attachments {
             is Connection.Lost -> "lost: no serving node reachable"
         }
         Gateway.front.setStatus("$line · presents $key…")
+        if (s is Connection.Attached) {
+            Gateway.appContext?.let { ctx ->
+                val by = Gateway.loaded.entries.firstOrNull { it.value === p }?.key
+                if (by != null) {
+                    RichMedia.syncNodeEmojis(ctx, by, s.serving.hex())
+                }
+            }
+        }
         // **every thread's chip, not the latest party's** [2026-10-27]:
         // the chip is per peer on the thread list (C1), and reading it off
         // one slot left every other thread's showing whatever it showed

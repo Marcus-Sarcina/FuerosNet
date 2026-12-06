@@ -1,6 +1,6 @@
 # Unsigned message families (`wire-format.md` §§6–11)
 
-Generated against `wire-format.md` `b80ca6491f0a3b80…`, `network-design.md` `a9f1812014d75f89…` and `light-client-requirements.md` `934e5f19f31d6638…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `69c7aa3425323856…`, `network-design.md` `5e860aac4caba1da…` and `light-client-requirements.md` `d0b3c3c1c46b24c4…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** Canonical bar 9:
 one positive known-answer encoding per framed message family. Framing is
@@ -1901,6 +1901,16 @@ f6533cf6c866
 d4ea8a0c8dcfc852aa6a0258203f438083da65968113a3ddace3e7f735d8607a
 8edb392cbbb069aca5a92cd6fa03000450b4cec386b6e9c1a3a7204781aab74d
 6a
+```
+**EmojiRequest (request 18) — list hosted custom emoji, read-only (§7.13)** (25 bytes, length prefix included):
+
+```
+000000158212a10150fea20230e29afa1f59b160f91da1ccf4
+```
+**EmojiRequest (request 18) — fetch custom emoji `crown`, read-only (§7.13)** (32 bytes, length prefix included):
+
+```
+0000001c8212a201508b2992aff9d0d430ba088a1204697d60026563726f776e
 ```
 
 ## What the node delivers for a sealed message
@@ -4926,6 +4936,23 @@ da65b4807f82d709a0503974a7ab995d501ec1cb6cb7f570124d0ba866cb6aee
 
 ```
 a20150b4cec386b6e9c1a3a7204781aab74d6a0300
+```
+**EmojiReply — list of hosted custom emoji with SHA-256 and size (§7.13)** (64 bytes — replies carry no type tag and no length prefix here; on the wire the same u32-be prefix applies):
+
+```
+a20150fea20230e29afa1f59b160f91da1ccf40281836563726f776e5820fb1f
+0d2a6e99c0888d7d6087cb1d841dbd4ffb66ebb1f76df4d2ea6e45afd4d41818
+```
+**EmojiReply — WebP payload for `crown`, echoing the fetch's nonce (§7.13)** (46 bytes — replies carry no type tag and no length prefix here; on the wire the same u32-be prefix applies):
+
+```
+a201508b2992aff9d0d430ba088a1204697d6003581852494646140000005745
+4250565038200800000000000000
+```
+**EmojiReply — 1 unknown: shortcode not hosted (§7.13)** (21 bytes — replies carry no type tag and no length prefix here; on the wire the same u32-be prefix applies):
+
+```
+a201508b2992aff9d0d430ba088a1204697d600401
 ```
 
 ## End-to-end payloads

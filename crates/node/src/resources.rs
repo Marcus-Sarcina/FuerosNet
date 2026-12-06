@@ -641,6 +641,28 @@ impl Gateway {
         None
     }
 
+    /// **Whether an in-flight [`Handoff`] is still authorised under the
+    /// exact grant and session it was admitted with** (`network-design.md`
+    /// §11.4; `infra-client-requirements.md` §§10.1, 10.5): checks the
+    /// binding and `connect` flag via [`moved_under`](Self::moved_under) and
+    /// verifies that the hosted session has not been retired by a role change
+    /// (such as revoking an application role while keeping `connect` true).
+    #[must_use]
+    pub fn moved_under_handoff(
+        &self,
+        resource: &Keyhash,
+        requester: &Keyhash,
+        session: &[u8; 16],
+    ) -> Option<u64> {
+        if let Some(code) = self.moved_under(resource, requester) {
+            return Some(code);
+        }
+        if self.sessions.get(&(*requester, *resource)) != Some(session) {
+            return Some(STATUS_NO_ROLE);
+        }
+        None
+    }
+
     /// How many requests a resource has answered under its
     /// `requests_per_minute` budget rather than handed off, since this
     /// node started.
@@ -830,6 +852,7 @@ impl Gateway {
             message,
             resource: req.resource,
             requester: *requester,
+            session,
         })
     }
 
@@ -902,6 +925,7 @@ pub struct Handoff {
     message: Vec<u8>,
     resource: Keyhash,
     requester: Keyhash,
+    session: [u8; 16],
 }
 
 impl Handoff {
@@ -915,6 +939,12 @@ impl Handoff {
     #[must_use]
     pub fn requester(&self) -> &Keyhash {
         &self.requester
+    }
+
+    /// The hosted session identifier the request was admitted under.
+    #[must_use]
+    pub fn session(&self) -> &[u8; 16] {
+        &self.session
     }
 
     /// **Ask the package, once.** Blocks for as long as the backend's

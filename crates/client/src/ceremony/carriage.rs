@@ -278,29 +278,34 @@ impl Client {
         .map(|p| p.published_at)
         .unwrap_or(0);
         let at = now.max(last + 1);
-        // §7.11 field 8 [author, 2026-11-30]: attach this identity's signed
-        // EncryptionKey (§2.5) to KIND_OWN profiles so trust-horizon members
-        // can seal direct messages without meeting in person or scanning a card.
-        let ek = if kind == rhtn_archive::profile::KIND_OWN {
-            Some(self.own_encryption_key()?)
-        } else {
-            None
-        };
-        let bytes = rhtn_archive::profile::Profile::build_with_encryption_key(
+        // §7.11: display profiles (`KIND_OWN` and `KIND_SUBNET`) carry alias
+        // and optional avatar without field 8 so contacts outside two hops
+        // still learn names and images; when publishing `KIND_OWN`, also
+        // publish the separate 2-hop `KIND_ENCRYPTION_KEY` (kind 2) object.
+        let bytes = rhtn_archive::profile::Profile::build(
             self.signer()?,
             &subnet,
             kind,
             alias,
             image.as_ref().map(|(f, b)| (*f, b.as_slice())),
             at,
-            ek.as_deref(),
-        )
-        .map_err(|e| Abort::Malformed(e.into()))?;
+        );
         match kind {
             0 => self.store.profiles.insert(subnet, bytes.clone()),
             _ => self.store.subnet_profiles.insert(subnet, bytes.clone()),
         };
-        Ok(vec![Msg::PublishProfile(bytes)])
+        let mut out = vec![Msg::PublishProfile(bytes)];
+        if kind == rhtn_archive::profile::KIND_OWN {
+            let ek = self.own_encryption_key()?;
+            let ek_bytes = rhtn_archive::profile::Profile::build_encryption_key(
+                self.signer()?,
+                &subnet,
+                at,
+                &ek,
+            );
+            out.push(Msg::PublishProfile(ek_bytes));
+        }
+        Ok(out)
     }
 
     /// Fetch the profile `subject` published for `subnet`, or the
@@ -392,9 +397,18 @@ impl Client {
         for &(k, subnet) in &asked {
             self.asked_profiles.insert((k, subnet), now);
         }
-        let contacts = asked
-            .into_iter()
-            .map(|(k, subnet)| self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN));
+        let contacts = asked.into_iter().flat_map(|(k, subnet)| {
+            let needs_ek = self
+                .store
+                .contacts
+                .get(&k)
+                .is_some_and(|c| c.encryption_key.is_none());
+            let own = self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN);
+            let ek = needs_ek.then(|| {
+                self.request_profile(k, subnet, rhtn_archive::profile::KIND_ENCRYPTION_KEY)
+            });
+            std::iter::once(own).chain(ek)
+        });
         // **and each held subnet's own profile** (kind 1), asked of its
         // root — the patron named in the anchoring record this client
         // holds (design §13.8) — so a subnet is shown by the name its
@@ -457,7 +471,18 @@ impl Client {
         }
         pairs
             .into_iter()
-            .map(|(k, subnet)| self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN))
+            .flat_map(|(k, subnet)| {
+                let (need_alias, need_ek) =
+                    self.store.contacts.get(&k).map_or((false, false), |c| {
+                        (c.alias.is_none(), c.encryption_key.is_none())
+                    });
+                let own = need_alias
+                    .then(|| self.request_profile(k, subnet, rhtn_archive::profile::KIND_OWN));
+                let ek = need_ek.then(|| {
+                    self.request_profile(k, subnet, rhtn_archive::profile::KIND_ENCRYPTION_KEY)
+                });
+                own.into_iter().chain(ek)
+            })
             .collect()
     }
 
@@ -481,7 +506,7 @@ impl Client {
         let profile = rhtn_archive::profile::Profile::parse(&p)?;
         profile.verify(&self.known)?;
         let verified_ek = match (&profile.encryption_key, profile.kind) {
-            (Some(ek), rhtn_archive::profile::KIND_OWN) => {
+            (Some(ek), rhtn_archive::profile::KIND_ENCRYPTION_KEY) => {
                 let checked = rhtn_crypto::verify::encryption_key(&self.known[..], ek)
                     .map_err(|e| e.to_string())?;
                 if checked.keyhash != profile.subject {
@@ -489,27 +514,36 @@ impl Client {
                 }
                 Some(ek.clone())
             }
-            (Some(_), _) => return Err("a subnet profile carries no encryption key".into()),
+            (None, rhtn_archive::profile::KIND_ENCRYPTION_KEY) => {
+                return Err("an encryption-key object requires field 8 EncryptionKey".into());
+            }
+            (Some(_), _) => {
+                return Err("a display profile carries no encryption key".into());
+            }
             (None, _) => None,
         };
         let taken = match profile.kind {
             rhtn_archive::profile::KIND_OWN => {
-                let took_profile = match self.store.contacts.get_mut(&profile.subject) {
+                match self.store.contacts.get_mut(&profile.subject) {
                     Some(c) => c.take_profile(&profile),
                     None => return Err("a profile of a party that is not a contact".into()),
-                };
-                let mut took_ek = false;
-                if let Some(ek) = verified_ek {
-                    let had = self
-                        .store
-                        .contacts
-                        .get(&profile.subject)
-                        .and_then(|c| c.encryption_key.as_deref())
-                        == Some(ek.as_slice());
-                    self.hold_encryption_key(&profile.subject, &ek);
-                    took_ek = !had;
                 }
-                took_profile || took_ek
+            }
+            rhtn_archive::profile::KIND_ENCRYPTION_KEY => {
+                if !self.store.contacts.contains_key(&profile.subject) {
+                    return Err("an encryption key of a party that is not a contact".into());
+                }
+                let Some(ek) = verified_ek else {
+                    return Ok(false);
+                };
+                let had = self
+                    .store
+                    .contacts
+                    .get(&profile.subject)
+                    .and_then(|c| c.encryption_key.as_deref())
+                    == Some(ek.as_slice());
+                self.hold_encryption_key(&profile.subject, &ek);
+                !had
             }
             _ => {
                 let later = self

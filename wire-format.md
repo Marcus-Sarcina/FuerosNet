@@ -201,6 +201,8 @@ malformed, not merely unusual.
 | Witnesses per presence record | 16 |
 | Path length | 24 nibbles (depth 24 at f=10 exceeds any plausible network) |
 | Profile image | 64 KiB, and an alias 64 characters (§7.11): a small picture and a name, fetched per contact, which the horizon multiplies |
+| Custom emoji image and list (§7.13) | 64 KiB WebP per emoji, shortcode 2..32 ASCII characters (`[a-z0-9_-]`), and at most 256 entries per `EmojiReply` list |
+| Direct peer-to-peer file transfer (§9.1) | 256 MiB per file on a direct-path control stream (`CONTROL_FILE_FETCH`, byte 3), never carried over a node relay |
 | Board post | 16 KiB — exactly 16,384 bytes of the post itself (§10.3), which a control frame's 64 KiB carries with room |
 | Posts per `BoardReply` (§10.3) | 256, and fewer where the frame bound is met first: fifteen of the largest size fit one reply |
 | Merge back-pointers per signer | 8 |
@@ -3749,7 +3751,7 @@ before attribution.
 
 | Kind | Carries | Between |
 |---|---|---|
-| 0 | Application payload | Any two peers |
+| 0 | Application payload (opaque bytes; shells may carry plain UTF-8 or the client-layer `fn1:` structured envelope — `light-client-requirements.md` §4.5) | Any two peers |
 | 1 | `KeyGrant` (§7.3) | Subject to verifier |
 | 2 | `LateResponse` (§7.4) | Verifier to a participant of the record |
 | 3 | `[ 1*8 Candidate ]` (§14.3.2), bare | Two peers setting up the direct path (design §14.1.1) |
@@ -4158,15 +4160,17 @@ Profile = {
                                ;   profile the party that signed it (by
                                ;   convention the root — design §12.8)
   2: txid,                     ; the subnet (§2.3 field 4, design §13.8)
-  3: uint,                     ; 0 = the subject's own profile in that subnet
+  3: uint,                     ; 0 = the subject's own public profile in that subnet
                                ; 1 = the subnet's profile
-  4: tstr .size (1..64),       ; alias. DISPLAY ONLY, NEVER MATCHED: nothing
-                               ;   resolves, compares or routes by it, and two
-                               ;   parties may carry the same one
-  5: ? [ uint, bstr .size (1..65536) ],
-                               ; image: a format tag (1 = PNG, 2 = JPEG, 3 =
-                               ;   WebP; others malformed) and its bytes, at
-                               ;   most 64 KiB (§1.3)
+                               ; 2 = the subject's 2-hop horizon encryption-key object
+  ? 4: tstr .size (1..64),     ; alias. Required on kinds 0 and 1, forbidden on kind 2.
+                               ;   DISPLAY ONLY, NEVER MATCHED: nothing resolves,
+                               ;   compares or routes by it, and two parties may carry
+                               ;   the same one
+  ? 5: [ uint, bstr .size (1..65536) ],
+                               ; image: optional on kinds 0 and 1, forbidden on kind 2.
+                               ;   A format tag (1 = PNG, 2 = JPEG, 3 = WebP; others
+                               ;   malformed) and its bytes, at most 64 KiB (§1.3)
   6: uint,                     ; when it was published, seconds: a later
                                ;   one replaces an earlier, as §7.8's node key,
                                ;   and one no later than the one held does
@@ -4177,11 +4181,12 @@ Profile = {
                                ;   ends on replacement, so §7.1's horizon does
                                ;   not apply
   ? 8: EncryptionKey           ; the subject's own signed EncryptionKey (§2.5);
-                               ;   permitted on kind 0 (subject's own profile)
-                               ;   and forbidden on kind 1 (subnet profile), so
-                               ;   members inside a trust horizon learn each
+                               ;   required on kind 2 and forbidden on kinds 0 and 1,
+                               ;   so members inside a trust horizon learn each
                                ;   other's encryption key without meeting or
-                               ;   exchanging a card (design §14.2.3)
+                               ;   exchanging a card while public display profiles
+                               ;   (kind 0) remain readable outside two hops
+                               ;   (design §14.2.3)
 }
 
 ProfileRequest = {             ; request type 14, read-only
@@ -4200,15 +4205,16 @@ ProfileReply = {
 ```
 
 One per (subject, subnet, kind), the latest by publication time. A node keeps the
-newest it has taken and serves a profile without field 8 to anyone who asks, as
-it serves its node keys (§7.8): a profile is published to be read, and the fetch
-is a metadata event of the same weight as a node-key fetch, which is to say none
-worth logging (`infra-client-requirements.md` §6). **Where a kind-0 profile
-carries field 8 (`EncryptionKey`), the node serves it only to the subject or to
-a requester within two hops of the subject in its topology table** (design
-§14.2.3; `infra-client-requirements.md` §6.2), answering failure code `0`
-(`unknown`) to strangers outside that horizon so cold calls still require
-holding a card.
+newest it has taken and serves display profiles (kinds 0 and 1, which carry no
+field 8) to anyone who asks, as it serves its node keys (§7.8): a display
+profile is published to be read, and the fetch is a metadata event of the same
+weight as a node-key fetch, which is to say none worth logging
+(`infra-client-requirements.md` §6). **A kind-2 encryption-key object (carrying
+field 8 `EncryptionKey`) is served only to the subject or to a requester within
+two hops of the subject in the node's topology table** (design §14.2.3;
+`infra-client-requirements.md` §6.2), answering failure code `0` (`unknown`) to
+strangers outside that horizon so cold calls still require holding a card while
+contacts outside two hops still learn aliases and avatars from kind 0.
 
 **It travels nowhere else.** Not in a bundle (§5.4), not in an intent
 (§14.3.2), not in the topology class and not rootward: a party that wants a
@@ -4294,6 +4300,34 @@ resolves a connection by comparing the presented key against material it
 holds. A row without it names a member that node can never recognize.
 
 **Not read-only** (§9.2): it changes state at the node.
+
+### 7.13 Node-hosted custom emoji
+
+**An optional per-node catalogue of small WebP emoji and stickers hosted by a serving node for its attached members** (`infra-client-requirements.md` §13; `light-client-requirements.md` §4.5). Carried on bidirectional request stream type 18 (§9.2), read-only, over an attached member's session.
+
+```
+EmojiRequest = {               ; request type 18, read-only
+  1: bstr .size 16,            ; nonce, echoed in the reply
+  ? 2: tstr .size (2..32),     ; shortcode ([a-z0-9_-]) to fetch; absent lists all hosted emoji
+}
+
+EmojiReply = {
+  1: bstr .size 16,            ; echoes the request nonce
+  ? 2: [ * EmojiMeta ],        ; list answer (present when listing and non-empty; at most 256 entries)
+  ? 3: bstr .size (1..65536),  ; WebP payload (present when fetching a hosted shortcode; at most 64 KiB)
+  ? 4: uint,                   ; failure code when a fetch misses: 1 unknown
+}
+
+EmojiMeta = [
+  tstr .size (2..32),          ; shortcode ([a-z0-9_-])
+  bstr .size 32,               ; SHA-256 of the WebP bytes
+  uint,                        ; exact byte length (1..65536)
+]
+```
+
+**Optional at the node.** A node that hosts no custom emoji answers a list request with field 1 alone (fields 2–4 omitted per §1.2) and a fetch request with failure code `1` (`unknown`). A node answers only attached members and refuses unauthenticated or minted connections (§9.1).
+
+**Client caching and fetch behaviour.** Clients may bulk pre-fetch a node's hosted emoji set on attach or when opening an emoji picker to reduce timing opportunities, and may fall back to an on-demand fetch by shortcode on cache miss against an explicitly attached serving node so newly added assets render in active conversations.
 
 ## 8. Session messages
 
@@ -4918,15 +4952,27 @@ request on it is refused.
 
 Control streams on the direct path. Payload travels
 on unidirectional streams as before, one message each. A bidirectional stream
-is a control stream, and its first byte says which: **2**, the dialler's
-`Introduction` (§2.3), presented first on a dial, which the recipient answers
-with one byte, 1 where it took the party or needed nothing and 0 where it did
-not. **The introduction is all a direct path needs**: the
-transport is end to end between the two parties (§7.10.1), so nothing is sealed
-on it and no key material beyond the introduction is asked for. This is what
-lets two parties speak with no node asked, and a client restored from its phrase be reached and restored by a
-peer that dials it at its last address with nothing between them (design
-§6.3).
+is a control stream, and its first byte says which:
+
+- **2 (`CONTROL_INTRODUCTION`)**, the dialler's `Introduction` (§2.3), presented
+  first on a dial, which the recipient answers with one byte, `1` where it took
+  the party or needed nothing and `0` where it did not. **The introduction is all
+  a direct path needs**: the transport is end to end between the two parties
+  (§7.10.1), so nothing is sealed on it and no key material beyond the
+  introduction is asked for. This is what lets two parties speak with no node
+  asked, and a client restored from its phrase be reached and restored by a
+  peer that dials it at its last address with nothing between them (design
+  §6.3).
+- **3 (`CONTROL_FILE_FETCH`)**, a direct peer-to-peer file download
+  (design §14.1.1): followed immediately by the UTF-8 transfer identifier the
+  sender previously offered to this authenticated peer, then half-closed by the
+  requester. The responder checks that the authenticated peer is authorised for
+  that active offer and answers with a leading status byte — `0` where the offer
+  is unknown, expired, or unauthorised, or `1` followed by the raw file bytes up
+  to 256 MiB (`268,435,456` bytes) and stream close. The receiver writes to a
+  temporary file, verifies the SHA-256 digest carried in the offer before
+  finalising, and discards the temporary file on any mismatch, timeout, or
+  error. Direct file transfers never traverse a node relay.
 
 The post-quantum component authenticates nothing at the transport layer, and does
 not need to. design §5.1's rule is that an object may use the classical
@@ -5002,6 +5048,7 @@ no continuation to preserve.
 | 15 | `HorizonAssertion` (§7.12) |
 | 16 | `CatalogPageRequest` (§6.9) |
 | 17 | `BoardRequest` (§10.3), read-only |
+| 18 | `EmojiRequest` (§7.13), read-only |
 
 The reply carries no type tag and is framed identically otherwise: the same
 `u32-be` length prefix and CBOR body. It answers a request whose type the requester
@@ -5520,7 +5567,8 @@ BoardPost = {
 
 A node reads fields 1 and 2 and nothing of field 3.
 The writer's signature, the thread, the date and the words are inside it and
-are the clients' to check and to show; who sent a frame is known from the
+are the clients' to check and to show (plain UTF-8 or the client-layer `fn1:`
+structured envelope — `light-client-requirements.md` §4.5); who sent a frame is known from the
 session it arrived on, which is all the cap below needs. **So a node does not
 check that a post is its sender's own**, and a member handing in a post
 somebody else signed has replayed it and forged nothing.

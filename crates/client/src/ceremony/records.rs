@@ -1557,16 +1557,26 @@ impl Client {
         backup::export(&contents, &backup::Wrap::identity(), root)
     }
 
-    /// The store as a peer blob carries it: contacts, records, and own-capture
-    /// metadata only — without sealed captures of others, blobs held for peers,
-    /// operator instances (host keys/enrolment tokens), or invitation records.
+    /// The store as a peer blob carries it: explicitly allowlisted to
+    /// contacts, transaction records, own-capture metadata, and display
+    /// profiles/alias only — never sealed captures of others, blobs held for
+    /// peers, direct hints, placements, pending transfers, operator instances
+    /// (host keys/enrolment tokens), or invitation records. Building by
+    /// allowlist ensures future fields added to [`ClientStore`] cannot leak
+    /// into peer backups by default.
     pub(super) fn store_for_peer(&self) -> ClientStore {
-        let mut store = self.store.clone();
-        store.sealed.clear();
-        store.held_for.clear();
-        store.operator_instances.clear();
-        store.invited.clear();
-        store
+        ClientStore {
+            own: self.store.own.clone(),
+            records: self.store.records.clone(),
+            late: self.store.late.clone(),
+            unattached_late: self.store.unattached_late.clone(),
+            disclosures: self.store.disclosures.clone(),
+            contacts: self.store.contacts.clone(),
+            profiles: self.store.profiles.clone(),
+            subnet_profiles: self.store.subnet_profiles.clone(),
+            default_alias: self.store.default_alias.clone(),
+            ..ClientStore::default()
+        }
     }
 
     /// The plaintext a peer blob would carry now, digested: what decides

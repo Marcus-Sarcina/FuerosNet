@@ -69,6 +69,15 @@ document before changing anything.
 
 ## Decisions that are the author's [author, 2026-10-16]
 
+**Provenance baseline (`4e5d3ba7`).** The five root design documents
+(`network-design.md`, `wire-format.md`, `light-client-requirements.md`,
+`infra-client-requirements.md`, `resource-requirements.md`) are kept free of
+inline `[author, YYYY-MM-DD]` stamps so they read cleanly as specifications.
+Commit `4e5d3ba7` (`6526922c^`) is the historical baseline for checking which
+earlier passages carried author stamps; new rulings are recorded with the
+author's words in `change-log.md` (and source comments / `functional_tests.md`
+where helpful).
+
 When a decision belongs to him — a protocol choice, a parameter, anything
 a document would have to state — **ask, do not file it**:
 

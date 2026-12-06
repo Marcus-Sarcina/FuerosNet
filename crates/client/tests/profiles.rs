@@ -43,12 +43,13 @@ fn a_held_profile_is_re_signed_at_a_higher_counter_at_each_attach() {
     s.adopted("bob", "alice", "w1", 1);
     let subnet = s.client("alice").subnets()[0];
 
-    // the first attach publishes it, this client acting in a subnet now
+    // the first attach publishes the public KIND_OWN profile and the separate
+    // 2-hop KIND_ENCRYPTION_KEY object for its one subnet
     let first = published_at(&s.client("alice").attach(kh("w1"), &[]));
     assert_eq!(
         first.len(),
-        1,
-        "one profile of its own, for its one subnet: {first:?}"
+        2,
+        "public profile and encryption-key object for its one subnet: {first:?}"
     );
     assert_eq!(
         s.client("alice").own_alias(&subnet).as_deref(),
@@ -56,10 +57,10 @@ fn a_held_profile_is_re_signed_at_a_higher_counter_at_each_attach() {
         "and holds it as its own profile there"
     );
 
-    // each later attach carries it again, signed later than the last
+    // each later attach carries both again, signed later than the last
     let second = published_at(&s.client("alice").attach(kh("w1"), &[]));
     let third = published_at(&s.client("alice").attach(kh("w1"), &[]));
-    assert_eq!((second.len(), third.len()), (1, 1));
+    assert_eq!((second.len(), third.len()), (2, 2));
     assert!(
         first[0] < second[0] && second[0] < third[0],
         "each attach signs at a higher counter: {first:?} {second:?} {third:?}"
@@ -196,7 +197,11 @@ fn a_chosen_name_is_published_and_appears_in_no_record() {
     s.adopted("bob", "alice", "w1", 1);
     let subnet = s.client("alice").subnets()[0];
     let published = published_at(&s.client("alice").attach(kh("w1"), &[]));
-    assert_eq!(published.len(), 1, "the name went out as a profile");
+    assert_eq!(
+        published.len(),
+        2,
+        "the name went out as KIND_OWN beside KIND_ENCRYPTION_KEY"
+    );
     assert_eq!(
         s.client("alice").own_alias(&subnet).as_deref(),
         Some(NAME),
@@ -308,37 +313,52 @@ fn propagated_horizon_members_become_sealable_contacts_and_can_be_messaged() {
         "c1 asks for carol's profile: {missing:?}"
     );
 
-    // Carol publishes her KIND_OWN profile (automatically includes field 8
-    // EncryptionKey), and c1 ingests the ProfileReply.
+    // Carol publishes her KIND_OWN display profile, which emits BOTH the
+    // public KIND_OWN object (no field 8) and the separate 2-hop
+    // KIND_ENCRYPTION_KEY object (field 8 EncryptionKey).
     let carol_pub = s
         .client("carol")
         .publish_profile(subnet, rhtn_archive::profile::KIND_OWN, "Carol", None)
         .expect("carol publishes profile");
-    let carol_profile_bytes = carol_pub
+    let published: Vec<Vec<u8>> = carol_pub
         .iter()
-        .find_map(|m| match m {
+        .filter_map(|m| match m {
             Msg::PublishProfile(b) => Some(b.clone()),
             _ => None,
         })
-        .expect("PublishProfile message");
-    let parsed_carol = Profile::parse(&carol_profile_bytes).expect("parse carol profile");
+        .collect();
+    assert_eq!(
+        published.len(),
+        2,
+        "KIND_OWN publishes public display profile and separate KIND_ENCRYPTION_KEY"
+    );
+    let parsed_own = Profile::parse(&published[0]).expect("parse carol display profile");
+    assert_eq!(parsed_own.kind, rhtn_archive::profile::KIND_OWN);
     assert!(
-        parsed_carol.encryption_key.is_some(),
-        "KIND_OWN profile carries field 8 EncryptionKey"
+        parsed_own.encryption_key.is_none(),
+        "public KIND_OWN display profile carries no field 8 EncryptionKey"
+    );
+    let parsed_ek = Profile::parse(&published[1]).expect("parse carol encryption-key object");
+    assert_eq!(parsed_ek.kind, rhtn_archive::profile::KIND_ENCRYPTION_KEY);
+    assert!(
+        parsed_ek.encryption_key.is_some(),
+        "KIND_ENCRYPTION_KEY carries field 8 EncryptionKey"
     );
 
-    let reply = rhtn_archive::profile::ProfileReply {
-        nonce: [7u8; 16],
-        profile: Some(carol_profile_bytes),
-        code: None,
+    for bytes in published {
+        let reply = rhtn_archive::profile::ProfileReply {
+            nonce: [7u8; 16],
+            profile: Some(bytes),
+            code: None,
+        }
+        .encode();
+        assert!(
+            s.client("c1")
+                .take_profile_reply(&reply)
+                .expect("c1 takes carol's reply"),
+            "profile reply accepted"
+        );
     }
-    .encode();
-    assert!(
-        s.client("c1")
-            .take_profile_reply(&reply)
-            .expect("c1 takes carol's profile reply"),
-        "profile reply accepted"
-    );
 
     let carol_after = s
         .client("c1")

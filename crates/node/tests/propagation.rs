@@ -48,10 +48,13 @@ fn scene() -> Scene {
     Scene { w, n, fab }
 }
 
+/// The adjacent infrastructure nodes other than arrival `alice`: `S1` (carol),
+/// `S2` (w1), and peer `Q` (w3). Attached client `C` (c1) is not adopted into
+/// the topology in `scene()`, so the per-client 2-hop horizon filter
+/// (`wire-format.md` §10.1.3; TOP-050) rightly withholds out-of-horizon pushes
+/// from `C`.
 fn others(_s: &Scene) -> BTreeSet<Keyhash> {
-    [kh("carol"), kh("w1"), kh("w3"), kh("c1")]
-        .into_iter()
-        .collect()
+    [kh("carol"), kh("w1"), kh("w3")].into_iter().collect()
 }
 
 // acceptance: PRP-01
@@ -73,7 +76,7 @@ fn a_stored_transaction_goes_to_every_adjacency_but_the_arrival_one() {
     assert_eq!(
         s.fab.recipients(FRAME_TOPOLOGY_PUSH),
         others(&s),
-        "S1, S2, Q and C"
+        "S1, S2 and Q (unplaced attached client C is outside the 2-hop horizon)"
     );
     assert!(
         s.fab.to(&kh("alice"), FRAME_TOPOLOGY_PUSH).is_empty(),
@@ -185,6 +188,92 @@ fn a_relay_forwards_an_object_it_is_no_party_to() {
         s.fab.recipients(FRAME_TOPOLOGY_PUSH),
         others(&s),
         "the flood does not stop at its first relay"
+    );
+}
+
+/// Live `TopologyPush` forwarding applies the per-recipient 2-hop horizon
+/// filter to attached light clients (`wire-format.md` §10.1.3; TOP-050):
+/// an attached member under `carol` receives 2-hop adoptions and departures,
+/// and never receives a 3-hop adoption even though `bob` stores and forwards
+/// it to adjacent infrastructure nodes.
+#[test]
+fn live_push_filters_attached_clients_to_two_hop_horizon() {
+    let mut s = scene();
+    // Adopt c1 under carol so c1 is within bob's 2-hop h_store (bob -> carol -> c1)
+    // and c1's own 2-hop horizon is {c1, carol, w2, bob, w1} (excluding w5 under w1,
+    // which sits 3 hops away: c1 -> carol --sibling--> w1 -> w5).
+    let (a_c1, _) = s.w.adopt("c1", "carol", 5);
+    assert_eq!(
+        s.n.receive_push(
+            &*s.fab,
+            &kh("c1"),
+            &encode_push(KIND_TRANSACTION, &a_c1.bytes),
+            &ids()
+        ),
+        Decision::Stored
+    );
+
+    // 1. A 3-hop adoption relative to c1 (w5 under w1: c1 -> carol -> w1 -> w5)
+    //    is within bob's 2-hop h_store, so bob stores and forwards it to infra
+    //    adjacencies {carol, w1, w3}, but does NOT leak it to attached c1.
+    let (far, _) = s.w.adopt("w5", "w1", 7);
+    s.fab.clear();
+    assert_eq!(
+        s.n.receive_push(
+            &*s.fab,
+            &kh("alice"),
+            &encode_push(KIND_TRANSACTION, &far.bytes),
+            &ids()
+        ),
+        Decision::Stored
+    );
+    assert_eq!(
+        s.fab.recipients(FRAME_TOPOLOGY_PUSH),
+        [kh("carol"), kh("w1"), kh("w3")].into_iter().collect(),
+        "3-hop record must not be pushed to attached client c1"
+    );
+
+    // 2. An in-horizon adoption relative to c1 (c2 under carol: sibling of c1)
+    //    IS pushed to c1 as well as infra adjacencies.
+    let (near, _) = s.w.adopt("c2", "carol", 8);
+    s.fab.clear();
+    assert_eq!(
+        s.n.receive_push(
+            &*s.fab,
+            &kh("alice"),
+            &encode_push(KIND_TRANSACTION, &near.bytes),
+            &ids()
+        ),
+        Decision::Stored
+    );
+    assert!(
+        s.fab.recipients(FRAME_TOPOLOGY_PUSH).contains(&kh("c1")),
+        "in-horizon adoption under carol reaches attached client c1"
+    );
+
+    // 3. A live departure removing c2 from c1's horizon still reaches c1 via
+    //    the pre-fold horizon check so c1 learns the edge ended.
+    let dep = s.w.depart(
+        "c2",
+        "carol",
+        Seqno {
+            series: 8,
+            counter: 1,
+        },
+    );
+    s.fab.clear();
+    assert_eq!(
+        s.n.receive_push(
+            &*s.fab,
+            &kh("alice"),
+            &encode_push(KIND_TRANSACTION, &dep.bytes),
+            &ids()
+        ),
+        Decision::Stored
+    );
+    assert!(
+        s.fab.recipients(FRAME_TOPOLOGY_PUSH).contains(&kh("c1")),
+        "departure of a previously 2-hop node still reaches attached client c1"
     );
 }
 
@@ -685,7 +774,12 @@ fn reconciliation_replays_the_same_frame() {
     let d =
         s.n.receive_push(&*s.fab, &kh("alice"), &replayed[0], &ids());
     assert_eq!(d, Decision::Stored);
-    assert_eq!(s.fab.recipients(FRAME_TOPOLOGY_PUSH), others(&s));
+    // `line` is `bob`'s own EndpointRecord (`er.node == me`), so attached
+    // client `c1` receives its serving node's endpoint update alongside
+    // adjacent infrastructure nodes.
+    let mut expected = others(&s);
+    expected.insert(kh("c1"));
+    assert_eq!(s.fab.recipients(FRAME_TOPOLOGY_PUSH), expected);
 }
 
 /// Not a catalogue entry: a second line for a subject the node already
@@ -744,10 +838,10 @@ fn a_second_series_waits_on_a_chain_and_two_unproved_lines_rank_nobody() {
     assert_eq!(s.n.release_pending(&*s.fab, &ids()), vec![Decision::Stored]);
     assert_eq!(
         s.fab.recipients(FRAME_TOPOLOGY_PUSH),
-        [kh("alice"), kh("carol"), kh("w3"), kh("c1")]
+        [kh("alice"), kh("carol"), kh("w3")]
             .into_iter()
             .collect::<BTreeSet<_>>(),
-        "everyone but the session it arrived on, which was S2"
+        "every adjacent node except arrival S2 (unplaced client C stays filtered)"
     );
     assert_eq!(
         s.n.store.endpoint(&kh(x)).unwrap().bytes,

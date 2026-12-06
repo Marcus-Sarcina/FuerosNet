@@ -1134,11 +1134,11 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   When topology propagation delivers a verified adoption within two hops of you
   carrying the adopted member's `KeyMaterial` (`wire-format.md` §4.1 field 5),
   pin that material once the patron's signature verifies, keep the member as a
-  contact, and fetch its `Profile` (`wire-format.md` §7.11) at most once per
-  session, taking its verified `EncryptionKey` (`wire-format.md` §7.11 field 8)
-  so you can message any member of your trust horizon directly without having
-  met them in person or scanned a card. Records beyond two hops are refused and
-  pin no material.
+  contact, and fetch its public `Profile` (kind 0, `wire-format.md` §7.11) and
+  2-hop `KIND_ENCRYPTION_KEY` object (kind 2, field 8) at most once per
+  session, taking its verified `EncryptionKey` so you can message any member of
+  your trust horizon directly without having met them in person or scanned a
+  card. Records beyond two hops are refused and pin no material.
 - **Show a contact by the alias and image it published for the subnet its
   locator is in, and by keyhash where none has reached you**. A locator names a subnet (`wire-format.md` §2.3), and a
   profile is published per subnet and hosted where the locator leads
@@ -1232,6 +1232,27 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   for you and sends your posts on as far as it can (`wire-format.md` §10.3),
   with no promise of either. Post and ask as you would; what was missed is at
   your own node when it returns, or has fallen out of its queue.
+- **Rich message and board content is a client-layer convention over opaque
+  UTF-8.** Plain UTF-8 prose remains the baseline for both direct messages
+  (`wire-format.md` §7.10.1 kind 0) and board posts (`wire-format.md` §10.3);
+  nodes never parse message bodies. Shells may encode structured metadata
+  (reactions, custom emoji/sticker shortcodes, direct file offers,
+  `fueros://resource` links, and sender-attached link previews) inside a
+  `\u{001E}fn1:<json>` envelope so legacy or plain readers degrade cleanly:
+  - **`fueros://resource` links are strictly tap-to-open.** Validate every link
+    against path traversal (`/` rooted, no `..`) and **never** auto-fetch media
+    or issue authenticated resource requests on message or board render (§8:
+    open no channel for a resource the person has not opened).
+  - **Node-hosted custom emoji (`wire-format.md` §7.13, request type 18).**
+    Clients may bulk pre-fetch an attached serving node's hosted emoji set on
+    attach or picker open to reduce timing opportunities, and may fall back to
+    an on-demand fetch by shortcode on cache miss against that explicitly
+    attached serving node so newly added assets render in active conversations.
+  - **OpenGraph link previews are strictly opt-in and sender-side only.** A
+    recipient MUST NEVER contact an external URL to render a link preview. A
+    sender may optionally fetch title, description, and (for direct messages) a
+    small thumbnail only after explicit per-message user confirmation, without
+    sending an application-identifying `User-Agent` header.
 
 ---
 
@@ -1261,6 +1282,14 @@ anchor up in, and it is what you hand onward in a bundle (§1.1,
   one.** An open connection to a stranger's node is a standing statement about
   who you are talking to (design §19.4), and the bound is yours to choose and
   state, like every other cache here.
+- **Direct peer-to-peer file transfers are direct-only and strictly bounded**
+  (design §14.1.1; `wire-format.md` §9.1, control byte `3`). Scope every local
+  file offer to the intended authenticated peer and transfer identifier, bound
+  offer lifetime and concurrent offer count (the reference client expires offers
+  after one hour and caps active offers at 64), cap each transfer at 256 MiB
+  with idle and overall deadlines, stream to a temporary file cleaned up on any
+  error or cancellation, and verify the offer's SHA-256 digest before
+  finalising. Never fall back to a node relay for bulk file downloads.
 
 ---
 
@@ -2096,6 +2125,19 @@ one that is true.
     will read. A label that is not one line, an image reference that reads as a
     flag, a manifest that is not text: each is refused where the person is
     standing rather than carried to the instance to be refused there.
+- **An informational Resource Store directory is optional, user-configurable,
+  and never fetched automatically.** A client may include a convenience screen
+  that browses a JSON catalog of distributor offerings over HTTPS (defaulting in
+  the reference client to `https://sarcina.co/fuerosnet/catalog.json`,
+  overridable to any HTTPS URL or cleared to disable it):
+  - **Fetch only on explicit user action** (such as tapping "Browse catalog"),
+    never merely on opening the screen, and send no application-identifying
+    `User-Agent` header.
+  - **No protocol authority attaches to the directory.** HTTPS authenticates
+    only the web host serving the JSON; every listing is treated as untrusted
+    distributor claims (`resource-requirements.md` §8), every installable image
+    must remain pinned by `@sha256:` digest, and selecting a listing only fills
+    the offering review screen above for explicit operator confirmation.
 - **Teach the node you attach to what you hold**.
   Attaching is two replays, not one: the node replays its store to you
   (`wire-format.md` §10.1.3), and **you replay the records you were party
