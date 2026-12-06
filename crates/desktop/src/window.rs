@@ -124,7 +124,8 @@ pub fn builder<'a>(
 /// disable WebRTC (`RTCPeerConnection`) and media streams so framed pages
 /// cannot leak the host IP or bypass the HTTP proxy over UDP/STUN, and
 /// disable JavaScript in the engine itself whenever the user has not granted
-/// script consent.
+/// script consent. Logs a warning if a security property is unavailable on the
+/// platform WebKitGTK build so hardening never fails silently.
 #[cfg(target_os = "linux")]
 pub fn harden(view: &wry::WebView, allowed: bool) {
     use gtk::glib::ObjectExt;
@@ -139,6 +140,12 @@ pub fn harden(view: &wry::WebView, allowed: bool) {
     ] {
         if settings.has_property(prop, None) {
             settings.set_property(prop, value);
+        } else {
+            tracing::warn!(
+                target: "desktop",
+                property = prop,
+                "webkit settings property unavailable during frame hardening"
+            );
         }
     }
 }

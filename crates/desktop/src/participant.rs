@@ -316,6 +316,39 @@ pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     })
 }
 
+/// **The QR symbol together with its bound `IP:port` and interface switcher**,
+/// embedded inside [`pair_page`] or [`pair_again_page`] when a local address
+/// is bound.
+pub fn pair_code_block(
+    code_svg: &str,
+    reach: &str,
+    candidates: &[(String, String)],
+    active_ip: &str,
+) -> String {
+    let mut out = format!(
+        "{code_svg}\n<p class=\"sub pair-addr\">Listening at <code class=\"mono\">{}</code></p>",
+        escape(reach)
+    );
+    if candidates.len() > 1 {
+        out.push_str("\n<div class=\"pair-ifaces\">");
+        for (iface, ip) in candidates {
+            let cls = if ip == active_ip {
+                "iface-pill active"
+            } else {
+                "iface-pill"
+            };
+            out.push_str(&format!(
+                "<button type=\"button\" class=\"{cls}\" data-pair-at=\"{}\">{} <small>({})</small></button>",
+                escape(ip),
+                escape(ip),
+                escape(iface)
+            ));
+        }
+        out.push_str("</div>");
+    }
+    out
+}
+
 /// **The page a desktop starts on the first time**: the code to pair it
 /// from the phone, and the phrase to restore it from where the phone
 /// never shares a network with it (design §23.3).
@@ -443,8 +476,10 @@ pub(crate) fn shell_with(title: &str, palette: &str, body: &str) -> String {
         "<!doctype html>\n<html lang=\"en\"{attr}><head><meta charset=\"utf-8\">\n\
          <title>{}</title>\n<link rel=\"stylesheet\" href=\"tokens.css\">\n\
          <style>\n{STYLE}\n</style></head><body>\n{body}\n\
-         <div id=\"ask\" hidden><p></p><button data-yes=\"1\">Yes</button>\
-         <button data-yes=\"0\">No</button></div>\n\
+         <div id=\"ask\" class=\"modal\" role=\"dialog\" aria-modal=\"true\" hidden><div class=\"modal-box\">\
+         <h3>Confirm</h3><p></p><div class=\"modal-actions\">\
+         <button data-yes=\"1\">Yes</button>\
+         <button data-yes=\"0\">No</button></div></div></div>\n\
          <div id=\"prd04-modal\" class=\"modal\" hidden><div class=\"modal-box\">\
          <h3>Single patron connection</h3>\
          <p>You are currently connected to FuerosNet through a single patron. This means that \
@@ -462,7 +497,8 @@ pub(crate) fn shell_with(title: &str, palette: &str, body: &str) -> String {
 pub fn ask_script(question: &str) -> String {
     format!(
         "(() => {{ const a = document.getElementById('ask'); \
-         a.querySelector('p').textContent = {}; a.hidden = false; }})();",
+         a.querySelector('p').textContent = {}; a.hidden = false; \
+         const yes = a.querySelector('button[data-yes=\"1\"]'); if (yes) yes.focus(); }})();",
         serde_json::Value::String(question.to_string())
     )
 }
@@ -480,8 +516,14 @@ const STYLE: &str = "body { background: var(--ground); color: var(--ink);\n\
      p.sub { color: var(--sub); margin: 0 0 1rem }\n\
      .mono, pre { font-family: var(--mono) }\n\
      .mono { overflow-wrap: anywhere }\n\
-     figure.code { margin: 1.5rem 0; display: flex; justify-content: center }\n\
-     figure.code svg { max-width: 100%; height: auto }\n\
+     figure.code { margin: 1.5rem 0; display: flex; flex-direction: column; align-items: center; gap: .6rem }\n\
+     figure.code svg { background: #fff; padding: 12px; border-radius: 10px; max-width: 100%; height: auto }\n\
+     .pair-addr { margin: 0; font-size: 13px }\n\
+     .pair-ifaces { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px }\n\
+     button.iface-pill { background: var(--sunken); color: var(--ink); border: 1px solid var(--rule);\n\
+       border-radius: 999px; padding: 4px 10px; margin: 0; font: 12px/1.3 var(--mono); cursor: pointer }\n\
+     button.iface-pill small { color: var(--muted) }\n\
+     button.iface-pill.active { border-color: var(--accent); background: var(--control) }\n\
      h2 { font-size: 1rem; font-weight: 600; margin: 2rem 0 .5rem }\n\
      label { display: block; color: var(--sub); font-size: 13px; margin: .5rem 0 }\n\
      input { display: block; width: 100%; box-sizing: border-box; margin-top: .25rem;\n\
@@ -489,8 +531,11 @@ const STYLE: &str = "body { background: var(--ground); color: var(--ink);\n\
        border-radius: 4px; padding: .5rem .6rem; font: 14px/1.5 var(--mono) }\n\
      textarea { width: 100%; box-sizing: border-box; background: var(--sunken); color: var(--ink);\n\
        border: 1px solid var(--rule); border-radius: 4px; padding: .6rem; font: 14px/1.5 var(--mono) }\n\
-     #ask { background: var(--chrome); border: 1px solid var(--rule); border-radius: 6px;\n\
-       padding: 1rem; margin: 1rem 0 }\n\
+     #ask { z-index: 50 }\n\
+     #ask .modal-box { box-shadow: 0 16px 48px rgba(0,0,0,.45) }\n\
+     #ask .modal-box p { color: var(--ink); font-size: 15px; line-height: 1.5; margin: 0 0 1.1rem }\n\
+     .modal-actions { display: flex; gap: .5rem; justify-content: flex-end }\n\
+     .modal-actions button { margin-right: 0; cursor: pointer }\n\
      button { background: var(--accent); color: var(--on-accent); border: 0;\n\
        border-radius: 4px; padding: .45rem .9rem; margin-right: .5rem; font: inherit }\n\
      button[data-yes=\"0\"] { background: var(--control); color: var(--ink) }\n\
@@ -500,7 +545,7 @@ const STYLE: &str = "body { background: var(--ground); color: var(--ink);\n\
      body:has(#rail) { max-width: none; margin: 0; padding: 0 1.5rem 76px calc(68px + 1.5rem) }\n\
      body:has(header.bar):not(:has(#rail)) { max-width: none; margin: 0; padding: 0 1.5rem 1.5rem }\n\
      #main > p, #main > ul, #main > h2, #main > label, #main > div:not(.cards):not(.cards-wrap),\n\
-       body > #ask, body > #said { max-width: 46rem }\n\
+       body > #said { max-width: 46rem }\n\
      .setup-head { display: flex; align-items: center; gap: 14px; margin-bottom: .5rem }\n\
      .setup-head h1 { margin: 0 }\n\
      img.crown { width: 52px; height: auto; flex: none }\n\
@@ -772,6 +817,10 @@ document.addEventListener('click', e => {
   if (b.dataset.colour) return post({ act: 'colour', name: b.dataset.colour });
   if (b.dataset.pool) return post({ act: 'board-pool', bytes: Number(b.dataset.pool) });
   if (b.dataset.pairAgain) return post({ act: 'pair-again' });
+  if (b.dataset.pairAt) {
+    post({ act: 'pair-at', addr: b.dataset.pairAt });
+    return say('switching pairing address…');
+  }
   if (b.dataset.focus) return post({ act: 'focus', by: b.dataset.focus });
   if (b.dataset.administer) {
     post({ act: 'administer', by: b.dataset.administer });
@@ -974,6 +1023,7 @@ mod tests {
     fn the_pages_wear_the_shared_look_and_escape_what_they_are_given() {
         let p = pair_page("<svg/>");
         assert!(p.contains("href=\"tokens.css\"") && p.contains("<svg/>"));
+        assert!(p.contains("id=\"ask\" class=\"modal\""));
         assert!(stopped_page("<b>no keyring</b>").contains("&lt;b&gt;no keyring"));
         assert!(p.contains("id=\"phrase\"") && p.contains("autocomplete=\"off\""));
         // pairing again shows the code and why, and no phrase

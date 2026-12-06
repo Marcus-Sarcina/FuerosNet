@@ -1,16 +1,19 @@
 //! **The code a desktop shows**, drawn as the phone reads one: the bytes
 //! in base45 (RFC 9285), whose alphabet is exactly a QR's alphanumeric
-//! set, at error correction M with a quiet zone of two modules — the
-//! phone's `Optical` and `QrCamera`, which this must agree with to the
-//! character.  How an object goes on a screen is the shell's and not the
-//! wire format's (`wire-format.md` §14.3 fixes the bytes, not the symbol).
+//! set, at error correction M with a quiet zone of four modules (ISO/IEC
+//! 18004) so dark-mode desktop windows do not crowd the finder patterns
+//! when the phone's `QrCamera` locates the symbol.  How an object goes on
+//! a screen is the shell's and not the wire format's (`wire-format.md`
+//! §14.3 fixes the bytes, not the symbol).
 
 use qrcode::{EcLevel, QrCode};
 
 const A: &[u8; 45] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
-/// The quiet zone, in modules each side: the phone's `Optical.MARGIN`.
-pub const MARGIN: usize = 2;
+/// The quiet zone, in modules each side: ISO/IEC 18004's four-module
+/// margin so camera binarizers cleanly separate the finder patterns from
+/// a dark window background.
+pub const MARGIN: usize = 4;
 
 /// `bytes` in base45: two bytes to three characters, little-endian base
 /// 45, and one byte left over to two.

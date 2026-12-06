@@ -109,6 +109,11 @@ pub enum Act {
         /// What was typed.
         phrase: String,
     },
+    /// Switch the local interface address advertised by the pairing QR code.
+    PairAt {
+        /// The local IP address to bind the pairing listener to.
+        addr: String,
+    },
     /// Connect to a node already running: agree to it and attach.
     Attach {
         /// The node's keyhash.
@@ -336,6 +341,7 @@ pub fn act(message: &str) -> Result<Act, String> {
             });
         }
         "restore" => return s("phrase").map(|phrase| Act::Restore { phrase }),
+        "pair-at" => return s("addr").map(|addr| Act::PairAt { addr }),
         "cost" | "leave" => {
             let patron =
                 node_key(&s("patron")?).map_err(|_| "a patron's key is 64 hex characters")?;
@@ -1014,6 +1020,12 @@ mod tests {
             act(r#"{"act":"restore","phrase":" a b "}"#).unwrap(),
             Act::Restore {
                 phrase: "a b".into()
+            }
+        );
+        assert_eq!(
+            act(r#"{"act":"pair-at","addr":"192.168.0.11"}"#).unwrap(),
+            Act::PairAt {
+                addr: "192.168.0.11".into()
             }
         );
         assert_eq!(

@@ -546,6 +546,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             ours.evaluate_script(&said(false, "this desktop is set up already"));
                     }
                 }
+                Ok(Act::PairAt { addr }) => match addr.parse::<std::net::IpAddr>() {
+                    Ok(ip) => {
+                        let sent = match phrases.lock().unwrap().as_ref() {
+                            Some(tx) => tx.send(First::UseAddress(ip)).is_ok(),
+                            None => false,
+                        };
+                        if !sent {
+                            let _ = ours.evaluate_script(&said(
+                                false,
+                                "this desktop is not waiting to pair",
+                            ));
+                        }
+                    }
+                    Err(_) => {
+                        let _ = ours.evaluate_script(&said(
+                            false,
+                            &format!("not a valid IP address: {addr}"),
+                        ));
+                    }
+                },
                 Ok(Act::Launch) => {
                     *current.lock().unwrap() = rhtn_desktop::page();
                     let _ = ours.load_url(INDEX);
@@ -1046,13 +1066,15 @@ fn start(
     // a directory of its own under the state, by its keyhash
     let platform_for = {
         let (dir, keyring) = (dir.to_path_buf(), keyring.clone());
-        move |material: &[u8]| -> Result<Arc<rhtn_ffi::device::Platform>, String> {
-            let who = keyhash_of(material)?;
-            Ok(
-                Desk::new(&state(&dir).join(&who), asker.clone(), teller.clone())?
-                    .platform(keyring.clone()),
-            )
-        }
+        Arc::new(
+            move |material: &[u8]| -> Result<Arc<rhtn_ffi::device::Platform>, String> {
+                let who = keyhash_of(material)?;
+                Ok(
+                    Desk::new(&state(&dir).join(&who), asker.clone(), teller.clone())?
+                        .platform(keyring.clone()),
+                )
+            },
+        )
     };
 
     let held = Held::load(dir)?;
@@ -1140,31 +1162,60 @@ fn start(
         }
     };
     // no local network is no code, and the phrase is still offered
-    let offer = match at.or_else(pairing::lan_address) {
-        Some(at) => Some(pairing::Offer::new(seed, at).map_err(|e| e.to_string())?),
-        None => None,
+    let mut candidates: Vec<(String, String)> = pairing::lan_addresses()
+        .into_iter()
+        .map(|(iface, ip)| (iface, ip.to_string()))
+        .collect();
+    if let Some(ip) = at {
+        let s = ip.to_string();
+        if !candidates.iter().any(|(_, existing)| *existing == s) {
+            candidates.insert(0, ("specified".into(), s));
+        }
+    }
+    let initial = at.or_else(pairing::preferred_lan_address);
+    let render_page = |offer: Option<&pairing::Offer>,
+                       active: Option<std::net::IpAddr>|
+     -> Result<String, String> {
+        let shown = match (offer, active) {
+            (Some(o), Some(ip)) => {
+                let svg = code::svg(&o.code(), 360)?;
+                participant::pair_code_block(&svg, o.reach(), &candidates, &ip.to_string())
+            }
+            _ => "<p class=\"sub\">This desktop is on no local network a phone could reach \
+                  it on; name one with <code>--at</code>, or restore from the phrase.</p>"
+                .to_string(),
+        };
+        Ok(match again {
+            Some(ended) => participant::pair_again_page(&shown, ended),
+            None => participant::pair_page(&shown),
+        })
     };
-    let shown = match &offer {
-        Some(o) => code::svg(&o.code(), 320)?,
-        None => "<p class=\"sub\">This desktop is on no local network a phone could reach \
-                 it on; name one with <code>--at</code>, or restore from the phrase.</p>"
-            .to_string(),
-    };
-    let page = match again {
-        Some(ended) => participant::pair_again_page(&shown, ended),
-        None => participant::pair_page(&shown),
-    };
-    let _ = back.send_event(Said::Show(page));
 
     let (tx, rx) = channel();
     *phrases.lock().unwrap() = Some(tx.clone());
-    let stop = Arc::new(AtomicBool::new(false));
-    let mut waiting = offer.map(|offer| {
-        let stop = stop.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(First::Paired(offer.pair(vec![], &platform_for, &stop)));
+
+    let mut active = initial;
+    let mut stop = Arc::new(AtomicBool::new(false));
+    let mut waiting: Option<std::thread::JoinHandle<()>> = {
+        let offer = match active {
+            Some(ip) => Some(pairing::Offer::new(seed.clone(), ip).map_err(|e| e.to_string())?),
+            None => None,
+        };
+        let _ = back.send_event(Said::Show(render_page(offer.as_ref(), active)?));
+        offer.map(|offer| {
+            let stop = stop.clone();
+            let tx = tx.clone();
+            let platform_for = platform_for.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(First::Paired(offer.pair(
+                    vec![],
+                    platform_for.as_ref(),
+                    &stop,
+                )));
+            })
         })
-    });
+    };
+
     loop {
         match rx.recv().map_err(|_| "the window closed".to_string())? {
             First::Paired(Ok(paired)) => {
@@ -1173,6 +1224,41 @@ fn start(
             }
             First::Paired(Err(why)) if why == pairing::STOPPED => {}
             First::Paired(Err(why)) => return Err(custody_said(&keyring, why)),
+            First::UseAddress(new_ip) => {
+                if active == Some(new_ip) {
+                    continue;
+                }
+                let next_offer = match pairing::Offer::new(seed.clone(), new_ip) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        let _ = back.send_event(Said::ToPage(false, e.to_string()));
+                        continue;
+                    }
+                };
+                stop.store(true, Ordering::Relaxed);
+                if let Some(h) = waiting.take() {
+                    let _ = h.join();
+                }
+                while let Ok(m) = rx.try_recv() {
+                    if let First::Paired(Ok(paired)) = m {
+                        *phrases.lock().unwrap() = None;
+                        return finish_paired(dir, &keyring, paired, again.is_some());
+                    }
+                }
+                active = Some(new_ip);
+                let _ = back.send_event(Said::Show(render_page(Some(&next_offer), active)?));
+                stop = Arc::new(AtomicBool::new(false));
+                let next_stop = stop.clone();
+                let next_tx = tx.clone();
+                let next_platform = platform_for.clone();
+                waiting = Some(std::thread::spawn(move || {
+                    let _ = next_tx.send(First::Paired(next_offer.pair(
+                        vec![],
+                        next_platform.as_ref(),
+                        &next_stop,
+                    )));
+                }));
+            }
             First::Phrase(typed) => {
                 let seeds = match phrase::seeds(&typed) {
                     Ok(s) => s,
@@ -1199,10 +1285,11 @@ fn start(
     }
 }
 
-/// What reaches a first start: the pairing's outcome, or a phrase typed.
+/// What reaches a first start: the pairing's outcome, an interface switch, or a phrase typed.
 enum First {
     Paired(Result<Vec<pairing::Paired>, String>),
     Phrase(Zeroizing<String>),
+    UseAddress(std::net::IpAddr),
 }
 
 /// **Restore from the identity's seeds**: kept by the keyring first, so a
@@ -3026,6 +3113,9 @@ fn open_own_page(
             .with_url(format!("{}/", operate::PAGE_ORIGIN)),
         &w,
     )?;
+    // Apply the same WebKitGTK engine-level hardening (WebRTC, media streams,
+    // and JavaScript disabled) as framed resources and Android's NodePageActivity.
+    rhtn_desktop::window::harden(&view, false);
     Ok((w, view))
 }
 

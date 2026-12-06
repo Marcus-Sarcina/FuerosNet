@@ -140,8 +140,13 @@
              touched an Activity. `ManifestTest` holds every one a source
              names. -->
         <activity android:name=".AttachActivity" android:exported="false" />
-        <!-- Universal QR code scanner and link dispatcher (rhtn_shell::scan). -->
-        <activity android:name=".ScanActivity" android:exported="false" />
+        <!-- Universal QR code scanner and link dispatcher (rhtn_shell::scan).
+             Portrait-locked like MeetActivity so tilting the phone to aim at a
+             monitor does not destroy the camera session mid-scan. -->
+        <activity android:name=".ScanActivity" android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
         <!-- E3: the lines this key holds, what leaving one costs, and the
              departure behind it. Reached from a subnet's options. -->
         <activity android:name=".LeavingActivity" android:exported="false" />
@@ -151,8 +156,17 @@
         <!-- The door to a backup (design §13.7.1): not exported, because
              nothing outside this app has business asking for one. -->
         <activity android:name=".BackupActivity" android:exported="false" />
-        <activity android:name=".PairingActivity" android:exported="false" />
-        <activity android:name=".DesktopActivity" android:exported="false" />
+        <!-- Portrait-locked like MeetActivity so tilting the phone while
+             scanning a desktop or counterparty QR code does not tear down the
+             camera session and reset the pairing screen. -->
+        <activity android:name=".PairingActivity" android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
+        <activity android:name=".DesktopActivity" android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
         <!-- Changing the key a subnet knows you by (design §9.0): not
              exported, and reachable only from inside the app. -->
         <activity android:name=".RotationActivity" android:exported="false" />

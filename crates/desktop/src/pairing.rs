@@ -126,6 +126,11 @@ impl Offer {
         &self.seed
     }
 
+    /// The `IP:port` this offer is bound to and advertises inside the code.
+    pub fn reach(&self) -> &str {
+        &self.offer.reach
+    }
+
     /// **Wait for the phone and run the whole pairing**: the credential and
     /// then the dataset.  A connection whose first carriage does not open
     /// under this offer is dropped and the next one waited for, so a
@@ -356,6 +361,134 @@ pub fn lan_address() -> Option<IpAddr> {
     s.connect("192.0.2.1:9").ok()?;
     let ip = s.local_addr().ok()?.ip();
     local(ip).then_some(ip)
+}
+
+/// **All local IPv4 addresses on active interfaces**, ranked so Wi-Fi and
+/// wired LAN interfaces precede USB-tether and virtual/container bridges.
+/// Each entry is `(interface_name, ip)`.
+pub fn lan_addresses() -> Vec<(String, IpAddr)> {
+    let mut found: Vec<(u8, u32, String, IpAddr)> = Vec::new();
+    #[cfg(target_os = "linux")]
+    if let Ok(table) = std::fs::read_to_string("/proc/net/route") {
+        found = parse_linux_routes(&table, |iface, target| {
+            if is_linux_iface_down(iface) {
+                return None;
+            }
+            let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+            s.connect(SocketAddr::new(IpAddr::V4(target), 9)).ok()?;
+            let ip = s.local_addr().ok()?.ip();
+            (local(ip) && !ip.is_loopback()).then_some(ip)
+        });
+    }
+    if let Some(ip) = lan_address().filter(|ip| !ip.is_loopback())
+        && !found.iter().any(|(_, _, _, existing)| *existing == ip)
+    {
+        found.push((2, u32::MAX, "default".into(), ip));
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    found
+        .into_iter()
+        .map(|(_, _, iface, ip)| (iface, ip))
+        .collect()
+}
+
+/// **The preferred local address for pairing**: Wi-Fi or wired LAN before
+/// USB-tethered or container bridges, falling back to [`lan_address`].
+pub fn preferred_lan_address() -> Option<IpAddr> {
+    lan_addresses()
+        .into_iter()
+        .next()
+        .map(|(_, ip)| ip)
+        .or_else(lan_address)
+}
+
+#[cfg(target_os = "linux")]
+fn is_linux_iface_down(iface: &str) -> bool {
+    std::fs::read_to_string(format!("/sys/class/net/{iface}/operstate"))
+        .map(|s| s.trim().eq_ignore_ascii_case("down"))
+        .unwrap_or(false)
+}
+
+fn iface_rank(iface: &str) -> u8 {
+    if iface.starts_with("wl") {
+        0
+    } else if iface.starts_with("eno")
+        || iface.starts_with("enp")
+        || iface.starts_with("ens")
+        || iface.starts_with("eth")
+    {
+        1
+    } else if iface.starts_with("docker")
+        || iface.starts_with("br-")
+        || iface.starts_with("veth")
+        || iface.starts_with("virbr")
+        || iface.starts_with("cni")
+        || iface.starts_with("podman")
+        || iface.starts_with("wg")
+        || iface.starts_with("tailscale")
+        || iface.starts_with("tun")
+        || iface.starts_with("tap")
+    {
+        3
+    } else {
+        2
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_routes<F>(table: &str, mut probe: F) -> Vec<(u8, u32, String, IpAddr)>
+where
+    F: FnMut(&str, std::net::Ipv4Addr) -> Option<IpAddr>,
+{
+    let mut out: Vec<(u8, u32, String, IpAddr)> = Vec::new();
+    for line in table.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 8 {
+            continue;
+        }
+        let iface = cols[0];
+        if iface == "lo" {
+            continue;
+        }
+        let Ok(flags) = u32::from_str_radix(cols[3], 16) else {
+            continue;
+        };
+        if (flags & 0x1) == 0 {
+            continue;
+        }
+        let Ok(dest) = u32::from_str_radix(cols[1], 16) else {
+            continue;
+        };
+        let Ok(gw) = u32::from_str_radix(cols[2], 16) else {
+            continue;
+        };
+        let Ok(metric) = cols[6].parse::<u32>() else {
+            continue;
+        };
+        let Ok(mask) = u32::from_str_radix(cols[7], 16) else {
+            continue;
+        };
+        let target = if dest == 0 && gw != 0 {
+            std::net::Ipv4Addr::from(gw.to_ne_bytes())
+        } else if dest != 0 && mask != 0 {
+            let mut b = dest.to_ne_bytes();
+            b[3] |= 1;
+            std::net::Ipv4Addr::from(b)
+        } else {
+            continue;
+        };
+        let Some(ip) = probe(iface, target) else {
+            continue;
+        };
+        if let Some(slot) = out.iter_mut().find(|(_, _, _, existing)| *existing == ip) {
+            if metric < slot.1 {
+                slot.1 = metric;
+            }
+        } else {
+            out.push((iface_rank(iface), metric, iface.to_string(), ip));
+        }
+    }
+    out
 }
 
 /// One carriage off the stream: its length, then its bytes.
@@ -736,6 +869,34 @@ mod tests {
         let read = DeviceOffer::decode(&o.code()).unwrap();
         assert_eq!(read.device, o.device());
         assert_eq!(read.device, device_key(o.seed()));
+        assert_eq!(read.reach, o.reach());
         assert!(read.reach.starts_with("127.0.0.1:"));
+    }
+
+    #[test]
+    fn linux_route_ranking_prefers_wifi_and_ethernet_over_usb_tether() {
+        let sample = "\
+Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT
+enx067fb2245612\t00000000\t129FA8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0
+eno1\t000A010A\t00000000\t0001\t0\t0\t102\t00FFFFFF\t0\t0\t0
+wlx58d81272db96\t0000A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\t0\t0\t0
+docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0
+";
+        let mut rows = parse_linux_routes(sample, |iface, _| {
+            let ip = match iface {
+                "enx067fb2245612" => "192.168.159.195",
+                "eno1" => "10.1.10.105",
+                "wlx58d81272db96" => "192.168.0.11",
+                "docker0" => "172.17.0.1",
+                _ => return None,
+            };
+            ip.parse().ok()
+        });
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let order: Vec<&str> = rows.iter().map(|(_, _, i, _)| i.as_str()).collect();
+        assert_eq!(
+            order,
+            vec!["wlx58d81272db96", "eno1", "enx067fb2245612", "docker0"]
+        );
     }
 }

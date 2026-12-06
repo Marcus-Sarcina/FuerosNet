@@ -21,6 +21,7 @@ import com.google.zxing.FormatException
 import com.google.zxing.NotFoundException
 import com.google.zxing.DecodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import timber.log.Timber
@@ -405,7 +406,14 @@ class QrCamera(private val context: Context) {
     private fun decode(y: ByteArray, rowStride: Int, w: Int, h: Int): ByteArray? {
         val source = PlanarYUVLuminanceSource(y, rowStride, h, 0, 0, w, h, false)
         return try {
-            val r = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)), DECODE_HINTS)
+            val r = try {
+                QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)), DECODE_HINTS)
+            } catch (_: NotFoundException) {
+                // On dark-mode desktop monitors with subpixel stripes or thin
+                // surrounds, HybridBinarizer's 8x8 local blocks can miss the
+                // finder patterns where GlobalHistogramBinarizer locates them.
+                QRCodeReader().decode(BinaryBitmap(GlobalHistogramBinarizer(source)), DECODE_HINTS)
+            }
             read.incrementAndGet()
             // **the rows come off the same capture as the symbol**: the
             // decoder has just told us where its finders are, which is a
