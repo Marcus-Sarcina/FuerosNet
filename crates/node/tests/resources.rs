@@ -681,7 +681,7 @@ fn a_request_is_decided_before_its_package_is_asked_and_refused_where_the_grant_
         R1,
         kh("carol"),
         Row {
-            roles: BTreeSet::from(["admin".to_string(), "reader".to_string()]),
+            roles: BTreeSet::from(["writer".to_string(), "reader".to_string()]),
             connect: true,
         },
     )
@@ -701,7 +701,7 @@ fn a_request_is_decided_before_its_package_is_asked_and_refused_where_the_grant_
     assert_eq!(
         g.moved_under_handoff(&R1, &kh("carol"), &third_session),
         Some(STATUS_NO_ROLE),
-        "revoking admin while keeping connect must refuse the in-flight answer"
+        "revoking writer while keeping connect must refuse the in-flight answer"
     );
 }
 
