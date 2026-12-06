@@ -47,14 +47,57 @@ android {
         // `./gradlew connectedFieldtestDebugAndroidTest` against a bench
         // phone (`Robot/field-test-sequence.md`).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+        versionName = System.getenv("ANDROID_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() } ?: "0.1"
         // Only the ABIs the kernel is built for: JNA's @aar carries its
         // dispatch library for more, and an APK installable on an ABI the
-        // kernel does not cover dies at first load.
-        ndk.abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
+        // kernel does not cover dies at first load. CI sets ANDROID_ABIS=arm64-v8a
+        // for the public release APK to match geckoview-arm64-v8a below.
+        val configuredAbis = System.getenv("ANDROID_ABIS")
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf("arm64-v8a", "x86_64")
+        ndk.abiFilters.addAll(configuredAbis)
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
         buildConfigField("String", "SPEC_PINS", "\"$specPins\"")
+    }
+
+    // Release signing driven strictly by environment variables so key material
+    // never enters the repository. When unset, release builds still assemble an
+    // unsigned APK so CI catches release-variant regressions before secrets are
+    // provisioned.
+    val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
+    val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+    val hasReleaseSigning = releaseKeystorePath != null &&
+        !releaseStorePassword.isNullOrEmpty() &&
+        !releaseKeyAlias.isNullOrEmpty() &&
+        !releaseKeyPassword.isNullOrEmpty() &&
+        file(releaseKeystorePath).isFile
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            // JNA and UniFFI bindings must not be stripped by R8 without
+            // dedicated keep rules.
+            isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     // The two flavours of one shell (`Robot/field-test-diagnostics.md`,

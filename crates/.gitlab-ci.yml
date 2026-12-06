@@ -29,11 +29,11 @@ gate:
     # a SHA-1 for the jar, which the copy hashed here matched [2026-11-27]
     KOTLIN_SHA256: "59e9ca74c7904ef2c122b12114937673ccce68de820a663f0ed66ccf8799e0b7"
     JNA_SHA256: "b3a9408e7c51e08ef0e3bfcc08f443f6ec0f6191ba8cd7c18d53d2b22e5bdbc0"
-    # The checkout cleaner spares the two build directories, which live in
-    # the runner's per-project build volume between jobs; this is the whole
-    # caching arrangement, faster than packing a multi-gigabyte target/
-    # into GitLab's cache archive and back out.
-    GIT_CLEAN_FLAGS: -ffdx -e .cargo/ -e crates/target/
+    # The checkout cleaner spares the persistent build directories, which live
+    # in the runner's per-project build volume between jobs; this is the whole
+    # caching arrangement, faster than packing multi-gigabyte caches into
+    # GitLab's cache archive and back out.
+    GIT_CLEAN_FLAGS: -ffdx -e .cargo/ -e crates/target/ -e .android-sdk/ -e .gradle/
     # The checkout itself is retried.  On 2026-10-12 a job failed in the
     # predefined container with git's exit 128 after about two minutes of
     # fetching, having left an empty FETCH_HEAD and no `.git/config` in
@@ -119,13 +119,16 @@ gate:
 image-publish:
   stage: deploy
   needs: [gate]
+  resource_group: deploy-build
   rules:
     - if: $CI_COMMIT_BRANCH == "master"
   image:
     name: gcr.io/kaniko-project/executor:v1.23.2-debug
     entrypoint: [""]
   variables:
-    GIT_CLEAN_FLAGS: -ffdx
+    # Spare the persistent runner caches used by `gate` and `android-publish`;
+    # `crates/.dockerignore` keeps `target/` out of Kaniko's build context.
+    GIT_CLEAN_FLAGS: -ffdx -e .cargo/ -e crates/target/ -e .android-sdk/ -e .gradle/
     # the namespace is flat on Docker Hub: docker.io/<namespace>/rhtnd
     DOCKERHUB_NAMESPACE: sarcina
   script:
@@ -150,3 +153,180 @@ image-publish:
         --dockerfile "$CI_PROJECT_DIR/crates/packaging/Containerfile" \
         --build-arg FLAVOUR=releasable \
         $dest
+
+# **The public Android APK (`releasable` flavour, `arm64-v8a`), rebuilt and
+# published on every commit to master that passed the gate.**
+#
+# Serialised with `image-publish` via `resource_group: deploy-build` so both
+# heavy Rust builds do not contend on the local runner at the same time.
+#
+# Masked CI variables (same graceful-degradation rule as `image-publish` — an
+# unset secret logs what is missing and never breaks master):
+#   Signing (required to publish):
+#     ANDROID_KEYSTORE_B64       base64-encoded JKS/PKCS12 release keystore
+#     ANDROID_KEYSTORE_PASSWORD  keystore password
+#     ANDROID_KEY_ALIAS          key alias inside the keystore
+#     ANDROID_KEY_PASSWORD       key password
+#   Public web host sync (`sarcina.co/fuerosnet/downloads/android/`):
+#     PUBLISH_SSH_KEY_B64        base64-encoded Ed25519 deploy private key
+#     PUBLISH_SSH_KNOWN_HOSTS    pinned `ssh-keyscan` host key line(s)
+#     PUBLISH_TARGET             `user@host:/path/to/fuerosnet` web root
+#     PUBLISH_SSH_PORT           optional SSH port (default: 22)
+android-publish:
+  stage: deploy
+  needs: [gate]
+  resource_group: deploy-build
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+  image: rust:1.98-bookworm@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cargo
+    CARGO_BUILD_JOBS: "8"
+    ANDROID_HOME: $CI_PROJECT_DIR/.android-sdk
+    GRADLE_USER_HOME: $CI_PROJECT_DIR/.gradle
+    ANDROID_ABIS: "arm64-v8a"
+    ANDROID_CMDLINE_TOOLS_BUILD: "15859902"
+    ANDROID_CMDLINE_TOOLS_SHA256: "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583"
+    ANDROID_COMPILE_PLATFORM: "platforms;android-37.2"
+    ANDROID_BUILD_TOOLS: "build-tools;36.1.0"
+    ANDROID_NDK_VERSION: "30.0.16248370"
+    CARGO_NDK_VERSION: "4.1.2"
+    GIT_CLEAN_FLAGS: -ffdx -e .cargo/ -e crates/target/ -e .android-sdk/ -e .gradle/
+    GET_SOURCES_ATTEMPTS: 3
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq openjdk-17-jdk-headless unzip curl cmake clang python3 openssh-client rsync > /dev/null
+    - export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+    - export PATH="$JAVA_HOME/bin:$CARGO_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+    - rustup target add aarch64-linux-android
+    - command -v cargo-ndk > /dev/null 2>&1 || cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+    - |
+      set -eu
+      if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+        mkdir -p "$ANDROID_HOME/cmdline-tools"
+        tmp="$(mktemp -d)"
+        trap 'rm -rf "$tmp"' EXIT
+        zip="$tmp/cmdline-tools.zip"
+        curl -sSfL -o "$zip" "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_BUILD}_latest.zip"
+        echo "$ANDROID_CMDLINE_TOOLS_SHA256  $zip" | sha256sum -c -
+        unzip -q "$zip" -d "$tmp/unpacked"
+        rm -rf "$ANDROID_HOME/cmdline-tools/latest"
+        mv "$tmp/unpacked/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+      fi
+      missing=""
+      [ -d "$ANDROID_HOME/platforms/android-37.2" ] || missing="$missing $ANDROID_COMPILE_PLATFORM"
+      [ -d "$ANDROID_HOME/build-tools/36.1.0" ] || missing="$missing $ANDROID_BUILD_TOOLS"
+      [ -d "$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" ] || missing="$missing ndk;$ANDROID_NDK_VERSION"
+      if [ -n "$missing" ]; then
+        set +o pipefail 2>/dev/null || true
+        yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
+        # shellcheck disable=SC2086
+        sdkmanager --sdk_root="$ANDROID_HOME" $missing
+      fi
+  script:
+    - |
+      set -eu
+      export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+      export PATH="$JAVA_HOME/bin:$CARGO_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+      export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+      export ANDROID_VERSION_CODE="$CI_PIPELINE_IID"
+      export ANDROID_VERSION_NAME="0.1.${CI_PIPELINE_IID}-${CI_COMMIT_SHORT_SHA}"
+
+      KEYSTORE_TMP=""
+      SSH_KEY_TMP=""
+      KNOWN_HOSTS_TMP=""
+      cleanup() {
+        rm -f "${KEYSTORE_TMP:-}" "${SSH_KEY_TMP:-}" "${KNOWN_HOSTS_TMP:-}"
+      }
+      trap cleanup EXIT
+
+      SIGNED=0
+      if [ -n "${ANDROID_KEYSTORE_B64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] \
+         && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
+        KEYSTORE_TMP="$(mktemp)"
+        chmod 0600 "$KEYSTORE_TMP"
+        printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$KEYSTORE_TMP"
+        export ANDROID_KEYSTORE_PATH="$KEYSTORE_TMP"
+        SIGNED=1
+      fi
+
+      nice -n 10 "$CI_PROJECT_DIR/crates/mobile/android/tools/build-native.sh" --releasable --abi arm64-v8a
+      (cd "$CI_PROJECT_DIR/crates/mobile/android" && ./gradlew --no-daemon assembleReleasableRelease)
+
+      OUT_DIR="$CI_PROJECT_DIR/crates/mobile/android/app/build/outputs/apk/releasable/release"
+      if [ "$SIGNED" -ne 1 ]; then
+        test -f "$OUT_DIR/app-releasable-release-unsigned.apk"
+        echo "ANDROID_KEYSTORE_B64 (and passwords/alias) unset: verified unsigned release build, skipping public publish." >&2
+        exit 0
+      fi
+
+      APK_SRC="$OUT_DIR/app-releasable-release.apk"
+      test -f "$APK_SRC"
+      "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose "$APK_SRC"
+
+      DIST="$CI_PROJECT_DIR/dist/android"
+      mkdir -p "$DIST"
+      VERSIONED="fuerosnet-${CI_COMMIT_SHORT_SHA}.apk"
+      LATEST="fuerosnet-latest.apk"
+      cp "$APK_SRC" "$DIST/$VERSIONED"
+      cp "$APK_SRC" "$DIST/$LATEST"
+      (cd "$DIST" && sha256sum "$VERSIONED" "$LATEST" > SHA256SUMS.txt)
+      python3 - "$DIST" "$VERSIONED" "$LATEST" "$ANDROID_VERSION_CODE" "$ANDROID_VERSION_NAME" "$CI_COMMIT_SHA" "$CI_COMMIT_SHORT_SHA" <<'PY'
+      import datetime, hashlib, json, pathlib, sys
+      dist = pathlib.Path(sys.argv[1])
+      versioned, latest = sys.argv[2], sys.argv[3]
+      apk_path = dist / versioned
+      sha256 = hashlib.sha256(apk_path.read_bytes()).hexdigest()
+      meta = {
+          "app": "fuerosnet",
+          "flavour": "releasable",
+          "abi": "arm64-v8a",
+          "version_code": int(sys.argv[4]),
+          "version_name": sys.argv[5],
+          "commit": sys.argv[6],
+          "commit_short": sys.argv[7],
+          "sha256": sha256,
+          "size_bytes": apk_path.stat().st_size,
+          "filename": versioned,
+          "latest_filename": latest,
+          "built_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+      }
+      (dist / "latest.json").write_text(json.dumps(meta, indent=2) + "\n")
+      PY
+
+      # 1. Mirror to GitLab Generic Package Registry
+      upload() {
+        curl --fail --silent --show-error --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+          --upload-file "$1" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/android/$2/$3"
+      }
+      upload "$DIST/$VERSIONED" "$CI_COMMIT_SHORT_SHA" "$VERSIONED"
+      upload "$DIST/SHA256SUMS.txt" "$CI_COMMIT_SHORT_SHA" SHA256SUMS.txt
+      upload "$DIST/latest.json" "$CI_COMMIT_SHORT_SHA" latest.json
+      upload "$DIST/$LATEST" latest "$LATEST"
+      upload "$DIST/SHA256SUMS.txt" latest SHA256SUMS.txt
+      upload "$DIST/latest.json" latest latest.json
+
+      # 2. Publish to sarcina.co/fuerosnet/downloads/android/ over SSH/rsync
+      if [ -n "${PUBLISH_SSH_KEY_B64:-}" ] && [ -n "${PUBLISH_SSH_KNOWN_HOSTS:-}" ] && [ -n "${PUBLISH_TARGET:-}" ]; then
+        SSH_KEY_TMP="$(mktemp)"
+        KNOWN_HOSTS_TMP="$(mktemp)"
+        chmod 0600 "$SSH_KEY_TMP" "$KNOWN_HOSTS_TMP"
+        printf '%s' "$PUBLISH_SSH_KEY_B64" | base64 -d > "$SSH_KEY_TMP"
+        printf '%s\n' "$PUBLISH_SSH_KNOWN_HOSTS" > "$KNOWN_HOSTS_TMP"
+        SSH_PORT="${PUBLISH_SSH_PORT:-22}"
+        SSH_CMD="ssh -p $SSH_PORT -i $SSH_KEY_TMP -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$KNOWN_HOSTS_TMP"
+        REMOTE_HOST="${PUBLISH_TARGET%%:*}"
+        REMOTE_ROOT="${PUBLISH_TARGET#*:}"
+        $SSH_CMD "$REMOTE_HOST" "mkdir -p '$REMOTE_ROOT/downloads/android'"
+        rsync -av --delay-updates -e "$SSH_CMD" \
+          "$DIST/$VERSIONED" "$DIST/$LATEST" "$DIST/SHA256SUMS.txt" "$DIST/latest.json" \
+          "$PUBLISH_TARGET/downloads/android/"
+      else
+        echo "PUBLISH_SSH_KEY_B64/PUBLISH_SSH_KNOWN_HOSTS/PUBLISH_TARGET unset: published to GitLab Generic Packages only." >&2
+      fi
+  artifacts:
+    expire_in: 1 week
+    when: on_success
+    paths:
+      - dist/android/SHA256SUMS.txt
+      - dist/android/latest.json

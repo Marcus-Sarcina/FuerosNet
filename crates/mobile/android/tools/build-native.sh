@@ -20,25 +20,37 @@
 set -e
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 CRATES="$(cd "$HERE/../.." && pwd)"
-export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(ls -d "$HOME"/Android/Sdk/ndk/* | sort -V | tail -1)}"
+SDK_ROOT="${ANDROID_HOME:-$HOME/Android/Sdk}"
+export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$(ls -d "$SDK_ROOT"/ndk/* | sort -V | tail -1)}"
 
 FLAVOUR=releasable
 FEATURES=""
-for arg in "$@"; do
-  case "$arg" in
+ABI_FLAGS=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --fieldtest) FLAVOUR=fieldtest; FEATURES="--no-default-features --features fieldtest" ;;
     --releasable) FLAVOUR=releasable; FEATURES="" ;;
-    *) echo "usage: $0 [--releasable|--fieldtest]" >&2; exit 2 ;;
+    --abi)
+      shift
+      [ $# -gt 0 ] || { echo "usage: $0 [--releasable|--fieldtest] [--abi <abi>]..." >&2; exit 2; }
+      ABI_FLAGS="$ABI_FLAGS -t $1"
+      ;;
+    *) echo "usage: $0 [--releasable|--fieldtest] [--abi <abi>]..." >&2; exit 2 ;;
   esac
+  shift
 done
+if [ -z "$ABI_FLAGS" ]; then
+  ABI_FLAGS="-t arm64-v8a -t x86_64"
+fi
 
 # a library left under main/ by an earlier version of this script would be
-# packaged into both flavours beneath the flavour's own
-rm -rf "$HERE/app/src/main/jniLibs"
+# packaged into both flavours beneath the flavour's own; also drop stale ABI
+# directories in the target flavour when narrowing with --abi
+rm -rf "$HERE/app/src/main/jniLibs" "$HERE/app/src/$FLAVOUR/jniLibs"
 
 cd "$CRATES"
 # shellcheck disable=SC2086
-cargo ndk -t arm64-v8a -t x86_64 -o "$HERE/app/src/$FLAVOUR/jniLibs" build -p rhtn-ffi --release $FEATURES
+cargo ndk $ABI_FLAGS -o "$HERE/app/src/$FLAVOUR/jniLibs" build -p rhtn-ffi --release $FEATURES
 cargo build -q -p rhtn-ffi
 cargo run -q -p rhtn-ffi --features cli --bin uniffi-bindgen -- \
   generate --library target/debug/librhtn_ffi.so --language kotlin \
