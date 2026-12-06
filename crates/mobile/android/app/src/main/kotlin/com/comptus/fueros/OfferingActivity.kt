@@ -7,10 +7,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.ArrayAdapter
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.Spinner
 import android.widget.TextView
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -746,12 +744,40 @@ class OfferingActivity : Activity() {
             return
         }
 
-        // 3. Target node picker + collapsible authority/port overrides
-        val nodeLabels = enrolled.map { inst -> "${inst.label} (${hostOf(inst.at).ifEmpty { inst.at }})" }
-        val nodeSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@OfferingActivity, android.R.layout.simple_spinner_dropdown_item, nodeLabels)
-            val pre = targetAt?.let { t -> enrolled.indexOfFirst { it.at == t } } ?: -1
-            if (pre >= 0) setSelection(pre)
+        // 3. Target node picker (resolving live subnet aliases and showing the
+        // default selection immediately) + collapsible authority/port overrides
+        val mySubnets = Gateway.subnets(by)
+        val nodeLabels = enrolled.map { inst ->
+            val host = hostOf(inst.at).ifEmpty { inst.at }
+            val subnetName = when {
+                inst.unassigned -> "Unassigned node"
+                inst.subnet != null -> mySubnets.firstOrNull { it.id.hex() == inst.subnet }
+                    ?.alias?.takeIf { it.isNotBlank() }
+                    ?: inst.label.takeIf { it.isNotBlank() }
+                    ?: "subnet ${inst.subnet.take(8)}…"
+                else -> mySubnets.firstOrNull { it.rank.root }
+                    ?.alias?.takeIf { it.isNotBlank() }
+                    ?: inst.label.takeIf { it.isNotBlank() }
+                    ?: "Your subnet"
+            }
+            "$subnetName ($host)"
+        }
+        var selectedNodeIdx = targetAt
+            ?.let { t -> enrolled.indexOfFirst { it.at == t } }
+            ?.takeIf { it >= 0 }
+            ?: 0
+        lateinit var nodePicker: OperatorUi.PickerControl
+        nodePicker = OperatorUi.PickerControl(this, nodeLabels[selectedNodeIdx]) {
+            if (nodeLabels.size <= 1) return@PickerControl
+            AlertDialog.Builder(this)
+                .setTitle("Install on node")
+                .setSingleChoiceItems(nodeLabels.toTypedArray(), selectedNodeIdx) { dialog, which ->
+                    selectedNodeIdx = which
+                    nodePicker.setText(nodeLabels[which])
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
         val authority = OperatorUi.input(this, hint = "authority", value = shown.authority, mono = true)
         val port = OperatorUi.input(this, hint = "Auto (leave blank to pick free port)", value = shown.port, numeric = true)
@@ -808,7 +834,7 @@ class OfferingActivity : Activity() {
                         setPadding(0, 0, 0, OperatorUi.dp(context, 4))
                     },
                 )
-                addView(nodeSpinner)
+                addView(nodePicker.view)
                 addView(advToggle)
                 addView(advBox)
                 addView(
@@ -824,7 +850,7 @@ class OfferingActivity : Activity() {
 
         body.addView(
             OperatorUi.primaryButton(this, "Continue to confirm", fill = accent) {
-                val chosen = enrolled.getOrNull(nodeSpinner.selectedItemPosition)?.at ?: enrolled.first().at
+                val chosen = enrolled.getOrNull(selectedNodeIdx)?.at ?: enrolled.first().at
                 go(
                     offered,
                     chosen,

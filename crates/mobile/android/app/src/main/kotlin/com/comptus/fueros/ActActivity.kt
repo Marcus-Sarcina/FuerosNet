@@ -1,18 +1,16 @@
 package com.comptus.fueros
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
-import android.widget.Spinner
 import android.widget.TextView
 import uniffi.rhtn_shell.Act
 import uniffi.rhtn_shell.Brings
@@ -206,19 +204,31 @@ class ActActivity : Activity() {
         fields.addView(confirmBtn)
     }
 
-    private fun picker(names: List<String>, start: Int, chose: (Int) -> Unit) =
-        Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@ActActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                names,
-            )
-            setSelection(start.coerceIn(0, (names.size - 1).coerceAtLeast(0)))
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = chose(position)
-                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-            }
+    private fun picker(
+        title: String,
+        names: List<String>,
+        start: Int,
+        chose: (Int) -> Unit,
+    ): OperatorUi.PickerControl {
+        var selected = start.coerceIn(0, (names.size - 1).coerceAtLeast(0))
+        val initial = names.getOrNull(selected).orEmpty()
+        lateinit var control: OperatorUi.PickerControl
+        control = OperatorUi.PickerControl(this, initial) {
+            if (names.isEmpty()) return@PickerControl
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(names.toTypedArray(), selected) { dialog, which ->
+                    selected = which
+                    control.setText(names.getOrNull(which).orEmpty())
+                    chose(which)
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
+        if (names.isNotEmpty()) chose(selected)
+        return control
+    }
 
     private fun day(seconds: Long): String =
         java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(seconds * 1000))
@@ -283,30 +293,58 @@ class ActActivity : Activity() {
             }
             is Drawn.Member -> {
                 val me = Gateway.keyhash(by)?.let { Person(it, Gateway.defaultAlias(by).orEmpty()) }
-                val held = Gateway.contacts(by).map { c ->
-                    Person(Provision.hex(c.keyhash), c.alias.orEmpty())
-                }
-                val list = actMembers(me, held, f.held)
-                box.addView(
-                    picker(list.names, list.start.toInt()) { pos ->
+                if (act?.name == "install" && f.name == "owner") {
+                    // On `install`, the operator's own horizon is the only valid
+                    // owner; lock the field instead of showing a contact picker.
+                    val ownerHex = me?.hex ?: f.held
+                    answers[f.name] = ownerHex
+                    val displayName = me?.name?.takeIf { it.isNotBlank() }?.let { "You ($it) — your horizon" }
+                        ?: "You — your horizon"
+                    box.addView(
+                        TextView(this).apply {
+                            text = displayName
+                            textSize = 14f
+                            typeface = Type.bold
+                            setTextColor(Palette.now.ink)
+                            setPadding(
+                                OperatorUi.dp(context, 12),
+                                OperatorUi.dp(context, 10),
+                                OperatorUi.dp(context, 12),
+                                OperatorUi.dp(context, 10),
+                            )
+                            background = OperatorUi.roundedBg(
+                                fill = Palette.now.ground,
+                                stroke = Palette.now.rule,
+                                radiusPx = OperatorUi.dp(context, 8),
+                                strokePx = OperatorUi.dp(context, 1),
+                            )
+                        },
+                    )
+                } else {
+                    val held = Gateway.contacts(by).map { c ->
+                        Person(Provision.hex(c.keyhash), c.alias.orEmpty())
+                    }
+                    val list = actMembers(me, held, f.held)
+                    val control = picker(f.label, list.names, list.start.toInt()) { pos ->
                         answers[f.name] = list.answers.getOrNull(pos).orEmpty()
-                    },
-                )
+                    }
+                    box.addView(control.view)
+                }
             }
             is Drawn.Expiry -> {
                 val list = actExpiry(f.held, f.held.toLongOrNull()?.let { day(it) })
-                var spinner: Spinner? = null
-                spinner = picker(list.names, list.start.toInt()) { at ->
+                lateinit var control: OperatorUi.PickerControl
+                control = picker(f.label, list.names, list.start.toInt()) { at ->
                     val now = System.currentTimeMillis() / 1000
                     when (val lapsing = actExpiryChosen(at.toUInt(), now, f.held)) {
                         is Lapsing.At -> answers[f.name] = lapsing.seconds
                         is Lapsing.AskForADay -> pickDate { seconds ->
                             answers[f.name] = seconds.toString()
-                            (spinner?.selectedView as? TextView)?.text = actExpiryOn(day(seconds))
+                            control.setText(actExpiryOn(day(seconds)))
                         }
                     }
                 }
-                box.addView(spinner)
+                box.addView(control.view)
             }
             is Drawn.Entry -> box.addView(
                 OperatorUi.input(

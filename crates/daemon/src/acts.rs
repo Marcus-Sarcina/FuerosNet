@@ -331,7 +331,7 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
                 ),
                 p(
                     "port",
-                    "where it listens on this machine's loopback",
+                    "where it listens on this machine's loopback (blank = auto)",
                     Kind::Number {
                         low: 1,
                         high: 65_535,

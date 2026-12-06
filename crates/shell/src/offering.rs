@@ -114,7 +114,12 @@ pub fn shown(o: Offered) -> Shown {
         authority_label: "The authority it answers under, which you can change".into(),
         authority: o.authority.clone(),
         port_label: "Where it listens on that machine's loopback (blank = auto)".into(),
-        port: o.port.map_or_else(String::new, |p| p.to_string()),
+        // Default to blank (auto-allocate free loopback port on the node) even
+        // when the distributor suggests a port such as 7460, so installing a
+        // second package never collides on an already-occupied port; the
+        // distributor's suggestion stays visible in `narration` and the
+        // operator can still override it explicitly.
+        port: String::new(),
         minted: "The resource's identity is minted here and its owner is you. Nothing of either \
                  was in the link."
             .into(),
@@ -218,7 +223,7 @@ mod tests {
              roles = [\"reader\"]"
         );
         assert_eq!(s.authority, "shop.internal");
-        assert_eq!(s.port, "8080");
+        assert_eq!(s.port, "");
         assert_eq!(s.install, "Install it");
         // an offering that suggests no port says so, and leaves the field
         // blank so the node auto-allocates a free loopback port

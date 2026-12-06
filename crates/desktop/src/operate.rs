@@ -169,7 +169,24 @@ fn act_form(a: &Act, resource: Option<&str>, people: &[Person]) -> String {
             Kind::Keyhash => format!(
                 "<label>{label}<input name=\"{name}\" maxlength=\"64\" value=\"{given}\" autocomplete=\"off\" spellcheck=\"false\" class=\"hex\"></label>"
             ),
-            // **a person is chosen, never typed** [author, 2026-11-28]
+            // **a person is chosen, never typed** [author, 2026-11-28].
+            // For `install`'s `owner` parameter, the operator's own horizon is
+            // the only valid owner, so lock the field to `people.first()` (you)
+            // instead of offering a dropdown of contacts.
+            Kind::Member if a.name == "install" && p.name == "owner" => {
+                if let Some(me) = people.first() {
+                    format!(
+                        "<label>{label}<input type=\"hidden\" name=\"{name}\" value=\"{}\">\
+                         <span class=\"fixed-value\">{} — your horizon</span></label>",
+                        escape_html(&me.hex),
+                        escape_html(&me.name),
+                    )
+                } else {
+                    format!(
+                        "<label>{label}<input type=\"hidden\" name=\"{name}\" value=\"\"></label>"
+                    )
+                }
+            }
             Kind::Member => {
                 let options: String = people
                     .iter()
