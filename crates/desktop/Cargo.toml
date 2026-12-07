@@ -27,7 +27,7 @@ fieldtest = ["rhtn-ffi/fieldtest", "wry?/devtools"]
 # container with no desktop libraries at all, build and test everything
 # below the window: `cargo build -p rhtn-desktop --features gui` is the
 # build that opens one.
-gui = ["dep:wry", "dep:tao", "dep:keyring", "dep:gtk"]
+gui = ["dep:wry", "dep:tao", "dep:keyring", "dep:gtk", "dep:webkit2gtk"]
 
 [dependencies]
 serde_json = { workspace = true }
@@ -86,3 +86,4 @@ rhtn-crypto = { path = "../crypto" }
 # nothing new is built
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", optional = true }
+webkit2gtk = { version = "2.0", optional = true }

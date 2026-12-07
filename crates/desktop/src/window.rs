@@ -128,17 +128,29 @@ pub fn builder<'a>(
 /// platform WebKitGTK build so hardening never fails silently.
 #[cfg(target_os = "linux")]
 pub fn harden(view: &wry::WebView, allowed: bool) {
-    use gtk::glib::ObjectExt;
+    use gtk::glib::{ObjectExt, ParamFlags, StaticType};
+    use webkit2gtk::WebViewExt;
     use wry::WebViewExtUnix;
     let wk = view.webview();
-    let settings: gtk::glib::Object = wk.property("settings");
+    // WebKitWebView's `settings` GObject property is construct/write-only, so
+    // `wk.property("settings")` panics; always read it via `WebViewExt::settings`.
+    let Some(settings) = WebViewExt::settings(&wk) else {
+        tracing::warn!(
+            target: "desktop",
+            "webkit webview returned no settings during frame hardening"
+        );
+        return;
+    };
     for (prop, value) in [
         ("enable-webrtc", false),
         ("enable-media-stream", false),
         ("enable-javascript", allowed),
         ("enable-javascript-markup", allowed),
     ] {
-        if settings.has_property(prop, None) {
+        if let Some(pspec) = settings.find_property(prop)
+            && pspec.value_type() == bool::static_type()
+            && pspec.flags().contains(ParamFlags::WRITABLE)
+        {
             settings.set_property(prop, value);
         } else {
             tracing::warn!(
