@@ -1993,10 +1993,11 @@ one that is true.
   compose one — a node or a client that wrote role names of its own would
   be declaring them on the package's behalf. Show the operator what the
   manifest declares before the act, since what they are admitting is what
-  it says. **Then show them that nobody may reach it yet** and offer the
-  grant as the next step (`infra-client-requirements.md` §7, §9.4): a
-  package's roles start bound to nobody, and an operator who has just
-  installed something will otherwise look for why it refuses them.
+  it says. **Then show them that they hold all declared roles while nobody else
+  may reach it yet** and offer granting access to others as the next step
+  (`infra-client-requirements.md` §7, §9.4), and surface direct administration
+  links for every installed package in node options so an operator who leaves
+  that screen can always return to manage or grant access to it.
 - **Offer to seal a package's storage when it is installed, and reopen it
   on every attach**. Offer the choice on the install screen with what it costs:
   **that package — not the instance, and not its other packages — is

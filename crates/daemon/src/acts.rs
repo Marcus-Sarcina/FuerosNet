@@ -304,9 +304,9 @@ pub fn node_acts(acknowledging: bool) -> Vec<Act> {
             // **what sealing costs, said where it is chosen**
             // (`light-client-requirements.md` §10): this package alone,
             // after a restart or a restore, until the operator attaches
-            "The image is fetched and the manifest admitted before it starts, so a refusal \
-             leaves nothing running. Nobody reaches it until a role is granted. Sealed, this \
-             package alone is closed after a restart or a restore from backup until you attach.",
+            "The image is fetched and manifest admitted before starting. You hold all declared \
+             roles; others wait on a grant. Sealed, this package alone stays closed after \
+             restart or restore until you attach.",
             About::Node,
             Brings::HostKey,
             vec![
@@ -707,12 +707,18 @@ pub fn declaration(
                 tier: Tier::Routine,
             }));
         }
-        per.push(serde_json::json!({
+        let mut entry = serde_json::json!({
             "resource": view.resource.iter().map(|b| format!("{b:02x}")).collect::<String>(),
             "authority": view.authority,
             "installed": installed,
             "acts": theirs,
-        }));
+        });
+        if let Some(name) = view.name.as_deref().filter(|n| !n.is_empty())
+            && let Some(obj) = entry.as_object_mut()
+        {
+            obj.insert("name".into(), serde_json::Value::String(name.to_string()));
+        }
+        per.push(entry);
     }
     acts.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     serde_json::json!({

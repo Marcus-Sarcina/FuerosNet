@@ -1,6 +1,6 @@
 # Unsigned message families (`wire-format.md` §§6–11)
 
-Generated against `wire-format.md` `69c7aa3425323856…`, `network-design.md` `5e860aac4caba1da…` and `light-client-requirements.md` `d0b3c3c1c46b24c4…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
+Generated against `wire-format.md` `69c7aa3425323856…`, `network-design.md` `5e860aac4caba1da…` and `light-client-requirements.md` `f00edd00da02868c…` (full hashes, producer and output hashes in `tools/spec-pins.json`). The design wins on any disagreement; a change to any pinned document stales these vectors.
 
 **Canonical. Spec-derived, reproduced by the independent harness.** Canonical bar 9:
 one positive known-answer encoding per framed message family. Framing is

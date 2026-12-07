@@ -2,7 +2,7 @@
  "specs": {
   "wire-format.md": "69c7aa3425323856432d7ef3e0f20171839ed9ccafded83915f1a021efb61260",
   "network-design.md": "5e860aac4caba1daf32418c4f4f5fdc6776a74296e90c1973d32c435c1e416b3",
-  "light-client-requirements.md": "d0b3c3c1c46b24c4221a16377261a478fdb3d78cc332667fc96dd977fa0e84a6"
+  "light-client-requirements.md": "f00edd00da02868c6347265f52c7d3e7247917bcffc7fe06e5915c2b7d952749"
  },
  "generator": "360254db884610ca4c2f219ab5c615f5cbf9f5ced250c0621db29b07a903af2a",
  "verifier": "026c0c8d3965b87e46fb63eda834f6802e789a6fcc10a237af1f5651967706de",
@@ -11,14 +11,14 @@
   "cryptography": "41.0.7"
  },
  "outputs": {
-  "keys.md": "a8380664a2c6ca9b51d9d6741fa61b39675a6dbbf4a83b105829c3b696aac08f",
-  "primitives.md": "b19580a70fba0faf981d31e438a02f562124a7e9d36e77f59c04d6deb6760c81",
-  "transactions.md": "f777b8cab0748202c0c65a0ce0df2c33545ec2ae02b0d68960f24a7d2ae9f066",
-  "records.md": "c7e6016484cd6ee188338b74abaf85908f2d465f87eb1b043f3df67a97b31afd",
-  "verifier-selection.md": "8ff9edb61ded8800a23f07de23e98610c42422157c7b684a7ad9db99b9558e93",
-  "messages.md": "018cc377b6ae7e0fae9d59e0f37677320a8cee8bfddeac9f9b35fd1944e453ab",
-  "local-interfaces.md": "53d504a4d860a715c755ccbec4b1f82daf5e397630f1382a15832c7baffb7e6d",
-  "corpus.json": "bd628ae878638d508beee76088dffae23bbbc748ecb71a0333d1508a4f35b840",
+  "keys.md": "ae6b58282cdc2d135851e0a2b24eddedaeeda5934fb6716fe76328dd13091bf6",
+  "primitives.md": "5bf81cd0796998c8f25cec54c278be98575a8445d2a3db9bd5f702d9c6501c8c",
+  "transactions.md": "73e46cf67f9b4b85e6c610eb30689f3cd4379859223ed1818c04dba4c4de5292",
+  "records.md": "298dd5681e2a3aadae6de278f061158a3bebb8943bf255dfb577fc4bbe891045",
+  "verifier-selection.md": "5ac717f78c97653300c8d402fe68d5c438e9c7699dd71c3272a2a19604d32b1c",
+  "messages.md": "37ef55fae822065ef7b0a651b1a66dd861c0f22a4ff9876c37bc042038015000",
+  "local-interfaces.md": "90d4ea15e78ab40becfb002b8eb39400b58de52aa90d8f7803979742bec7587c",
+  "corpus.json": "ac728dc50631d741ced2e9770ddfb9ee08b7de43477ddc23a57b09c7bf5242fc",
   "README.md": "77ca0c9401fa0c014f43c951b97c52b584467e26c67ad79845c0bb8eee07441c",
   "negative-vectors.md": "8166399bbf5d42e4a85869a9f69cdf9731c37da42bd058e83ea6f7e87facb914"
  }

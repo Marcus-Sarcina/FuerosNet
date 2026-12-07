@@ -430,7 +430,7 @@ class ActActivity : Activity() {
                 if (said.isSuccess) {
                     val raw = said.getOrThrow().trim()
                     val plainDone = if (a.name.contains("install")) {
-                        "Package installed. Choose who may access it below."
+                        "Package installed. You hold all declared roles; choose who else may access it below."
                     } else {
                         "${a.label} completed."
                     }

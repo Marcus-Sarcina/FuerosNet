@@ -890,6 +890,8 @@ pub struct ResourceView {
     pub owner: Keyhash,
     /// The authority its backend is addressed by.
     pub authority: String,
+    /// The friendly display name set at install time, if any.
+    pub name: Option<String>,
     /// Whether this node runs the backend or brokers to one elsewhere:
     /// §10.6 has the two shown apart, since they expose a subordinate to
     /// different parties.
@@ -1483,6 +1485,7 @@ mod tab_tests {
         let view = |byte: u8, auth: &str| ResourceView {
             resource: [byte; 32],
             authority: auth.into(),
+            name: None,
             owner: [0; 32],
             hosted: true,
             roles: vec![],

@@ -945,21 +945,62 @@ impl Surface {
             port = want.port,
             "daemon.lifecycle"
         );
-        // **what reaches it, as the table holds it now**: none on a first
-        // install, and on a second, the grants it kept
-        let kept = self
-            .acting()
-            .map(|node| {
-                node.view
-                    .lock()
-                    .unwrap()
+        // **the installing operator always holds all declared roles**
+        // (`infra-client-requirements.md` §9.4, `light-client-requirements.md` §10):
+        // ensure a permanent named grant for `want.owner` covering every
+        // declared role is persisted and materialised immediately, so hitting
+        // Back on the post-install screen never locks the operator out. On an
+        // upgrade the existing owner grant is updated in place to match any
+        // newly declared roles, while all other grants are kept untouched.
+        let total_grants = if let Ok(node) = self.acting() {
+            let mut view = node.view.lock().unwrap();
+            let declared = view
+                .resources
+                .binding(&want.resource)
+                .map(|b| b.declared.roles.clone())
+                .unwrap_or_default();
+            let was = view.resources.grants_for(&want.resource).to_vec();
+            let mut grants = was.clone();
+            let is_owner_grant = |g: &Grant| {
+                g.until.is_none() && g.clauses.as_slice() == [Clause::Named { who: want.owner }]
+            };
+            if let Some(existing) = grants.iter_mut().find(|g| is_owner_grant(g)) {
+                existing.roles = declared;
+            } else {
+                grants.insert(
+                    0,
+                    Grant {
+                        roles: declared,
+                        clauses: vec![Clause::Named { who: want.owner }],
+                        until: None,
+                    },
+                );
+            }
+            if grants != was
+                && view
                     .resources
-                    .grants_for(&want.resource)
-                    .len()
-            })
-            .unwrap_or(0);
-        let reach = match kept {
+                    .set_grants(want.resource, grants.clone())
+                    .is_ok()
+            {
+                if let Some(dir) = self.grants.as_deref()
+                    && let Err(e) = crate::grants::write_for(dir, &want.resource, &grants)
+                {
+                    tracing::warn!(
+                        target: "daemon",
+                        resource = %hex(&want.resource),
+                        error = %e,
+                        "daemon.install.owner_grant_persist_failed"
+                    );
+                }
+                view.expand_grants();
+            }
+            view.resources.grants_for(&want.resource).len()
+        } else {
+            0
+        };
+        let reach = match total_grants {
             0 => "grants none\nnext nobody may reach it until a role is granted on it".to_string(),
+            1 => "grants owner\nnext you hold all declared roles; nobody else may reach it until a role is granted on it".to_string(),
             n => format!("grants {n}, kept from before"),
         };
         (
@@ -1570,10 +1611,19 @@ impl Surface {
     /// authority on what a grant may say; if the file cannot be written
     /// the table is put back and the act fails, so the two never disagree
     /// about who may reach this resource.
+    /// Whether `resource` was installed by this node's operator through the
+    /// administration surface (as opposed to hand-written in the hosting file).
+    fn is_installed_package(&self, resource: &[u8; 32]) -> bool {
+        self.hosting
+            .as_ref()
+            .and_then(|(p, _)| crate::packages::read(p).ok())
+            .is_some_and(|ps| ps.iter().any(|p| p.resource == *resource))
+    }
+
     fn amend(
         &self,
         resource: &str,
-        change: impl FnOnce(&mut Vec<Grant>, &Manifest, u64) -> Result<String, String>,
+        change: impl FnOnce(&mut Vec<Grant>, &Manifest, [u8; 32], bool, u64) -> Result<String, String>,
     ) -> (u16, String) {
         let Ok(node) = self.acting() else {
             return (409, "this node is not serving yet\n".into());
@@ -1592,8 +1642,13 @@ impl Surface {
         else {
             return (400, "a resource is 64 lower-case hex digits\n".into());
         };
+        let installed = self.is_installed_package(&res);
         let mut view = node.view.lock().unwrap();
-        let Some(declared) = view.resources.binding(&res).map(|b| b.declared.clone()) else {
+        let Some((declared, owner)) = view
+            .resources
+            .binding(&res)
+            .map(|b| (b.declared.clone(), b.owner))
+        else {
             return (
                 404,
                 "no resource is bound here under that identity\n".into(),
@@ -1601,7 +1656,7 @@ impl Surface {
         };
         let was: Vec<Grant> = view.resources.grants_for(&res).to_vec();
         let mut now = was.clone();
-        let said = match change(&mut now, &declared, view.now()) {
+        let said = match change(&mut now, &declared, owner, installed, view.now()) {
             Ok(s) => s,
             Err(e) => return (400, format!("{e}\n")),
         };
@@ -1844,7 +1899,7 @@ impl Surface {
     /// already past is refused here, at configuration time (§10.2).
     fn grant_add(&self, body: &[u8]) -> (u16, String) {
         let f = form(body);
-        self.amend(field(&f, "resource"), |grants, _, now| {
+        self.amend(field(&f, "resource"), |grants, _, _, _, now| {
             // a checkbox per declared role, so several arrive under one
             // name; a comma-separated value is read the same way, since
             // an operator reaching this route by hand will write one
@@ -1891,13 +1946,23 @@ impl Surface {
     /// tier] with [trust above threshold]".
     fn grant_narrow(&self, body: &[u8]) -> (u16, String) {
         let f = form(body);
-        self.amend(field(&f, "resource"), |grants, _, _| {
-            let at = grant_named(grants, field(&f, "grant"))?;
-            let g = grants.get_mut(at).ok_or("no such grant")?;
-            g.clauses
-                .push(Clause::read(field(&f, "of"), Some(clause_value(&f)))?);
-            Ok(format!("narrowed to {g}"))
-        })
+        self.amend(
+            field(&f, "resource"),
+            |grants, declared, owner, installed, _| {
+                let at = grant_named(grants, field(&f, "grant"))?;
+                if installed && is_sole_owner_superadmin(grants, at, owner, &declared.roles) {
+                    return Err(
+                        "the installing operator always holds all declared roles on an installed \
+                         package; narrow grants for other members instead"
+                            .into(),
+                    );
+                }
+                let g = grants.get_mut(at).ok_or("no such grant")?;
+                g.clauses
+                    .push(Clause::read(field(&f, "of"), Some(clause_value(&f)))?);
+                Ok(format!("narrowed to {g}"))
+            },
+        )
     }
 
     /// Withdraw a grant. §10.5 ends the sessions the rows it wrote were
@@ -1905,17 +1970,27 @@ impl Surface {
     /// it.
     fn grant_drop(&self, body: &[u8]) -> (u16, String) {
         let f = form(body);
-        self.amend(field(&f, "resource"), |grants, _, _| {
-            let at = grant_named(grants, field(&f, "grant"))?;
-            Ok(format!("withdrew {}", grants.remove(at)))
-        })
+        self.amend(
+            field(&f, "resource"),
+            |grants, declared, owner, installed, _| {
+                let at = grant_named(grants, field(&f, "grant"))?;
+                if installed && is_sole_owner_superadmin(grants, at, owner, &declared.roles) {
+                    return Err(
+                        "the installing operator always holds all declared roles on an installed \
+                         package; remove the package to revoke access"
+                            .into(),
+                    );
+                }
+                Ok(format!("withdrew {}", grants.remove(at)))
+            },
+        )
     }
 
     /// Take a grant the package shipped (§10.4), which is the one-click
     /// choice — and it is the operator's click, not the author's.
     fn grant_template(&self, body: &[u8]) -> (u16, String) {
         let f = form(body);
-        self.amend(field(&f, "resource"), |grants, declared, _| {
+        self.amend(field(&f, "resource"), |grants, declared, _, _, _| {
             let name = field(&f, "name");
             let t = declared
                 .templates
@@ -2544,6 +2619,7 @@ fn resource_views(
                 resource,
                 owner: b.owner,
                 authority: b.authority.clone(),
+                name: b.name.clone(),
                 hosted: b.backend.is_some(),
                 roles: g.role_bindings(&resource),
                 grants: g
@@ -2610,6 +2686,32 @@ fn resource_views(
             })
         })
         .collect()
+}
+
+/// Whether removing or narrowing `grants[index]` would remove the sole
+/// permanent grant giving `owner` all `declared` roles on a package they
+/// installed.
+fn is_sole_owner_superadmin(
+    grants: &[Grant],
+    index: usize,
+    owner: [u8; 32],
+    declared: &BTreeSet<String>,
+) -> bool {
+    let covers_owner = |g: &Grant| {
+        g.until.is_none()
+            && declared.is_subset(&g.roles)
+            && (g.clauses.is_empty() || g.clauses.as_slice() == [Clause::Named { who: owner }])
+    };
+    let Some(target) = grants.get(index) else {
+        return false;
+    };
+    if !covers_owner(target) {
+        return false;
+    }
+    !grants
+        .iter()
+        .enumerate()
+        .any(|(i, g)| i != index && covers_owner(g))
 }
 
 /// **The restricted key an install carries**, as the operator's client

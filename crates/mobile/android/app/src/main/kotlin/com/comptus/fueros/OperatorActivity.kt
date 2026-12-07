@@ -49,6 +49,7 @@ class OperatorActivity : Activity() {
     private lateinit var open: TextView
     private var pageAt: String? = null
     private var composing = false
+    private var resumedOnce = false
     private var pendingScript: String? = null
     private var pendingScriptProgress: OperatorUi.ExpandableProgress? = null
 
@@ -214,6 +215,14 @@ class OperatorActivity : Activity() {
         drawInstances()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (resumedOnce && !isFinishing) {
+            drawInstances()
+        }
+        resumedOnce = true
+    }
+
     private fun drawInstances() {
         roll.removeAllViews()
         val allHeld = instances()
@@ -336,6 +345,10 @@ class OperatorActivity : Activity() {
             },
         )
 
+        if (!isStalled && savedToken == null && i.at.isNotEmpty()) {
+            addInstalledPackagesSection(card, i, accent)
+        }
+
         if (i.remoteId.isNotEmpty() && isStalled) {
             card.addView(
                 OperatorUi.secondaryButton(this, "Retry boot & enroll") { btn ->
@@ -385,6 +398,166 @@ class OperatorActivity : Activity() {
             )
         }
         return card
+    }
+
+    /**
+     * Load and render direct admin links for every resource package hosted on
+     * instance [i], so the operator can always open any package's admin page
+     * or permission grants directly from Node options.
+     */
+    private fun addInstalledPackagesSection(card: LinearLayout, i: Instance, accent: Int) {
+        val ctx = this
+        card.addView(OperatorUi.divider(ctx, verticalMarginDp = 10))
+        card.addView(
+            TextView(ctx).apply {
+                text = "Installed packages"
+                textSize = 13f
+                typeface = Type.bold
+                setTextColor(Palette.now.ink)
+                setPadding(0, 0, 0, OperatorUi.dp(ctx, 4))
+            },
+        )
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(
+                TextView(ctx).apply {
+                    text = "Loading installed packages…"
+                    textSize = 12.5f
+                    setTextColor(Palette.now.sub)
+                    setPadding(0, OperatorUi.dp(ctx, 2), 0, OperatorUi.dp(ctx, 4))
+                },
+            )
+        }
+        card.addView(box)
+
+        Thread {
+            val actsRes = Provision.exchange(by, i.at, "GET", "/node/acts", null)
+            val pkgsRes = if (actsRes.isFailure) {
+                Provision.exchange(by, i.at, "GET", "/node/packages", null)
+            } else {
+                Result.failure(IllegalStateException("unused"))
+            }
+            val reachable = actsRes.isSuccess || pkgsRes.isSuccess
+            val hosted = if (reachable) {
+                OperatorStore.parseHostedPackages(
+                    actsJson = actsRes.getOrNull(),
+                    packagesText = pkgsRes.getOrNull(),
+                )
+            } else {
+                emptyList()
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                box.removeAllViews()
+                if (!reachable) {
+                    box.addView(
+                        TextView(ctx).apply {
+                            text = "Could not reach node to list installed packages."
+                            textSize = 12.5f
+                            setTextColor(Palette.now.sub)
+                        },
+                    )
+                    return@runOnUiThread
+                }
+                if (hosted.isEmpty()) {
+                    box.addView(
+                        TextView(ctx).apply {
+                            text = "No resource packages installed yet."
+                            textSize = 12.5f
+                            setTextColor(Palette.now.sub)
+                        },
+                    )
+                    return@runOnUiThread
+                }
+                hosted.forEach { pkg ->
+                    val row = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(
+                            OperatorUi.dp(ctx, 10),
+                            OperatorUi.dp(ctx, 8),
+                            OperatorUi.dp(ctx, 10),
+                            OperatorUi.dp(ctx, 8),
+                        )
+                        background = OperatorUi.roundedBg(
+                            fill = Palette.now.ground,
+                            stroke = Palette.now.rule,
+                            radiusPx = OperatorUi.dp(ctx, 8),
+                            strokePx = OperatorUi.dp(ctx, 1),
+                        )
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        ).apply {
+                            topMargin = OperatorUi.dp(ctx, 6)
+                        }
+                    }
+                    row.addView(
+                        TextView(ctx).apply {
+                            text = pkg.displayName()
+                            textSize = 14.5f
+                            typeface = Type.bold
+                            setTextColor(Palette.now.ink)
+                        },
+                    )
+                    val subtitle = buildString {
+                        if (pkg.name.isNotBlank() && pkg.authority.isNotBlank() && pkg.name != pkg.authority) {
+                            append(pkg.authority)
+                            append(" · ")
+                        }
+                        append(pkg.resource.take(12))
+                        append("…")
+                    }
+                    row.addView(
+                        TextView(ctx).apply {
+                            text = subtitle
+                            textSize = 11.5f
+                            typeface = Type.mono
+                            setTextColor(Palette.now.sub)
+                            setPadding(0, OperatorUi.dp(ctx, 2), 0, OperatorUi.dp(ctx, 6))
+                        },
+                    )
+                    val actions = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                    }
+                    actions.addView(
+                        OperatorUi.secondaryButton(ctx, "Admin page") {
+                            startActivity(
+                                Intent(this@OperatorActivity, NodePageActivity::class.java)
+                                    .putExtra("by", by)
+                                    .putExtra("at", i.at)
+                                    .putExtra(NodePageActivity.EXTRA_PATH, "/?resource=${pkg.resource}"),
+                            )
+                        }.apply {
+                            setTextColor(accent)
+                            layoutParams = LinearLayout.LayoutParams(
+                                0,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                1f,
+                            ).apply { marginEnd = OperatorUi.dp(ctx, 6) }
+                        },
+                    )
+                    actions.addView(
+                        OperatorUi.secondaryButton(ctx, "Permissions") {
+                            startActivity(
+                                Intent(this@OperatorActivity, ActActivity::class.java)
+                                    .putExtra("by", by)
+                                    .putExtra("at", i.at)
+                                    .putExtra("act", "grant")
+                                    .putExtra("query", "resource=${pkg.resource}"),
+                            )
+                        }.apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                0,
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                1f,
+                            )
+                        },
+                    )
+                    row.addView(actions)
+                    box.addView(row)
+                }
+            }
+        }.start()
     }
 
     private fun addAssignControls(container: LinearLayout, i: Instance, to: List<Meet.Scope>, accent: Int) {

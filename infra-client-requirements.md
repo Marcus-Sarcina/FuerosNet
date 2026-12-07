@@ -1202,10 +1202,14 @@ who has opened nothing (`light-client-requirements.md` §8), so nothing of
 the package may run to badge it; the icon is yours once delivered, as a
 desktop's launcher icon is the desktop's.
 
-Who may reach it afterwards: nobody. §7 has a package's roles start
-bound to nobody, and that is where an install leaves them. Say so in the
-answer, because an operator who has just installed something will otherwise
-look for why it refuses them.
+Who may reach it afterwards: the installing operator alone, holding every role
+the package declared. Write and persist a standing grant naming the resource's
+owner for all declared roles at installation (and keep those roles current on an
+upgrade), and refuse to withdraw or narrow that sole standing owner grant while
+the package remains installed. Nobody else may reach it until a role is granted,
+and say so in the answer so the operator knows they already hold full access
+while others wait on a grant. A resource written by hand into the hosting file
+with no grants still starts with its roles bound to nobody (§7).
 
 The hosting file has two owners from here on. The lines your operator
 wrote by hand are theirs and you never touch them; the entries you

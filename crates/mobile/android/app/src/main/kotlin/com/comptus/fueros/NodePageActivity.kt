@@ -26,6 +26,11 @@ import uniffi.rhtn_shell.hostOf
  * storage, single origin, and every act link bounces natively to [ActActivity].
  */
 class NodePageActivity : Activity() {
+    companion object {
+        /** Optional path (and query) on the node's own page, e.g. `/?resource=<hex>`. */
+        const val EXTRA_PATH = "path"
+    }
+
     private lateinit var by: String
     private var at: String = ""
     private var origin: String = ""
@@ -54,7 +59,10 @@ class NodePageActivity : Activity() {
         }
         this.at = target
         this.origin = "http://$target"
-        this.currentUrl = "$origin/"
+        val initialPath = intent.getStringExtra(EXTRA_PATH)
+            ?.takeIf { it.startsWith("/") && !it.startsWith("//") }
+            ?: "/"
+        this.currentUrl = "$origin$initialPath"
 
         val label = OperatorStore.instances(this, by)
             .firstOrNull { it.at == target }
@@ -268,7 +276,7 @@ class NodePageActivity : Activity() {
                     )
                 }
             },
-        ) { if (!destroyed) go(framed, origin, "$origin/") }
+        ) { if (!destroyed) go(framed, origin, currentUrl) }
     }
 
     private fun go(view: WebView, origin: String, url: String) {

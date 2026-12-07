@@ -1489,9 +1489,39 @@ fn a_package_is_installed_on_the_hosts_shell_and_the_node_then_hosts_it() {
     assert!(said.starts_with("HTTP/1.1 200"), "{said}");
     assert_eq!(field(&said, "installed").as_deref(), Some(&resource[..]));
     assert_eq!(field(&said, "address").as_deref(), Some("127.0.0.1:37460"));
-    // **no grant**: §7 has a package's roles start bound to nobody, and
-    // the answer says so rather than leaving the operator to find out
-    assert_eq!(field(&said, "grants").as_deref(), Some("none"));
+    // **installing operator auto-grant**: the installing operator always
+    // receives all declared roles automatically and persistently, while
+    // nobody else may reach it until granted
+    assert_eq!(field(&said, "grants").as_deref(), Some("owner"), "{said}");
+    let grants_file = l.dir.join("grants").join(format!("{resource}.toml"));
+    let persisted = std::fs::read_to_string(&grants_file)
+        .expect("the owner's standing grant is written to the grants directory");
+    assert!(persisted.contains("reader"), "{persisted}");
+    assert!(persisted.contains(&owner), "{persisted}");
+    let res_page = ask(at, &format!("GET /?resource={resource} HTTP/1.1"), b"");
+    assert!(
+        res_page.contains(&format!("{owner}  connect, reader")),
+        "owner immediately holds a materialised row with all declared roles: {res_page}"
+    );
+    // attempting to drop or narrow the sole standing owner grant on an
+    // installed package is refused so the operator cannot lock themselves out
+    let owner_grant_words = format!("reader to the node {}", &owner[..8]);
+    let drop_owner = ask(
+        at,
+        "POST /node/grant/drop HTTP/1.1",
+        format!("resource={resource}&grant={}", words(&owner_grant_words)).as_bytes(),
+    );
+    assert_eq!(400, status(&drop_owner), "{drop_owner}");
+    let narrow_owner = ask(
+        at,
+        "POST /node/grant/narrow HTTP/1.1",
+        format!(
+            "resource={resource}&grant={}&of=clients",
+            words(&owner_grant_words)
+        )
+        .as_bytes(),
+    );
+    assert_eq!(400, status(&narrow_owner), "{narrow_owner}");
 
     // **the host was asked for the image before anything was written,
     // and for the package afterwards**
@@ -1571,10 +1601,27 @@ fn a_package_is_installed_on_the_hosts_shell_and_the_node_then_hosts_it() {
             &owner,
             image2,
             37460,
-            "roles = [\"reader\"]\n[budget]\nblock_bytes = 4096\n",
+            "roles = [\"reader\", \"writer\"]\n[budget]\nblock_bytes = 4096\n",
         ),
     );
     assert!(again.starts_with("HTTP/1.1 200"), "{again}");
+    // upgrading a package with newly declared roles updates the owner's grant
+    // in place rather than duplicating it
+    assert_eq!(field(&again, "grants").as_deref(), Some("owner"), "{again}");
+    let upgraded_page = ask(at, &format!("GET /?resource={resource} HTTP/1.1"), b"");
+    assert!(
+        upgraded_page.contains(&format!("{owner}  connect, reader, writer")),
+        "owner automatically receives newly declared roles on upgrade: {upgraded_page}"
+    );
+    // once another grant is added, a later install keeps all of them
+    assert_eq!(
+        200,
+        status(&ask(
+            at,
+            "POST /node/grant HTTP/1.1",
+            format!("resource={resource}&roles=reader&of=everyone").as_bytes(),
+        ))
+    );
     assert_eq!(
         field(&again, "block").as_deref(),
         Some("/rhtn-block, mounted by the host at 4096 bytes"),
@@ -1760,7 +1807,7 @@ fn an_installed_packages_relationships_are_set_and_withdrawn_from_the_operators_
     assert!(again.starts_with("HTTP/1.1 200"), "{again}");
     assert_eq!(
         field(&again, "grants").as_deref(),
-        Some("1, kept from before"),
+        Some("2, kept from before"),
         "{again}"
     );
     assert!(plane().contains(&format!("\"patron\":\"{patron}\"")));

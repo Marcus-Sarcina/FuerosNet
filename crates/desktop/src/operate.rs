@@ -317,8 +317,11 @@ pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
         body.push_str("</section>\n");
         for h in &d.resources {
             body.push_str(&format!(
-                "<section><h2>{}</h2>\n<p class=\"sub hex\">{}{}</p>\n",
+                "<section><div class=\"inline-row\"><h2 style=\"margin:0;flex:1\">{}</h2>\
+                 <button type=\"button\" data-own-resource=\"{}\">Open admin page</button></div>\n\
+                 <p class=\"sub hex\">{}{}</p>\n",
                 escape_html(&h.authority),
+                escape_html(&h.resource),
                 escape_html(&h.resource),
                 if h.installed {
                     ""
@@ -662,6 +665,9 @@ document.addEventListener('submit', e => {
   post({ act: f.dataset.act, resource: f.dataset.resource || null, fields });
 });
 document.getElementById('own').addEventListener('click', () => post({ act: 'own-page' }));
+for (const btn of document.querySelectorAll('[data-own-resource]')) {
+  btn.addEventListener('click', () => post({ act: 'resource-page', resource: btn.dataset.ownResource }));
+}
 const offered = document.getElementById('offered');
 if (offered) offered.addEventListener('click', () => {
   const text = document.getElementById('offering').value.trim();
@@ -689,6 +695,8 @@ pub enum Asked {
     StoreFetch(String),
     /// Open the instance's own page.
     OwnPage,
+    /// Open one hosted resource's tab on the instance's own page.
+    ResourcePage(String),
 }
 
 /// Read one message the operator window sent.
@@ -701,6 +709,13 @@ pub fn asked(message: &str) -> Result<Asked, String> {
         .ok_or("`act` is missing")?;
     match act {
         "own-page" => Ok(Asked::OwnPage),
+        "resource-page" => Ok(Asked::ResourcePage(
+            v.get("resource")
+                .and_then(|x| x.as_str())
+                .filter(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or("`resource` is missing")?
+                .to_string(),
+        )),
         "offering" => Ok(Asked::Offering(
             v.get("text")
                 .and_then(|x| x.as_str())
@@ -1167,6 +1182,11 @@ mod tests {
     fn the_window_says_what_it_was_asked() {
         assert_eq!(asked(r#"{"act":"own-page"}"#).unwrap(), Asked::OwnPage);
         assert_eq!(
+            asked(r#"{"act":"resource-page","resource":"ab"}"#).unwrap(),
+            Asked::ResourcePage("ab".into())
+        );
+        assert!(asked(r#"{"act":"resource-page","resource":"../bad"}"#).is_err());
+        assert_eq!(
             asked(r#"{"act":"offering","text":"fueros://x"}"#).unwrap(),
             Asked::Offering("fueros://x".into())
         );
@@ -1188,13 +1208,21 @@ mod tests {
         );
         assert_eq!(machine(&["nonsense".into()]), None);
         assert!(said_script("grant", Some("ab"), true, "granted \"x\"").contains("\\\"x\\\""));
-        // **an install that leaves nothing granted says so in a line of
-        // its own**, which is what the grant is offered on
+        // **an install that grants only the operator (or nothing on older nodes)
+        // says so in a line of its own**, which is what the grant is offered on
         assert!(ungranted(
             "installed ab\ngrants none\nnext nobody may reach it until a role is granted on it"
         ));
+        assert!(ungranted(
+            "installed ab\ngrants owner\nnext you hold all declared roles; nobody else may reach it until a role is granted on it"
+        ));
         assert!(!ungranted("installed ab\ngrants 2, kept from before"));
         assert!(!ungranted("the manifest grants none of them"));
+        let p = page("GXV's node", &read(DECLARED).unwrap(), &[]);
+        assert!(
+            p.contains("data-own-resource=\"ab\""),
+            "every hosted resource section links directly to its admin page"
+        );
         assert!(
             fill_script("install", None, &[("name".into(), "Ledger".into())])
                 .starts_with("fill(\"install\", null")

@@ -404,7 +404,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             w.set_focus();
                             return;
                         }
-                        match open_own_page(target, &o.surface, id, worker.clone()) {
+                        match open_own_page(target, &o.surface, id, worker.clone(), "/") {
+                            Ok(own) => o.own = Some(own),
+                            Err(e) => {
+                                let _ = o.view.evaluate_script(&operate::said_script(
+                                    "offering",
+                                    None,
+                                    false,
+                                    &format!("its page did not open: {e}"),
+                                ));
+                            }
+                        }
+                    }
+                    Ok(operate::Asked::ResourcePage(resource)) => {
+                        let path = format!("/?resource={resource}");
+                        if let Some((w, view)) = &o.own {
+                            let _ = view.load_url(&format!("{}{path}", operate::PAGE_ORIGIN));
+                            w.set_focus();
+                            return;
+                        }
+                        match open_own_page(target, &o.surface, id, worker.clone(), &path) {
                             Ok(own) => o.own = Some(own),
                             Err(e) => {
                                 let _ = o.view.evaluate_script(&operate::said_script(
@@ -3053,6 +3072,7 @@ fn open_own_page(
     surface: &Arc<operate::Surface>,
     operator: tao::window::WindowId,
     back: EventLoopProxy<Said>,
+    initial_path: &str,
 ) -> Result<(tao::window::Window, wry::WebView), Box<dyn std::error::Error>> {
     let w = WindowBuilder::new()
         .with_title("The node's own page")
@@ -3110,7 +3130,7 @@ fn open_own_page(
             }))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
             .with_download_started_handler(|_, _| false)
-            .with_url(format!("{}/", operate::PAGE_ORIGIN)),
+            .with_url(format!("{}{initial_path}", operate::PAGE_ORIGIN)),
         &w,
     )?;
     // Apply the same WebKitGTK engine-level hardening (WebRTC, media streams,

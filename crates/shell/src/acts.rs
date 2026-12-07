@@ -924,15 +924,20 @@ pub fn opened(declaration: String, name: String, query: Option<String>, at: Stri
 
 // ------------------------------------------------------------ after asking
 
-/// **Whether an answer says nothing is granted on what was installed**: a
-/// line of its own reading `grants none`, and no other mention of it.
+/// **Whether an answer says nobody else is granted on what was installed**: a
+/// line of its own reading `grants owner` (installing operator holds all
+/// declared roles; nobody else yet) or `grants none` (older nodes), and no
+/// other mention of it.
 pub fn ungranted(answer: Option<&str>) -> bool {
-    answer.is_some_and(|a| a.split(['\n', '\r']).any(|l| l.trim() == "grants none"))
+    answer.is_some_and(|a| {
+        a.split(['\n', '\r'])
+            .any(|l| matches!(l.trim(), "grants none" | "grants owner"))
+    })
 }
 
 /// **What is offered next after an act was answered**
 /// (`light-client-requirements.md` §10): the grant, on the resource just
-/// installed, where the instance said nobody may reach it yet.
+/// installed, where the instance said nobody else may reach it yet.
 #[cfg_attr(feature = "ffi", uniffi::export(name = "act_next"))]
 pub fn next(answer: Option<String>, resource: String) -> Option<Bounced> {
     (ungranted(answer.as_deref()) && !resource.is_empty()).then(|| Bounced {
@@ -1381,10 +1386,20 @@ mod tests {
         assert!(ungranted(Some(
             "installed ab\ngrants none\nnext nobody may reach it until a role is granted on it"
         )));
+        assert!(ungranted(Some(
+            "installed ab\ngrants owner\nnext you hold all declared roles; nobody else may reach it until a role is granted on it"
+        )));
         assert!(!ungranted(Some("installed ab\ngrants 2, kept from before")));
         assert!(!ungranted(Some("the manifest grants none of them")));
         assert!(!ungranted(None));
         // and the grant is what is offered next, on that resource
+        assert_eq!(
+            next(Some("installed ab\ngrants owner".into()), "ab".into()),
+            Some(Bounced {
+                name: "grant".into(),
+                query: Some("resource=ab".into())
+            })
+        );
         assert_eq!(
             next(Some("installed ab\ngrants none".into()), "ab".into()),
             Some(Bounced {

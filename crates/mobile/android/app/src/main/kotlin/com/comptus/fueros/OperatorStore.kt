@@ -354,4 +354,187 @@ object OperatorStore {
         }
         return taken to (real - taken.toSet())
     }
+
+    /** A resource package hosted on an operator's node, surfaced for direct admin links. */
+    data class HostedPackage(
+        val resource: String,
+        val authority: String,
+        val name: String = "",
+        val installed: Boolean = true,
+    ) {
+        fun displayName(): String = name.ifBlank { authority.ifBlank { resource.take(12) } }
+    }
+
+    /**
+     * Parse hosted resource packages from `GET /node/acts` JSON (preferred,
+     * includes display name and hand-configured resources) or fall back to
+     * `GET /node/packages` plain text. Pure Kotlin so JVM tests hold it.
+     */
+    fun parseHostedPackages(actsJson: String? = null, packagesText: String? = null): List<HostedPackage> {
+        val fromActs = actsJson?.let { parseActsResources(it) }.orEmpty()
+        if (fromActs.isNotEmpty()) return fromActs
+        return packagesText?.let { parsePackagesList(it) }.orEmpty()
+    }
+
+    /** Parse `package <64-hex> <container> <image> <addr> <authority>` lines from `GET /node/packages`. */
+    fun parsePackagesList(text: String): List<HostedPackage> {
+        val out = mutableListOf<HostedPackage>()
+        val seen = HashSet<String>()
+        for (raw in text.lineSequence()) {
+            val line = raw.trim()
+            if (!line.startsWith("package ")) continue
+            val parts = line.split(Regex("""\s+"""), limit = 6)
+            if (parts.size < 6) continue
+            val res = parts[1].lowercase()
+            if (res.length != 64 || !res.all { it in '0'..'9' || it in 'a'..'f' }) continue
+            if (!seen.add(res)) continue
+            out += HostedPackage(
+                resource = res,
+                authority = parts[5].trim(),
+                installed = true,
+            )
+        }
+        return out
+    }
+
+    /** Extract the `resources` entries from a `GET /node/acts` JSON declaration. */
+    fun parseActsResources(json: String): List<HostedPackage> {
+        val start = findTopLevelKey(json, "resources") ?: return emptyList()
+        var i = skipWs(json, start)
+        if (i >= json.length || json[i] != '[') return emptyList()
+        i++ // '['
+        val out = mutableListOf<HostedPackage>()
+        val seen = HashSet<String>()
+        while (i < json.length) {
+            i = skipWs(json, i)
+            if (i >= json.length || json[i] == ']') break
+            if (json[i] == ',') {
+                i++
+                continue
+            }
+            if (json[i] != '{') break
+            val end = skipJsonValue(json, i)
+            val obj = json.substring(i, end)
+            val resource = readObjectString(obj, "resource")?.lowercase().orEmpty()
+            val authority = readObjectString(obj, "authority").orEmpty()
+            val name = readObjectString(obj, "name").orEmpty()
+            val installed = readObjectBool(obj, "installed") ?: true
+            if (resource.length == 64 && resource.all { it in '0'..'9' || it in 'a'..'f' } && seen.add(resource)) {
+                out += HostedPackage(
+                    resource = resource,
+                    authority = authority,
+                    name = name,
+                    installed = installed,
+                )
+            }
+            i = end
+        }
+        return out
+    }
+
+    private fun skipWs(s: String, from: Int): Int {
+        var i = from
+        while (i < s.length && s[i].isWhitespace()) i++
+        return i
+    }
+
+    private fun parseJsonString(s: String, from: Int): Pair<String, Int>? {
+        if (from >= s.length || s[from] != '"') return null
+        val sb = StringBuilder()
+        var i = from + 1
+        while (i < s.length) {
+            val c = s[i++]
+            if (c == '"') return sb.toString() to i
+            if (c == '\\' && i < s.length) {
+                when (val e = s[i++]) {
+                    '"', '\\', '/' -> sb.append(e)
+                    'b' -> sb.append('\b')
+                    'f' -> sb.append('\u000C')
+                    'n' -> sb.append('\n')
+                    'r' -> sb.append('\r')
+                    't' -> sb.append('\t')
+                    'u' -> if (i + 4 <= s.length) {
+                        val code = s.substring(i, i + 4).toIntOrNull(16)
+                        if (code != null) sb.append(code.toChar())
+                        i += 4
+                    }
+                    else -> sb.append(e)
+                }
+            } else {
+                sb.append(c)
+            }
+        }
+        return null
+    }
+
+    private fun skipJsonValue(s: String, from: Int): Int {
+        var i = skipWs(s, from)
+        if (i >= s.length) return i
+        return when (s[i]) {
+            '"' -> parseJsonString(s, i)?.second ?: s.length
+            '{', '[' -> {
+                var depth = 0
+                var inStr = false
+                while (i < s.length) {
+                    val c = s[i++]
+                    if (inStr) {
+                        if (c == '\\' && i < s.length) {
+                            i++
+                        } else if (c == '"') {
+                            inStr = false
+                        }
+                    } else {
+                        when (c) {
+                            '"' -> inStr = true
+                            '{', '[' -> depth++
+                            '}', ']' -> {
+                                depth--
+                                if (depth == 0) return i
+                            }
+                        }
+                    }
+                }
+                s.length
+            }
+            else -> {
+                while (i < s.length && s[i] !in charArrayOf(',', '}', ']', ' ', '\t', '\n', '\r')) i++
+                i
+            }
+        }
+    }
+
+    private fun findTopLevelKey(obj: String, target: String): Int? {
+        var i = skipWs(obj, 0)
+        if (i >= obj.length || obj[i] != '{') return null
+        i++
+        while (i < obj.length) {
+            i = skipWs(obj, i)
+            if (i >= obj.length || obj[i] == '}') return null
+            if (obj[i] == ',') {
+                i++
+                continue
+            }
+            val (key, afterKey) = parseJsonString(obj, i) ?: return null
+            i = skipWs(obj, afterKey)
+            if (i >= obj.length || obj[i] != ':') return null
+            i = skipWs(obj, i + 1)
+            if (key == target) return i
+            i = skipJsonValue(obj, i)
+        }
+        return null
+    }
+
+    private fun readObjectString(obj: String, key: String): String? {
+        val start = findTopLevelKey(obj, key) ?: return null
+        return parseJsonString(obj, start)?.first
+    }
+
+    private fun readObjectBool(obj: String, key: String): Boolean? {
+        val start = findTopLevelKey(obj, key) ?: return null
+        return when {
+            obj.startsWith("true", start) -> true
+            obj.startsWith("false", start) -> false
+            else -> null
+        }
+    }
 }

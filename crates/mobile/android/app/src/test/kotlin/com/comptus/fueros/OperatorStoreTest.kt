@@ -276,4 +276,35 @@ class OperatorStoreTest {
         val ceremony = File("src/main/kotlin/com/comptus/fueros/Ceremony.kt").readText()
         assertTrue(ceremony.contains("Gateway.servingIn(m.by, it)"))
     }
+
+    @Test
+    fun hosted_packages_parse_from_acts_json_and_fallback_packages_text() {
+        val r1 = "a".repeat(64)
+        val r2 = "b".repeat(64)
+        val actsJson = """
+            {"surface":"rhtn/administration@2","node":[{"name":"install","acts":[]}],"resources":[
+              {"acts":[{"name":"grant","parameters":[{"name":"roles","of":["admin","student"]}]}],
+               "authority":"academy.fuerosnet.local","installed":true,"name":"Academy","resource":"$r1"},
+              {"acts":[],"authority":"manual.internal","installed":false,"resource":"$r2"},
+              {"acts":[],"authority":"bad","installed":true,"resource":"too-short"}
+            ]}
+        """.trimIndent()
+        val parsed = OperatorStore.parseHostedPackages(actsJson = actsJson)
+        assertEquals(2, parsed.size)
+        assertEquals("Academy", parsed[0].displayName())
+        assertEquals("academy.fuerosnet.local", parsed[0].authority)
+        assertEquals(r1, parsed[0].resource)
+        assertTrue(parsed[0].installed)
+        assertEquals("manual.internal", parsed[1].displayName())
+        assertEquals(false, parsed[1].installed)
+
+        val pkgText = """
+            packages 1
+            package $r1 rhtn-pkg-aaaaaaaa docker.io/sarcina/fn-academy@sha256:${"0".repeat(64)} 127.0.0.1:7460 academy.fuerosnet.local
+        """.trimIndent()
+        val fallback = OperatorStore.parseHostedPackages(actsJson = null, packagesText = pkgText)
+        assertEquals(1, fallback.size)
+        assertEquals(r1, fallback[0].resource)
+        assertEquals("academy.fuerosnet.local", fallback[0].displayName())
+    }
 }
