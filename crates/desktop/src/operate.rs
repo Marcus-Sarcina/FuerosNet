@@ -382,6 +382,7 @@ pub fn store_script(catalog: &rhtn_ffi::shell::store::StoreCatalog) -> String {
         .map(|a| {
             serde_json::json!({
                 "name": a.name,
+                "authority": a.authority,
                 "category": a.category,
                 "status": a.status,
                 "tagline": a.tagline,
@@ -409,6 +410,13 @@ pub fn store_script(catalog: &rhtn_ffi::shell::store::StoreCatalog) -> String {
         j(&status),
         serde_json::Value::Array(items)
     )
+}
+
+/// Call `startUpgrade(resource, authority)` in the operator window when a
+/// package admin page bounces an in-place `rhtn-act:install?resource=...` link.
+pub fn upgrade_script(resource: &str, authority: &str) -> String {
+    let j = |s: &str| serde_json::Value::String(s.to_string()).to_string();
+    format!("startUpgrade({}, {});", j(resource), j(authority))
 }
 
 /// One installed package parsed from `GET /node/packages`.
@@ -670,23 +678,40 @@ const STYLE: &str = ":root { color-scheme: dark light; --ground:#1C1F24; --chrom
 
 const SCRIPT: &str = r#"const post = m => window.ipc.postMessage(JSON.stringify(m));
 let upgradeTarget = null;
+let lastStore = null;
+function matchesUpgrade(app) {
+  if (!upgradeTarget) return false;
+  const want = (upgradeTarget.authority || '').trim().toLowerCase();
+  const got = (app.authority || '').trim().toLowerCase();
+  return want !== '' && got === want;
+}
 function renderUpgradeBanner() {
   const b = document.getElementById('upgrade-banner');
   if (!b) return;
-  if (!upgradeTarget) { b.hidden = true; b.innerHTML = ''; return; }
+  if (!upgradeTarget) { b.hidden = true; b.innerHTML = ''; if (lastStore) renderStore(lastStore.status, lastStore.apps); return; }
   b.hidden = false;
   b.innerHTML = '';
   const p = document.createElement('p');
   const strong = document.createElement('b');
   strong.textContent = 'Upgrading ' + upgradeTarget.authority + ' (' + upgradeTarget.resource.slice(0, 12) + '…)';
   p.appendChild(strong);
-  p.appendChild(document.createTextNode(' — choose a version below or paste an offering link. Resource identity, permissions, and storage are preserved.'));
+  p.appendChild(document.createTextNode(' — choose a matching version below or paste an offering link. Resource identity, permissions, and storage are preserved.'));
   b.appendChild(p);
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.textContent = 'Cancel upgrade';
   cancel.addEventListener('click', () => { upgradeTarget = null; renderUpgradeBanner(); });
   b.appendChild(cancel);
+  if (lastStore) renderStore(lastStore.status, lastStore.apps);
+}
+function startUpgrade(resource, authority) {
+  upgradeTarget = { resource, authority: authority || '' };
+  renderUpgradeBanner();
+  const sec = document.getElementById('store-section');
+  if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const grid = document.getElementById('store-apps');
+  const fetchBtn = document.getElementById('store-fetch');
+  if ((!lastStore || (grid && grid.children.length === 0)) && fetchBtn) fetchBtn.click();
 }
 const formOf = (act, resource) => [...document.querySelectorAll('form.act')].find(f =>
   f.dataset.act === act && (resource === null ? !f.dataset.resource : f.dataset.resource === resource));
@@ -709,12 +734,18 @@ function said(act, resource, ok, text, plain) {
   }
 }
 function renderStore(status, apps) {
+  lastStore = { status, apps };
   const st = document.getElementById('store-status');
-  if (st) st.textContent = status;
+  const shown = upgradeTarget ? apps.filter(matchesUpgrade) : apps;
+  if (st) {
+    st.textContent = upgradeTarget && apps.length > 0 && shown.length === 0
+      ? 'No matching entry for ' + upgradeTarget.authority + ' in this registry — paste a newer offering link below.'
+      : status;
+  }
   const grid = document.getElementById('store-apps');
   if (!grid) return;
   grid.innerHTML = '';
-  for (const app of apps) {
+  for (const app of shown) {
     const card = document.createElement('div');
     card.className = 'store-card';
     const head = document.createElement('div');
@@ -820,13 +851,7 @@ for (const btn of document.querySelectorAll('[data-own-resource]')) {
 }
 for (const btn of document.querySelectorAll('[data-upgrade-resource]')) {
   btn.addEventListener('click', () => {
-    upgradeTarget = { resource: btn.dataset.upgradeResource, authority: btn.dataset.upgradeAuthority || '' };
-    renderUpgradeBanner();
-    const sec = document.getElementById('store-section');
-    if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const grid = document.getElementById('store-apps');
-    const fetchBtn = document.getElementById('store-fetch');
-    if (grid && grid.children.length === 0 && fetchBtn) fetchBtn.click();
+    startUpgrade(btn.dataset.upgradeResource, btn.dataset.upgradeAuthority || '');
   });
 }
 const reviewBox = document.getElementById('offering-review');

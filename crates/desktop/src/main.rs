@@ -546,6 +546,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .split('&')
                         .find_map(|p| p.strip_prefix("resource="))
                         .map(operate::unescape);
+                    if name == "install"
+                        && let Some(ref res_hex) = resource
+                    {
+                        let res_lc = res_hex.trim().to_ascii_lowercase();
+                        if res_lc.len() == 64 && res_lc.bytes().all(|b| b.is_ascii_hexdigit()) {
+                            let authority = query
+                                .split('&')
+                                .find_map(|p| p.strip_prefix("authority="))
+                                .map(operate::unescape)
+                                .or_else(|| {
+                                    o.packages
+                                        .lock()
+                                        .unwrap()
+                                        .get(&res_lc)
+                                        .map(|p| p.authority.clone())
+                                })
+                                .unwrap_or_default();
+                            let _ = o
+                                .view
+                                .evaluate_script(&operate::upgrade_script(&res_lc, &authority));
+                            o.window.set_focus();
+                            return;
+                        }
+                    }
                     let act = d
                         .act(&name, resource.as_deref())
                         .or_else(|| d.act(&name, None));

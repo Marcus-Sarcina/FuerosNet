@@ -35,10 +35,87 @@ class NodePageActivity : Activity() {
     private var at: String = ""
     private var origin: String = ""
     private var currentUrl: String = ""
+    private val history = ArrayDeque<String>()
     private var webView: WebView? = null
     private lateinit var loadingBar: ProgressBar
+    private lateinit var upgradeBtn: TextView
     private var needsRefresh = false
     private var destroyed = false
+    private val pendingMainDataLoads = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun currentResourceHex(url: String = currentUrl): String? {
+        val query = url.substringAfter('?', "")
+        if (query.isEmpty()) return null
+        return query.split('&')
+            .firstNotNullOfOrNull { it.removePrefix("resource=").takeIf { v -> it.startsWith("resource=") } }
+            ?.lowercase()
+            ?.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+    }
+
+    private fun parseQueryParams(query: String?): Map<String, String> {
+        if (query.isNullOrBlank()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (part in query.split('&')) {
+            val eq = part.indexOf('=')
+            if (eq <= 0) continue
+            val k = part.substring(0, eq)
+            val v = runCatching { java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8") }
+                .getOrElse { part.substring(eq + 1) }
+            out[k] = v
+        }
+        return out
+    }
+
+    private fun openUpgradeForResource(
+        resourceHex: String,
+        authority: String? = null,
+        name: String? = null,
+        port: String? = null,
+        image: String? = null,
+    ) {
+        needsRefresh = true
+        if (!authority.isNullOrBlank()) {
+            val next = Intent(this, OfferingActivity::class.java)
+                .putExtra("by", by)
+                .putExtra(OfferingActivity.EXTRA_TARGET_AT, at)
+                .putExtra(OfferingActivity.EXTRA_UPGRADE_RESOURCE, resourceHex)
+                .putExtra(OfferingActivity.EXTRA_UPGRADE_AUTHORITY, authority)
+            if (!name.isNullOrBlank()) next.putExtra(OfferingActivity.EXTRA_UPGRADE_NAME, name)
+            if (!port.isNullOrBlank()) next.putExtra(OfferingActivity.EXTRA_UPGRADE_PORT, port)
+            if (!image.isNullOrBlank()) next.putExtra(OfferingActivity.EXTRA_UPGRADE_IMAGE, image)
+            startActivity(next)
+            return
+        }
+        upgradeBtn.isEnabled = false
+        Thread {
+            val actsRes = Provision.exchange(by, at, "GET", "/node/acts", null)
+            val pkgsRes = Provision.exchange(by, at, "GET", "/node/packages", null)
+            val pkg = OperatorStore.parseHostedPackages(
+                actsJson = actsRes.getOrNull(),
+                packagesText = pkgsRes.getOrNull(),
+            ).firstOrNull { it.resource == resourceHex }
+            runOnUiThread {
+                if (destroyed) return@runOnUiThread
+                upgradeBtn.isEnabled = true
+                val next = Intent(this, OfferingActivity::class.java)
+                    .putExtra("by", by)
+                    .putExtra(OfferingActivity.EXTRA_TARGET_AT, at)
+                    .putExtra(OfferingActivity.EXTRA_UPGRADE_RESOURCE, resourceHex)
+                if (pkg != null) {
+                    next.putExtra(OfferingActivity.EXTRA_UPGRADE_AUTHORITY, pkg.authority)
+                    next.putExtra(OfferingActivity.EXTRA_UPGRADE_NAME, pkg.displayName())
+                    next.putExtra(OfferingActivity.EXTRA_UPGRADE_PORT, pkg.port)
+                    next.putExtra(OfferingActivity.EXTRA_UPGRADE_IMAGE, pkg.image)
+                }
+                startActivity(next)
+            }
+        }.start()
+    }
+
+    private fun syncHeaderActions() {
+        if (!::upgradeBtn.isInitialized) return
+        upgradeBtn.visibility = if (currentResourceHex() != null) View.VISIBLE else View.GONE
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +150,29 @@ class NodePageActivity : Activity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
+        upgradeBtn = TextView(this).apply {
+            text = "Upgrade"
+            textSize = 13f
+            typeface = Type.bold
+            setTextColor(Palette.RAIL_INK)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = OperatorUi.roundedBg(
+                fill = 0x26FFFFFF,
+                stroke = 0x55FFFFFF,
+                radiusPx = dp(6),
+                strokePx = dp(1),
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = dp(8) }
+            visibility = if (currentResourceHex() != null) View.VISIBLE else View.GONE
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                currentResourceHex()?.let { resHex -> openUpgradeForResource(resHex) }
+            }
+        }
         val storeBtn = TextView(this).apply {
             text = "+ Apps"
             textSize = 13f
@@ -110,7 +210,7 @@ class NodePageActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                webView?.let { go(it, origin, currentUrl) }
+                webView?.let { go(it, origin, currentUrl, recordHistory = false) }
             }
         }
 
@@ -150,7 +250,7 @@ class NodePageActivity : Activity() {
                 label,
                 inner,
                 scrollable = false,
-                trailing = listOf(storeBtn, refreshBtn),
+                trailing = listOf(upgradeBtn, storeBtn, refreshBtn),
             ),
         )
     }
@@ -159,15 +259,16 @@ class NodePageActivity : Activity() {
         super.onResume()
         if (needsRefresh) {
             needsRefresh = false
-            webView?.let { go(it, origin, currentUrl) }
+            webView?.let { go(it, origin, currentUrl, recordHistory = false) }
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         val wv = webView
-        if (wv != null && wv.canGoBack()) {
-            wv.goBack()
+        if (wv != null && history.isNotEmpty()) {
+            val prev = history.removeLast()
+            go(wv, origin, prev, recordHistory = false)
             return
         }
         @Suppress("DEPRECATION")
@@ -191,6 +292,22 @@ class NodePageActivity : Activity() {
                 val bounced = actBounced(going)
                 if (bounced != null) {
                     val (name, query) = bounced
+                    if (name == "install") {
+                        val params = parseQueryParams(query)
+                        val resHex = params["resource"]
+                            ?.lowercase()
+                            ?.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+                        if (resHex != null) {
+                            openUpgradeForResource(
+                                resourceHex = resHex,
+                                authority = params["authority"],
+                                name = params["name"],
+                                port = params["port"],
+                                image = params["image"],
+                            )
+                            return true
+                        }
+                    }
                     needsRefresh = true
                     startActivity(
                         Intent(this@NodePageActivity, ActActivity::class.java)
@@ -202,7 +319,7 @@ class NodePageActivity : Activity() {
                     return true
                 }
                 if (Frames.nodeGoing(origin, going, bounced = false) == FrameGoing.INSIDE) {
-                    go(view, origin, going)
+                    go(view, origin, going, recordHistory = true)
                     return true
                 }
                 view.post {
@@ -218,7 +335,15 @@ class NodePageActivity : Activity() {
             override fun shouldInterceptRequest(
                 view: WebView,
                 request: WebResourceRequest,
-            ): android.webkit.WebResourceResponse {
+            ): android.webkit.WebResourceResponse? {
+                if (Frames.shouldPassThroughMainData(
+                        request.isForMainFrame,
+                        request.url.scheme,
+                        pendingMainDataLoads,
+                    )
+                ) {
+                    return null
+                }
                 val url = request.url.toString()
                 if (!request.method.equals("GET", ignoreCase = true) ||
                     Frames.nodeGoing(origin, url, bounced = false) != FrameGoing.INSIDE
@@ -233,6 +358,16 @@ class NodePageActivity : Activity() {
                     )
                 }
                 val path = url.removePrefix(origin).ifEmpty { "/" }
+                if (path == "/favicon.ico") {
+                    return android.webkit.WebResourceResponse(
+                        "text/plain",
+                        "utf-8",
+                        204,
+                        "No Content",
+                        mapOf("X-Content-Type-Options" to "nosniff"),
+                        java.io.ByteArrayInputStream(ByteArray(0)),
+                    )
+                }
                 val fetched = Provision.exchange(by, at, "GET", path, null)
                 return fetched.fold(
                     onSuccess = { body ->
@@ -266,6 +401,7 @@ class NodePageActivity : Activity() {
             onUnsupported = {
                 if (!destroyed) {
                     loadingBar.visibility = View.GONE
+                    pendingMainDataLoads.incrementAndGet()
                     framed.loadDataWithBaseURL(
                         origin,
                         "<!DOCTYPE html><html><body style=\"font:15px system-ui;padding:1.2rem;background:#15171b;color:#e8eaef\">" +
@@ -276,13 +412,21 @@ class NodePageActivity : Activity() {
                     )
                 }
             },
-        ) { if (!destroyed) go(framed, origin, currentUrl) }
+        ) { if (!destroyed) go(framed, origin, currentUrl, recordHistory = false) }
     }
 
-    private fun go(view: WebView, origin: String, url: String) {
+    private fun go(view: WebView, origin: String, url: String, recordHistory: Boolean = false) {
+        if (recordHistory && currentUrl.isNotEmpty() && currentUrl != url) {
+            history.addLast(currentUrl)
+        }
         currentUrl = url
         val path = url.removePrefix(origin).ifEmpty { "/" }
-        runOnUiThread { if (!destroyed) loadingBar.visibility = View.VISIBLE }
+        runOnUiThread {
+            if (!destroyed) {
+                syncHeaderActions()
+                loadingBar.visibility = View.VISIBLE
+            }
+        }
         Thread {
             val page = Provision.exchange(by, at, "GET", path, null)
             runOnUiThread {
@@ -294,6 +438,7 @@ class NodePageActivity : Activity() {
                         android.text.TextUtils.htmlEncode(it.message ?: "The node did not answer.") +
                         "</p></body></html>"
                 }
+                pendingMainDataLoads.incrementAndGet()
                 view.loadDataWithBaseURL("$origin$path", html, "text/html", "utf-8", null)
             }
         }.start()

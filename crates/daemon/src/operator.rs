@@ -930,6 +930,10 @@ pub struct ResourceView {
     /// Its side of the directive plane, where the node has one for it
     /// ([`FederationView`]).
     pub federation: Option<FederationView>,
+    /// Container image digest and loopback port when this resource was
+    /// installed as a managed package through the node's surface (enables
+    /// the in-place `Upgrade package` control on the package's admin tab).
+    pub installed_package: Option<(String, u16)>,
 }
 
 /// **An instance's federation, as the operator's page shows it**
@@ -1121,11 +1125,42 @@ impl ResourceView {
             out.push_str(&f.render_html(&self.resource));
         }
         out.push_str(&self.render_admin());
+        out.push_str(&self.render_upgrade());
         out.push_str(&self.render_advanced());
         out.push_str(
             "<p class=\"sub\">Grants take effect immediately and persist across restarts in \
              this node&#39;s access table.</p>\n",
         );
+        out
+    }
+
+    /// In-place upgrade control for managed resource packages, bouncing to
+    /// `rhtn-act:install` with the existing resource identity, authority, port,
+    /// image, and display name so clients launch their upgrade flow (and
+    /// third-party clients fall back to the declared `install` act pre-filled).
+    fn render_upgrade(&self) -> String {
+        let Some((image, port)) = &self.installed_package else {
+            return String::new();
+        };
+        let who = hex(&self.resource);
+        let port_str = port.to_string();
+        let mut hints: Vec<(&str, &str)> = vec![
+            ("resource", who.as_str()),
+            ("authority", self.authority.as_str()),
+            ("port", port_str.as_str()),
+            ("image", image.as_str()),
+        ];
+        if let Some(name) = self.name.as_deref().filter(|n| !n.is_empty()) {
+            hints.push(("name", name));
+        }
+        let mut out = String::from(
+            "<h2>Package updates</h2>\n\
+             <div class=\"ctrl\"><h3>Upgrade package</h3>\
+             <p class=\"sub\">Install a newer version of this package in place while preserving \
+             its resource identity, permissions, and storage.</p>",
+        );
+        out.push_str(&control("install", "Upgrade package", &hints));
+        out.push_str("</div>\n");
         out
     }
 
@@ -1497,6 +1532,7 @@ mod tab_tests {
             admin: vec![],
             sealed: None,
             federation: None,
+            installed_package: None,
         };
         let html = tabs(
             &[view(1, "testapp.internal"), view(2, "stream.internal")],
@@ -1551,5 +1587,36 @@ mod tab_tests {
         assert!(!html.contains("rhtn-act:runner-refresh"), "{html}");
         assert!(!html.contains("Make this act"), "{html}");
         assert!(!html.contains("<h2>Acts</h2>"), "{html}");
+    }
+
+    #[test]
+    fn resource_tab_shows_upgrade_control_for_installed_packages_only() {
+        let mut v = ResourceView {
+            resource: [0xabu8; 32],
+            authority: "academy.internal".into(),
+            name: Some("Academy".into()),
+            owner: [0; 32],
+            hosted: true,
+            roles: vec![],
+            grants: vec![],
+            templates: vec![],
+            rows: vec![],
+            sessions: 0,
+            throttled: 0,
+            admin: vec![],
+            sealed: None,
+            federation: None,
+            installed_package: None,
+        };
+        let without = v.render_html();
+        assert!(!without.contains("Upgrade package"), "{without}");
+
+        v.installed_package = Some(("docker.io/sarcina/fn-academy@sha256:abcd".into(), 7460));
+        let with = v.render_html();
+        assert!(with.contains("Upgrade package"), "{with}");
+        assert!(with.contains("rhtn-act:install?resource="), "{with}");
+        assert!(with.contains("authority=academy.internal"), "{with}");
+        assert!(with.contains("port=7460"), "{with}");
+        assert!(with.contains("name=Academy"), "{with}");
     }
 }

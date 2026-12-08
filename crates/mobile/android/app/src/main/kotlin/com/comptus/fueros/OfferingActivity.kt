@@ -62,6 +62,16 @@ class OfferingActivity : Activity() {
         private const val PREFS = "rhtn_store"
         private const val KEY_URL = "catalog_url"
         private const val MAX_CATALOG_BYTES = 512 * 1024
+        private const val REVIEW_REQUEST = 7461
+    }
+
+    @Deprecated("the shell is on startActivityForResult throughout")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REVIEW_REQUEST && resultCode == RESULT_OK && upgradeResource != null) {
+            finish()
+        }
     }
 
     private fun storeUrl(): String {
@@ -296,6 +306,10 @@ class OfferingActivity : Activity() {
             addView(linkBox)
         }
 
+        val switchToLinkTab = {
+            onStore = false
+            styleTabs()
+        }
         val urlBtn = TextView(this).apply {
             text = "Registry"
             textSize = 13f
@@ -310,17 +324,29 @@ class OfferingActivity : Activity() {
             )
             isClickable = true
             isFocusable = true
-            setOnClickListener { editRegistryUrl { showStorePrompt(storeBox) } }
+            setOnClickListener {
+                editRegistryUrl {
+                    if (upgradeResource != null && storeUrl().isNotEmpty()) {
+                        loadStore(storeBox, switchToLinkTab)
+                    } else {
+                        showStorePrompt(storeBox, switchToLinkTab)
+                    }
+                }
+            }
         }
 
         val headerTitle = upgradeResource?.let {
             "Upgrade ${upgradeName ?: upgradeAuthority ?: "package"}"
         } ?: "Resource Store"
         setContentView(Screen.pinnedPage(this, headerTitle, body, trailing = listOf(urlBtn)))
-        showStorePrompt(storeBox)
+        if (upgradeResource != null && storeUrl().isNotEmpty()) {
+            loadStore(storeBox, switchToLinkTab)
+        } else {
+            showStorePrompt(storeBox, switchToLinkTab)
+        }
     }
 
-    private fun showStorePrompt(container: LinearLayout) {
+    private fun showStorePrompt(container: LinearLayout, onSwitchToLink: () -> Unit = {}) {
         container.removeAllViews()
         val accent = OperatorUi.identityAccent(this, by)
         val url = storeUrl()
@@ -358,13 +384,13 @@ class OfferingActivity : Activity() {
                     )
                     addView(
                         OperatorUi.primaryButton(this@OfferingActivity, "Browse catalog", fill = accent) {
-                            loadStore(container)
+                            loadStore(container, onSwitchToLink)
                         },
                     )
                 }
                 addView(
                     OperatorUi.secondaryButton(this@OfferingActivity, "Change registry URL") {
-                        editRegistryUrl { showStorePrompt(container) }
+                        editRegistryUrl { showStorePrompt(container, onSwitchToLink) }
                     },
                 )
             },
@@ -402,11 +428,11 @@ class OfferingActivity : Activity() {
             .show()
     }
 
-    private fun loadStore(container: LinearLayout) {
+    private fun loadStore(container: LinearLayout, onSwitchToLink: () -> Unit = {}) {
         container.removeAllViews()
         val url = storeUrl()
         if (url.isEmpty()) {
-            showStorePrompt(container)
+            showStorePrompt(container, onSwitchToLink)
             return
         }
         val loading = LinearLayout(this).apply {
@@ -422,7 +448,9 @@ class OfferingActivity : Activity() {
             )
             addView(
                 TextView(this@OfferingActivity).apply {
-                    text = "Loading resource catalog…"
+                    text = upgradeResource?.let {
+                        "Checking registry for ${upgradeName ?: upgradeAuthority ?: "package"} updates…"
+                    } ?: "Loading resource catalog…"
                     textSize = 14f
                     setTextColor(Palette.now.sub)
                 },
@@ -436,7 +464,7 @@ class OfferingActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 container.removeAllViews()
                 fetched.fold(
-                    onSuccess = { cat -> renderCatalog(container, url, cat) },
+                    onSuccess = { cat -> renderCatalog(container, url, cat, onSwitchToLink) },
                     onFailure = { err ->
                         container.addView(
                             OperatorUi.card(this, topMarginDp = 4).apply {
@@ -459,9 +487,16 @@ class OfferingActivity : Activity() {
                                 )
                                 addView(
                                     OperatorUi.secondaryButton(this@OfferingActivity, "Try again") {
-                                        loadStore(container)
+                                        loadStore(container, onSwitchToLink)
                                     },
                                 )
+                                if (upgradeResource != null) {
+                                    addView(
+                                        OperatorUi.secondaryButton(this@OfferingActivity, "Paste or scan offering link") {
+                                            onSwitchToLink()
+                                        },
+                                    )
+                                }
                             },
                         )
                     },
@@ -502,7 +537,12 @@ class OfferingActivity : Activity() {
         }
     }
 
-    private fun renderCatalog(container: LinearLayout, url: String, cat: StoreCatalog) {
+    private fun renderCatalog(
+        container: LinearLayout,
+        url: String,
+        cat: StoreCatalog,
+        onSwitchToLink: () -> Unit = {},
+    ) {
         val accent = OperatorUi.identityAccent(this, by)
         container.addView(
             TextView(this).apply {
@@ -542,13 +582,44 @@ class OfferingActivity : Activity() {
             )
             return
         }
-        val ordered = if (upgradeResource != null) {
-            cat.apps.sortedByDescending { matchesUpgradeTarget(it) }
-        } else {
-            cat.apps
+        if (upgradeResource != null) {
+            val matching = cat.apps.filter { matchesUpgradeTarget(it) }
+            if (matching.isEmpty()) {
+                val pkgLabel = upgradeName ?: upgradeAuthority ?: "this package"
+                container.addView(
+                    OperatorUi.card(this, topMarginDp = 8).apply {
+                        addView(
+                            TextView(this@OfferingActivity).apply {
+                                text = "No matching entry for $pkgLabel in this registry"
+                                textSize = 15f
+                                typeface = Type.bold
+                                setTextColor(Palette.now.ink)
+                            },
+                        )
+                        addView(
+                            TextView(this@OfferingActivity).apply {
+                                text = "Switch to the Link / QR tab to paste or scan a newer offering link for $pkgLabel, or point Registry at a catalog that publishes it."
+                                textSize = 13f
+                                setTextColor(Palette.now.sub)
+                                setPadding(0, OperatorUi.dp(context, 4), 0, OperatorUi.dp(context, 10))
+                            },
+                        )
+                        addView(
+                            OperatorUi.primaryButton(this@OfferingActivity, "Paste or scan offering link", fill = accent) {
+                                onSwitchToLink()
+                            },
+                        )
+                    },
+                )
+                return
+            }
+            for (app in matching) {
+                container.addView(storeAppCard(app, accent, isUpgradeMatch = true))
+            }
+            return
         }
-        for (app in ordered) {
-            container.addView(storeAppCard(app, accent, isUpgradeMatch = upgradeResource != null && matchesUpgradeTarget(app)))
+        for (app in cat.apps) {
+            container.addView(storeAppCard(app, accent, isUpgradeMatch = false))
         }
     }
 
@@ -584,12 +655,20 @@ class OfferingActivity : Activity() {
                 },
             )
             if (isUpgradeMatch) {
+                val installedImg = upgradeImage
+                val sameDigest = !installedImg.isNullOrBlank() && app.image.isNotBlank() && app.image == installedImg
+                val badgeLabel = when {
+                    sameDigest -> "Same digest"
+                    !installedImg.isNullOrBlank() && app.image.isNotBlank() -> "Update available"
+                    else -> "Matching package"
+                }
+                val badgeColor = if (sameDigest) Palette.CROWN_GOLD else accent
                 addView(
                     OperatorUi.pill(
                         this@OfferingActivity,
-                        "Matching package",
-                        fg = accent,
-                        border = accent,
+                        badgeLabel,
+                        fg = badgeColor,
+                        border = badgeColor,
                     ),
                 )
             }
@@ -689,7 +768,8 @@ class OfferingActivity : Activity() {
         upgradeName?.let { next.putExtra(EXTRA_UPGRADE_NAME, it) }
         upgradePort?.let { next.putExtra(EXTRA_UPGRADE_PORT, it) }
         upgradeImage?.let { next.putExtra(EXTRA_UPGRADE_IMAGE, it) }
-        startActivity(next)
+        @Suppress("DEPRECATION")
+        startActivityForResult(next, REVIEW_REQUEST)
     }
 
     // ---- Mode 2: Untrusted Offering Review & Target Node Selection ----
@@ -1122,6 +1202,7 @@ class OfferingActivity : Activity() {
                 if (upgrade != null) {
                     next.putExtra(ActActivity.EXTRA_UPGRADE_LABEL, upgrade.displayName())
                 }
+                setResult(RESULT_OK)
                 startActivity(next)
                 finish()
             }

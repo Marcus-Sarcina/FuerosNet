@@ -2605,10 +2605,14 @@ fn resource_views(
         }
         out
     };
+    let installed_pkgs = packages
+        .and_then(|p| crate::packages::read(p).ok())
+        .unwrap_or_default();
     g.bound()
         .into_iter()
         .filter_map(|resource| {
             let b = g.binding(&resource)?;
+            let installed_pkg = installed_pkgs.iter().find(|pkg| pkg.resource == resource);
             let rows = g
                 .rows()
                 .into_iter()
@@ -2645,15 +2649,11 @@ fn resource_views(
                 throttled: g.throttled(&resource),
                 admin: b.declared.admin.clone(),
                 sealed: state.and_then(|root| {
-                    let configured_sealed = packages
-                        .and_then(|p| crate::packages::read(p).ok())
-                        .is_some_and(|pkgs| {
-                            pkgs.iter()
-                                .any(|pkg| pkg.resource == resource && pkg.sealed)
-                        });
+                    let configured_sealed = installed_pkg.is_some_and(|pkg| pkg.sealed);
                     (configured_sealed || crate::sealing::is_sealed(root, &resource))
                         .then(|| crate::sealing::is_open(root, &resource))
                 }),
+                installed_package: installed_pkg.map(|pkg| (pkg.image.clone(), pkg.port)),
                 federation: view.federation.plane(&resource).map(|p| {
                     crate::operator::FederationView {
                         patron: p.relationships.patron,

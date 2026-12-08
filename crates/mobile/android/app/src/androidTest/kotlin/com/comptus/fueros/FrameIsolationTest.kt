@@ -176,6 +176,88 @@ class FrameIsolationTest {
         )
     }
 
+    @Test
+    fun node_page_loadDataWithBaseURL_renders_title_with_node_client() {
+        val origin = "http://143.244.153.24"
+        val html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">" +
+            "<title>abc123 · rhtnd</title>" +
+            "<style>:root{--bg:#15171b;--ink:#e8eaef}body{background:var(--bg);color:var(--ink)}</style>" +
+            "</head><body><h1>abc123</h1>" +
+            "<a href=\"rhtn-act:upgrade?image=gitgud.io%2Ffoo\">Upgrade node</a>" +
+            "<img src=\"https://example.invalid/pixel.png\">" +
+            "<iframe src=\"data:text/html,evil\"></iframe>" +
+            "</body></html>"
+        val refused = mutableListOf<String>()
+        val pendingMainDataLoads = java.util.concurrent.atomic.AtomicInteger(0)
+        val finished = CountDownLatch(1)
+        val wallDone = CountDownLatch(1)
+        var renderedTitle: String? = null
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val web = WebView(app)
+            Frames.node(web)
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView,
+                    request: WebResourceRequest,
+                ): WebResourceResponse? {
+                    if (Frames.shouldPassThroughMainData(
+                            request.isForMainFrame,
+                            request.url.scheme,
+                            pendingMainDataLoads,
+                        )
+                    ) {
+                        return null
+                    }
+                    val url = request.url.toString()
+                    if (!request.method.equals("GET", ignoreCase = true) ||
+                        Frames.nodeGoing(origin, url, bounced = false) != FrameGoing.INSIDE
+                    ) {
+                        refused += url
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            403,
+                            "Forbidden",
+                            mapOf("X-Content-Type-Options" to "nosniff"),
+                            java.io.ByteArrayInputStream(ByteArray(0)),
+                        )
+                    }
+                    return WebResourceResponse(
+                        "text/html",
+                        "utf-8",
+                        200,
+                        "OK",
+                        mapOf("X-Content-Type-Options" to "nosniff"),
+                        java.io.ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)),
+                    )
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    renderedTitle = view.title
+                    finished.countDown()
+                }
+            }
+            Frames.wall(onUnsupported = { wallDone.countDown() }) {
+                wallDone.countDown()
+                pendingMainDataLoads.incrementAndGet()
+                web.loadDataWithBaseURL("$origin/", html, "text/html", "utf-8", null)
+            }
+        }
+        assertTrue("wall did not complete", wallDone.await(10, TimeUnit.SECONDS))
+        assertTrue("page did not finish", finished.await(10, TimeUnit.SECONDS))
+        assertEquals("abc123 · rhtnd", renderedTitle)
+        assertEquals("pass-through token was not consumed", 0, pendingMainDataLoads.get())
+        assertTrue(
+            "external image fetch should still be refused (got $refused)",
+            refused.any { it.contains("example.invalid/pixel.png") },
+        )
+        assertTrue(
+            "unsolicited data: iframe should still be refused (got $refused)",
+            refused.any { it.startsWith("data:") },
+        )
+    }
+
     // acceptance: PRD-12
     @Test
     fun every_setting_both_frames_shut_is_shut_on_the_engines_own_object() {

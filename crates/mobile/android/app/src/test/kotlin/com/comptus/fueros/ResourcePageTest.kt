@@ -351,4 +351,16 @@ class ResourcePageTest {
             )
         }
     }
+
+    @Test
+    fun main_data_passthrough_is_one_shot_and_main_frame_only() {
+        val pending = java.util.concurrent.atomic.AtomicInteger(1)
+        assertFalse(Frames.shouldPassThroughMainData(isForMainFrame = false, scheme = "data", pendingMainDataLoads = pending))
+        assertEquals("subframe check must not consume a main-frame token", 1, pending.get())
+        assertFalse(Frames.shouldPassThroughMainData(isForMainFrame = true, scheme = "https", pendingMainDataLoads = pending))
+        assertEquals("non-data scheme must not consume a main-frame token", 1, pending.get())
+        assertTrue(Frames.shouldPassThroughMainData(isForMainFrame = true, scheme = "data", pendingMainDataLoads = pending))
+        assertEquals("token must be decremented after one main-frame data load", 0, pending.get())
+        assertFalse(Frames.shouldPassThroughMainData(isForMainFrame = true, scheme = "data", pendingMainDataLoads = pending))
+    }
 }

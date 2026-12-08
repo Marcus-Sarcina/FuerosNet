@@ -193,6 +193,33 @@ object Frames {
     /** Where a node's frame will go. */
     fun nodeGoing(origin: String, going: String, bounced: Boolean): FrameGoing = frameNodeGoing(origin, going, bounced)
 
+    /**
+     * **Allow only the synthetic `data:` main-frame loads that
+     * `WebView.loadDataWithBaseURL` dispatches through `shouldInterceptRequest`**
+     * [found on GXV/MRK, WebView 158, 2026-12-08].
+     *
+     * Without this pass-through, a strict same-origin `shouldInterceptRequest`
+     * intercepts WebView's internal `data:text/html;charset=utf-8;base64,` main
+     * document request and replaces the node administration page with an empty
+     * 403. Using a positive token counter (rather than a boolean cleared by
+     * `onPageFinished`) avoids a race where an earlier load's `onPageFinished`
+     * cancels a newly issued `loadDataWithBaseURL`. Any unsolicited `data:`
+     * request (subframe, subresource, or page-triggered navigation once the
+     * token is consumed) is still refused.
+     */
+    fun shouldPassThroughMainData(
+        isForMainFrame: Boolean,
+        scheme: String?,
+        pendingMainDataLoads: java.util.concurrent.atomic.AtomicInteger,
+    ): Boolean {
+        if (!isForMainFrame || !scheme.equals("data", ignoreCase = true)) return false
+        while (true) {
+            val cur = pendingMainDataLoads.get()
+            if (cur <= 0) return false
+            if (pendingMainDataLoads.compareAndSet(cur, cur - 1)) return true
+        }
+    }
+
     /** The status the engine is given for an answer. */
     fun engineStatus(http: Int): Int = frameEngineStatus(http.coerceAtLeast(0).toUInt()).toInt()
 
