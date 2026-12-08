@@ -432,11 +432,7 @@ class OperatorActivity : Activity() {
 
         Thread {
             val actsRes = Provision.exchange(by, i.at, "GET", "/node/acts", null)
-            val pkgsRes = if (actsRes.isFailure) {
-                Provision.exchange(by, i.at, "GET", "/node/packages", null)
-            } else {
-                Result.failure(IllegalStateException("unused"))
-            }
+            val pkgsRes = Provision.exchange(by, i.at, "GET", "/node/packages", null)
             val reachable = actsRes.isSuccess || pkgsRes.isSuccess
             val hosted = if (reachable) {
                 OperatorStore.parseHostedPackages(
@@ -554,6 +550,22 @@ class OperatorActivity : Activity() {
                         },
                     )
                     row.addView(actions)
+                    if (pkg.installed) {
+                        row.addView(
+                            OperatorUi.secondaryButton(ctx, "Upgrade package") {
+                                startActivity(
+                                    Intent(this@OperatorActivity, OfferingActivity::class.java)
+                                        .putExtra("by", by)
+                                        .putExtra(OfferingActivity.EXTRA_TARGET_AT, i.at)
+                                        .putExtra(OfferingActivity.EXTRA_UPGRADE_RESOURCE, pkg.resource)
+                                        .putExtra(OfferingActivity.EXTRA_UPGRADE_AUTHORITY, pkg.authority)
+                                        .putExtra(OfferingActivity.EXTRA_UPGRADE_NAME, pkg.displayName())
+                                        .putExtra(OfferingActivity.EXTRA_UPGRADE_PORT, pkg.port)
+                                        .putExtra(OfferingActivity.EXTRA_UPGRADE_IMAGE, pkg.image),
+                                )
+                            },
+                        )
+                    }
                     box.addView(row)
                 }
             }

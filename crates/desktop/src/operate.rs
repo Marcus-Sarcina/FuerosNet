@@ -277,6 +277,7 @@ pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
     } else {
         body.push_str(&format!(
             "<section id=\"store-section\">\n\
+             <div id=\"upgrade-banner\" class=\"review-card\" hidden></div>\n\
              <div class=\"tab-row\">\
              <button type=\"button\" class=\"tab active\" data-store-tab=\"browse\">Resource Store</button>\
              <button type=\"button\" class=\"tab\" data-store-tab=\"paste\">Link / Paste</button>\
@@ -316,9 +317,18 @@ pub fn page(label: &str, d: &Declared, people: &[Person]) -> String {
         }
         body.push_str("</section>\n");
         for h in &d.resources {
+            let upgrade_btn = if h.installed {
+                format!(
+                    "<button type=\"button\" data-upgrade-resource=\"{}\" data-upgrade-authority=\"{}\">Upgrade package</button>",
+                    escape_html(&h.resource),
+                    escape_html(&h.authority),
+                )
+            } else {
+                String::new()
+            };
             body.push_str(&format!(
                 "<section><div class=\"inline-row\"><h2 style=\"margin:0;flex:1\">{}</h2>\
-                 <button type=\"button\" data-own-resource=\"{}\">Open admin page</button></div>\n\
+                 {upgrade_btn}<button type=\"button\" data-own-resource=\"{}\">Open admin page</button></div>\n\
                  <p class=\"sub hex\">{}{}</p>\n",
                 escape_html(&h.authority),
                 escape_html(&h.resource),
@@ -401,12 +411,129 @@ pub fn store_script(catalog: &rhtn_ffi::shell::store::StoreCatalog) -> String {
     )
 }
 
+/// One installed package parsed from `GET /node/packages`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledPackage {
+    /// 64-hex resource identity.
+    pub resource: String,
+    /// Loopback port (`7460`, etc.), if present.
+    pub port: String,
+    /// Current digest-pinned container image.
+    pub image: String,
+    /// Authority the package answers under.
+    pub authority: String,
+}
+
+/// Parse `GET /node/packages` plain-text lines into a map keyed by lowercase
+/// 64-hex resource identity.
+pub fn parse_packages(text: &str) -> std::collections::HashMap<String, InstalledPackage> {
+    let mut out = std::collections::HashMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("package ") else {
+            continue;
+        };
+        let parts: Vec<&str> = rest.splitn(5, char::is_whitespace).collect();
+        if parts.len() < 5 {
+            continue;
+        }
+        let resource = parts[0].trim().to_ascii_lowercase();
+        if resource.len() != 64 || !resource.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let image = parts[2].trim().to_string();
+        let port = parts[3]
+            .trim()
+            .rsplit_once(':')
+            .map(|(_, p)| p)
+            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            .unwrap_or("")
+            .to_string();
+        let authority = parts[4].trim().to_string();
+        out.insert(
+            resource.clone(),
+            InstalledPackage {
+                resource,
+                port,
+                image,
+                authority,
+            },
+        );
+    }
+    out
+}
+
+/// Whether an offering review is targeting an in-place upgrade or a fresh install.
+pub enum ReviewMode<'a> {
+    /// Minting a new resource ID (with an optional matching installed package to switch to).
+    Fresh {
+        /// Matching installed `(resource, authority)`, if any exists on this node.
+        matching: Option<(&'a str, &'a str)>,
+        /// The raw offering link so the one-click switch button can re-open it as an upgrade.
+        offering_text: &'a str,
+    },
+    /// Upgrading an existing installed package in place, keeping resource ID, grants, and storage.
+    Upgrade {
+        /// Existing 64-hex resource identity being upgraded.
+        resource: &'a str,
+        /// Existing authority.
+        authority: &'a str,
+        /// Whether the existing container already runs this exact image digest.
+        same_image: bool,
+        /// The raw offering link so the one-click button can switch to a fresh install if wanted.
+        offering_text: &'a str,
+    },
+}
+
 /// Render a structured manifest summary review card for a parsed offering.
 pub fn review_script(
     summary: &rhtn_ffi::shell::store::ManifestSummary,
     raw_manifest: &str,
+    mode: &ReviewMode<'_>,
 ) -> String {
     let mut rows = String::new();
+    let heading = match mode {
+        ReviewMode::Upgrade {
+            resource,
+            authority,
+            same_image,
+            offering_text,
+        } => {
+            let short = &resource[..resource.len().min(12)];
+            let same_note = if *same_image {
+                " <em>(Already running this exact image digest; confirming reinstalls in place.)</em>"
+            } else {
+                ""
+            };
+            rows.push_str(&format!(
+                "<p><b>Upgrading existing instance:</b> {} (<code>{}…</code>) — preserves resource \
+                 identity, permissions, and storage.{same_note}</p>\
+                 <p><button type=\"button\" data-review-fresh=\"{}\">Install as new separate instance instead</button></p>",
+                escape_html(authority),
+                escape_html(short),
+                escape_html(offering_text),
+            ));
+            "Package upgrade review"
+        }
+        ReviewMode::Fresh {
+            matching: Some((resource, authority)),
+            offering_text,
+        } => {
+            let short = &resource[..resource.len().min(12)];
+            rows.push_str(&format!(
+                "<p><b>Fresh install:</b> minting a new resource identity. An instance of {} \
+                 (<code>{}…</code>) is already installed on this node.</p>\
+                 <p><button type=\"button\" data-review-upgrade=\"{}\" data-review-text=\"{}\">\
+                 Upgrade existing instance instead</button></p>",
+                escape_html(authority),
+                escape_html(short),
+                escape_html(resource),
+                escape_html(offering_text),
+            ));
+            "Package manifest review"
+        }
+        ReviewMode::Fresh { matching: None, .. } => "Package manifest review",
+    };
     if !summary.roles.is_empty() {
         rows.push_str(&format!(
             "<p><b>Declared roles:</b> {}</p>",
@@ -439,7 +566,7 @@ pub fn review_script(
         rows.push_str(&format!("<p><b>Media port:</b> {}</p>", escape_html(port)));
     }
     let html = format!(
-        "<div class=\"review-card\"><h3>Package manifest review</h3>{rows}\
+        "<div class=\"review-card\"><h3>{heading}</h3>{rows}\
          <details><summary>Raw manifest</summary><pre>{}</pre></details></div>",
         escape_html(raw_manifest)
     );
@@ -542,6 +669,25 @@ const STYLE: &str = ":root { color-scheme: dark light; --ground:#1C1F24; --chrom
      pre.said:empty { display: none } pre.said.bad, p.bad { color: var(--warn) }";
 
 const SCRIPT: &str = r#"const post = m => window.ipc.postMessage(JSON.stringify(m));
+let upgradeTarget = null;
+function renderUpgradeBanner() {
+  const b = document.getElementById('upgrade-banner');
+  if (!b) return;
+  if (!upgradeTarget) { b.hidden = true; b.innerHTML = ''; return; }
+  b.hidden = false;
+  b.innerHTML = '';
+  const p = document.createElement('p');
+  const strong = document.createElement('b');
+  strong.textContent = 'Upgrading ' + upgradeTarget.authority + ' (' + upgradeTarget.resource.slice(0, 12) + '…)';
+  p.appendChild(strong);
+  p.appendChild(document.createTextNode(' — choose a version below or paste an offering link. Resource identity, permissions, and storage are preserved.'));
+  b.appendChild(p);
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.textContent = 'Cancel upgrade';
+  cancel.addEventListener('click', () => { upgradeTarget = null; renderUpgradeBanner(); });
+  b.appendChild(cancel);
+}
 const formOf = (act, resource) => [...document.querySelectorAll('form.act')].find(f =>
   f.dataset.act === act && (resource === null ? !f.dataset.resource : f.dataset.resource === resource));
 function said(act, resource, ok, text, plain) {
@@ -592,8 +738,12 @@ function renderStore(status, apps) {
     }
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.textContent = 'Review & install';
-    btn.addEventListener('click', () => post({ act: 'offering', text: app.offering }));
+    btn.textContent = upgradeTarget ? 'Review & upgrade' : 'Review & install';
+    btn.addEventListener('click', () => post({
+      act: 'offering',
+      text: app.offering,
+      upgrade_resource: upgradeTarget ? upgradeTarget.resource : null
+    }));
     card.appendChild(btn);
     grid.appendChild(card);
   }
@@ -668,11 +818,36 @@ document.getElementById('own').addEventListener('click', () => post({ act: 'own-
 for (const btn of document.querySelectorAll('[data-own-resource]')) {
   btn.addEventListener('click', () => post({ act: 'resource-page', resource: btn.dataset.ownResource }));
 }
+for (const btn of document.querySelectorAll('[data-upgrade-resource]')) {
+  btn.addEventListener('click', () => {
+    upgradeTarget = { resource: btn.dataset.upgradeResource, authority: btn.dataset.upgradeAuthority || '' };
+    renderUpgradeBanner();
+    const sec = document.getElementById('store-section');
+    if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const grid = document.getElementById('store-apps');
+    const fetchBtn = document.getElementById('store-fetch');
+    if (grid && grid.children.length === 0 && fetchBtn) fetchBtn.click();
+  });
+}
+const reviewBox = document.getElementById('offering-review');
+if (reviewBox) reviewBox.addEventListener('click', e => {
+  const freshBtn = e.target.closest('[data-review-fresh]');
+  if (freshBtn) {
+    upgradeTarget = null;
+    renderUpgradeBanner();
+    post({ act: 'offering', text: freshBtn.dataset.reviewFresh, fresh: true });
+    return;
+  }
+  const upgBtn = e.target.closest('[data-review-upgrade]');
+  if (upgBtn) {
+    post({ act: 'offering', text: upgBtn.dataset.reviewText || '', upgrade_resource: upgBtn.dataset.reviewUpgrade });
+  }
+});
 const offered = document.getElementById('offered');
 if (offered) offered.addEventListener('click', () => {
   const text = document.getElementById('offering').value.trim();
   if (!text) return said('offering', null, false, 'paste the offering first', 'paste the offering first');
-  post({ act: 'offering', text });
+  post({ act: 'offering', text, upgrade_resource: upgradeTarget ? upgradeTarget.resource : null });
 });"#;
 
 /// **What the operator window sent**: an act with its fields, the
@@ -689,8 +864,15 @@ pub enum Asked {
         /// The fields, as typed.
         fields: Vec<(String, String)>,
     },
-    /// Fill the install from this offering.
-    Offering(String),
+    /// Fill the install from this offering (optionally upgrading an existing resource in place).
+    Offering {
+        /// The offering link text.
+        text: String,
+        /// Explicit 64-hex resource identity to upgrade in place, if chosen.
+        upgrade_resource: Option<String>,
+        /// True when the operator explicitly chose a fresh install over an auto-matched upgrade.
+        fresh: bool,
+    },
     /// Fetch an informational Resource Store `catalog.json` over HTTPS.
     StoreFetch(String),
     /// Open the instance's own page.
@@ -716,12 +898,20 @@ pub fn asked(message: &str) -> Result<Asked, String> {
                 .ok_or("`resource` is missing")?
                 .to_string(),
         )),
-        "offering" => Ok(Asked::Offering(
-            v.get("text")
+        "offering" => Ok(Asked::Offering {
+            text: v
+                .get("text")
                 .and_then(|x| x.as_str())
                 .ok_or("`text` is missing")?
                 .to_string(),
-        )),
+            upgrade_resource: v
+                .get("upgrade_resource")
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .filter(|r| r.len() == 64 && r.bytes().all(|b| b.is_ascii_hexdigit()))
+                .map(str::to_ascii_lowercase),
+            fresh: v.get("fresh").and_then(|x| x.as_bool()).unwrap_or(false),
+        }),
         "store-fetch" => Ok(Asked::StoreFetch(
             v.get("url")
                 .and_then(|x| x.as_str())
@@ -1186,9 +1376,44 @@ mod tests {
             Asked::ResourcePage("ab".into())
         );
         assert!(asked(r#"{"act":"resource-page","resource":"../bad"}"#).is_err());
+        let r64 = "ab".repeat(32);
         assert_eq!(
             asked(r#"{"act":"offering","text":"fueros://x"}"#).unwrap(),
-            Asked::Offering("fueros://x".into())
+            Asked::Offering {
+                text: "fueros://x".into(),
+                upgrade_resource: None,
+                fresh: false,
+            }
+        );
+        assert_eq!(
+            asked(&format!(
+                r#"{{"act":"offering","text":"fueros://x","upgrade_resource":"{r64}","fresh":false}}"#
+            ))
+            .unwrap(),
+            Asked::Offering {
+                text: "fueros://x".into(),
+                upgrade_resource: Some(r64.clone()),
+                fresh: false,
+            }
+        );
+        assert_eq!(
+            asked(r#"{"act":"offering","text":"fueros://x","fresh":true}"#).unwrap(),
+            Asked::Offering {
+                text: "fueros://x".into(),
+                upgrade_resource: None,
+                fresh: true,
+            }
+        );
+        let parsed_pkgs = parse_packages(&format!(
+            "packages 1\npackage {r64} rhtn-pkg-abababababababab docker.io/sarcina/fn-academy@sha256:{} 127.0.0.1:7462 academy.fuerosnet.local\n",
+            "0".repeat(64)
+        ));
+        let pkg = parsed_pkgs.get(&r64).expect("parsed installed package");
+        assert_eq!(pkg.port, "7462");
+        assert_eq!(pkg.authority, "academy.fuerosnet.local");
+        assert!(
+            pkg.image
+                .starts_with("docker.io/sarcina/fn-academy@sha256:")
         );
         assert_eq!(
             asked(r#"{"act":"grant","resource":"ab","fields":[["roles","reader"]]}"#).unwrap(),
@@ -1223,6 +1448,33 @@ mod tests {
             p.contains("data-own-resource=\"ab\""),
             "every hosted resource section links directly to its admin page"
         );
+        assert!(
+            p.contains("data-upgrade-resource=\"ab\""),
+            "every installed resource section offers an in-place upgrade button"
+        );
+        let summary = rhtn_ffi::shell::store::manifest_summary("roles = [\"admin\"]\n".into());
+        let upg_js = review_script(
+            &summary,
+            "roles = [\"admin\"]\n",
+            &ReviewMode::Upgrade {
+                resource: &r64,
+                authority: "academy.fuerosnet.local",
+                same_image: true,
+                offering_text: "fueros://install?v=1",
+            },
+        );
+        assert!(upg_js.contains("Package upgrade review"));
+        assert!(upg_js.contains("data-review-fresh"));
+        assert!(upg_js.contains("Already running this exact image digest"));
+        let fresh_js = review_script(
+            &summary,
+            "roles = [\"admin\"]\n",
+            &ReviewMode::Fresh {
+                matching: Some((&r64, "academy.fuerosnet.local")),
+                offering_text: "fueros://install?v=1",
+            },
+        );
+        assert!(fresh_js.contains("data-review-upgrade"));
         assert!(
             fill_script("install", None, &[("name".into(), "Ledger".into())])
                 .starts_with("fill(\"install\", null")

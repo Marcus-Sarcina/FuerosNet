@@ -298,13 +298,28 @@ class OperatorStoreTest {
         assertEquals("manual.internal", parsed[1].displayName())
         assertEquals(false, parsed[1].installed)
 
+        val digest = "docker.io/sarcina/fn-academy@sha256:${"0".repeat(64)}"
         val pkgText = """
             packages 1
-            package $r1 rhtn-pkg-aaaaaaaa docker.io/sarcina/fn-academy@sha256:${"0".repeat(64)} 127.0.0.1:7460 academy.fuerosnet.local
+            package $r1 rhtn-pkg-aaaaaaaa $digest 127.0.0.1:7460 academy.fuerosnet.local
         """.trimIndent()
         val fallback = OperatorStore.parseHostedPackages(actsJson = null, packagesText = pkgText)
         assertEquals(1, fallback.size)
         assertEquals(r1, fallback[0].resource)
         assertEquals("academy.fuerosnet.local", fallback[0].displayName())
+        assertEquals("7460", fallback[0].port)
+        assertEquals(digest, fallback[0].image)
+
+        // merging /node/acts and /node/packages preserves friendly name AND enriches port + image
+        val merged = OperatorStore.parseHostedPackages(actsJson = actsJson, packagesText = pkgText)
+        assertEquals(2, merged.size)
+        assertEquals("Academy", merged[0].displayName())
+        assertEquals("7460", merged[0].port)
+        assertEquals(digest, merged[0].image)
+
+        // authority matching ignores case and excludes hand-configured (non-installed) entries
+        val matches = OperatorStore.matchingInstalled(merged, "ACADEMY.FUEROSNET.LOCAL")
+        assertEquals(listOf(merged[0]), matches)
+        assertEquals(emptyList<OperatorStore.HostedPackage>(), OperatorStore.matchingInstalled(merged, "manual.internal"))
     }
 }

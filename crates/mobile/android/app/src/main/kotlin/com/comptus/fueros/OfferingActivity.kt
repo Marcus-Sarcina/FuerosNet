@@ -9,6 +9,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
@@ -41,11 +43,22 @@ import uniffi.rhtn_shell.storeParse
 class OfferingActivity : Activity() {
     private lateinit var by: String
     private var targetAt: String? = null
+    private var upgradeResource: String? = null
+    private var upgradeAuthority: String? = null
+    private var upgradeName: String? = null
+    private var upgradePort: String? = null
+    private var upgradeImage: String? = null
     private lateinit var answer: TextView
 
     companion object {
         /** Optional extra pre-selecting a target node when launched from a node card or NodePageActivity. */
         const val EXTRA_TARGET_AT = "target_at"
+        /** Optional extras when launched via "Upgrade package" on an existing installed resource. */
+        const val EXTRA_UPGRADE_RESOURCE = "upgrade_resource"
+        const val EXTRA_UPGRADE_AUTHORITY = "upgrade_authority"
+        const val EXTRA_UPGRADE_NAME = "upgrade_name"
+        const val EXTRA_UPGRADE_PORT = "upgrade_port"
+        const val EXTRA_UPGRADE_IMAGE = "upgrade_image"
         private const val PREFS = "rhtn_store"
         private const val KEY_URL = "catalog_url"
         private const val MAX_CATALOG_BYTES = 512 * 1024
@@ -85,6 +98,14 @@ class OfferingActivity : Activity() {
                 return
             }
         targetAt = intent.getStringExtra(EXTRA_TARGET_AT)?.takeIf { it.isNotBlank() }
+        upgradeResource = intent.getStringExtra(EXTRA_UPGRADE_RESOURCE)
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } }
+        upgradeAuthority = intent.getStringExtra(EXTRA_UPGRADE_AUTHORITY)?.trim()?.takeIf { it.isNotEmpty() }
+        upgradeName = intent.getStringExtra(EXTRA_UPGRADE_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+        upgradePort = intent.getStringExtra(EXTRA_UPGRADE_PORT)?.trim()?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+        upgradeImage = intent.getStringExtra(EXTRA_UPGRADE_IMAGE)?.trim()?.takeIf { it.isNotEmpty() }
 
         if (Identities.hasIdentity(this)) {
             Attachments.start(this)
@@ -242,6 +263,34 @@ class OfferingActivity : Activity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(g, OperatorUi.dp(context, 14), g, OperatorUi.dp(context, 36))
+            upgradeResource?.let { resId ->
+                val pkgLabel = upgradeName ?: upgradeAuthority ?: resId.take(12)
+                val hostLabel = hostOf(targetAt.orEmpty()).ifEmpty { targetAt.orEmpty() }
+                addView(
+                    OperatorUi.card(this@OfferingActivity, accentBorder = accent, topMarginDp = 0, bottomMarginDp = 12).apply {
+                        addView(
+                            TextView(this@OfferingActivity).apply {
+                                text = "Upgrading $pkgLabel"
+                                textSize = 15f
+                                typeface = Type.bold
+                                setTextColor(Palette.now.ink)
+                            },
+                        )
+                        addView(
+                            TextView(this@OfferingActivity).apply {
+                                text = buildString {
+                                    if (hostLabel.isNotBlank()) append("Node: $hostLabel · ")
+                                    append("Resource ${resId.take(12)}…\n")
+                                    append("Choose a new version from the catalog or paste/scan its offering link. Your resource identity, permissions, and storage will be preserved.")
+                                }
+                                textSize = 12.5f
+                                setTextColor(Palette.now.sub)
+                                setPadding(0, OperatorUi.dp(context, 4), 0, 0)
+                            },
+                        )
+                    },
+                )
+            }
             addView(tabBar)
             addView(storeBox)
             addView(linkBox)
@@ -264,7 +313,10 @@ class OfferingActivity : Activity() {
             setOnClickListener { editRegistryUrl { showStorePrompt(storeBox) } }
         }
 
-        setContentView(Screen.pinnedPage(this, "Resource Store", body, trailing = listOf(urlBtn)))
+        val headerTitle = upgradeResource?.let {
+            "Upgrade ${upgradeName ?: upgradeAuthority ?: "package"}"
+        } ?: "Resource Store"
+        setContentView(Screen.pinnedPage(this, headerTitle, body, trailing = listOf(urlBtn)))
         showStorePrompt(storeBox)
     }
 
@@ -490,13 +542,35 @@ class OfferingActivity : Activity() {
             )
             return
         }
-        for (app in cat.apps) {
-            container.addView(storeAppCard(app, accent))
+        val ordered = if (upgradeResource != null) {
+            cat.apps.sortedByDescending { matchesUpgradeTarget(it) }
+        } else {
+            cat.apps
+        }
+        for (app in ordered) {
+            container.addView(storeAppCard(app, accent, isUpgradeMatch = upgradeResource != null && matchesUpgradeTarget(app)))
         }
     }
 
-    private fun storeAppCard(app: StoreApp, accent: Int): LinearLayout {
-        val card = OperatorUi.card(this, topMarginDp = 10, bottomMarginDp = 2)
+    private fun matchesUpgradeTarget(app: StoreApp): Boolean {
+        val wantAuth = upgradeAuthority
+        if (wantAuth != null) {
+            val parsed = runCatching { uniffi.rhtn_ffi.packageOfferingRead(app.offering) }.getOrNull()
+            if (parsed != null && parsed.authority.trim().equals(wantAuth, ignoreCase = true)) {
+                return true
+            }
+        }
+        val wantName = upgradeName
+        return wantName != null && app.name.trim().equals(wantName, ignoreCase = true)
+    }
+
+    private fun storeAppCard(app: StoreApp, accent: Int, isUpgradeMatch: Boolean = false): LinearLayout {
+        val card = OperatorUi.card(
+            this,
+            accentBorder = if (isUpgradeMatch) accent else null,
+            topMarginDp = 10,
+            bottomMarginDp = 2,
+        )
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -509,6 +583,16 @@ class OfferingActivity : Activity() {
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 },
             )
+            if (isUpgradeMatch) {
+                addView(
+                    OperatorUi.pill(
+                        this@OfferingActivity,
+                        "Matching package",
+                        fg = accent,
+                        border = accent,
+                    ),
+                )
+            }
             if (app.category.isNotBlank()) {
                 addView(OperatorUi.pill(this@OfferingActivity, app.category))
             }
@@ -582,8 +666,13 @@ class OfferingActivity : Activity() {
             card.addView(extra)
         }
 
+        val btnLabel = if (upgradeResource != null) {
+            "Review & upgrade ${app.name}"
+        } else {
+            "Review & install ${app.name}"
+        }
         card.addView(
-            OperatorUi.primaryButton(this, "Review & install ${app.name}", fill = accent) {
+            OperatorUi.primaryButton(this, btnLabel, fill = accent) {
                 openReview(app.offering)
             },
         )
@@ -595,6 +684,11 @@ class OfferingActivity : Activity() {
             .putExtra("by", by)
             .putExtra("offering", offeringLink)
         targetAt?.let { next.putExtra(EXTRA_TARGET_AT, it) }
+        upgradeResource?.let { next.putExtra(EXTRA_UPGRADE_RESOURCE, it) }
+        upgradeAuthority?.let { next.putExtra(EXTRA_UPGRADE_AUTHORITY, it) }
+        upgradeName?.let { next.putExtra(EXTRA_UPGRADE_NAME, it) }
+        upgradePort?.let { next.putExtra(EXTRA_UPGRADE_PORT, it) }
+        upgradeImage?.let { next.putExtra(EXTRA_UPGRADE_IMAGE, it) }
         startActivity(next)
     }
 
@@ -612,7 +706,8 @@ class OfferingActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(g, OperatorUi.dp(context, 14), g, OperatorUi.dp(context, 36))
         }
-        setContentView(Screen.pinnedPage(this, "Install package", body))
+        val pageTitle = if (upgradeResource != null) "Upgrade package" else "Install package"
+        setContentView(Screen.pinnedPage(this, pageTitle, body))
 
         val o = runCatching { uniffi.rhtn_ffi.packageOfferingRead(link) }.getOrElse {
             val msg = offeringUnread((it as? uniffi.rhtn_ffi.Refused.Reason)?.reason ?: "${it.message}")
@@ -762,25 +857,34 @@ class OfferingActivity : Activity() {
             }
             "$subnetName ($host)"
         }
+        val explicitUpgrade = upgradeResource?.let { res ->
+            OperatorStore.HostedPackage(
+                resource = res,
+                authority = upgradeAuthority ?: shown.authority,
+                name = upgradeName ?: o.name,
+                installed = true,
+                port = upgradePort.orEmpty(),
+                image = upgradeImage.orEmpty(),
+            )
+        }
+        var upgradeTarget: OperatorStore.HostedPackage? = explicitUpgrade
+
         var selectedNodeIdx = targetAt
             ?.let { t -> enrolled.indexOfFirst { it.at == t } }
             ?.takeIf { it >= 0 }
             ?: 0
-        lateinit var nodePicker: OperatorUi.PickerControl
-        nodePicker = OperatorUi.PickerControl(this, nodeLabels[selectedNodeIdx]) {
-            if (nodeLabels.size <= 1) return@PickerControl
-            AlertDialog.Builder(this)
-                .setTitle("Install on node")
-                .setSingleChoiceItems(nodeLabels.toTypedArray(), selectedNodeIdx) { dialog, which ->
-                    selectedNodeIdx = which
-                    nodePicker.setText(nodeLabels[which])
-                    dialog.dismiss()
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-        val authority = OperatorUi.input(this, hint = "authority", value = shown.authority, mono = true)
-        val port = OperatorUi.input(this, hint = "Auto (leave blank to pick free port)", value = shown.port, numeric = true)
+        val authority = OperatorUi.input(
+            this,
+            hint = "authority",
+            value = explicitUpgrade?.authority?.ifBlank { shown.authority } ?: shown.authority,
+            mono = true,
+        )
+        val port = OperatorUi.input(
+            this,
+            hint = "Auto (leave blank to pick free port)",
+            value = explicitUpgrade?.port?.ifBlank { shown.port } ?: shown.port,
+            numeric = true,
+        )
         val advBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -802,9 +906,9 @@ class OfferingActivity : Activity() {
             )
             addView(port)
         }
-        val portLabelShown = shown.port.ifBlank { "auto" }
         val advToggle = TextView(this).apply {
-            text = "Authority & port (${shown.authority} : $portLabelShown) ▸"
+            val portLabelShown = port.text.toString().ifBlank { "auto" }
+            text = "Authority & port (${authority.text} : $portLabelShown) ▸"
             textSize = 12.5f
             typeface = Type.bold
             setTextColor(Palette.now.sub)
@@ -822,12 +926,154 @@ class OfferingActivity : Activity() {
                 }
             }
         }
+        fun refreshAdvSummary() {
+            if (advBox.visibility != View.VISIBLE) {
+                val p = port.text.toString().ifBlank { "auto" }
+                advToggle.text = "Authority & port (${authority.text} : $p) ▸"
+            }
+        }
+
+        val modeBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val mintedHint = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Palette.now.sub)
+            setPadding(0, OperatorUi.dp(context, 8), 0, 0)
+        }
+        lateinit var continueBtn: TextView
+
+        fun syncModeUi() {
+            val t = upgradeTarget
+            if (t != null) {
+                if (t.port.isNotBlank()) port.setText(t.port)
+                if (t.authority.isNotBlank()) authority.setText(t.authority)
+                refreshAdvSummary()
+                mintedHint.text = "Reuses existing resource identity (${t.resource.take(12)}…) so member links, permissions, and storage stay intact."
+                continueBtn.text = "Continue to upgrade"
+            } else {
+                port.setText(shown.port)
+                authority.setText(shown.authority)
+                refreshAdvSummary()
+                mintedHint.text = shown.minted
+                continueBtn.text = "Continue to confirm"
+            }
+        }
+
+        fun renderExplicitUpgradeBanner(target: OperatorStore.HostedPackage) {
+            modeBox.removeAllViews()
+            val sameImage = target.image.isNotBlank() && target.image == o.image
+            modeBox.addView(
+                TextView(this).apply {
+                    text = buildString {
+                        append("Upgrading existing ${target.displayName()} (${target.resource.take(12)}…).")
+                        if (sameImage) {
+                            append("\nNote: this node is already running this exact image digest; continuing will reinstall it in place.")
+                        }
+                    }
+                    textSize = 12.5f
+                    setTextColor(if (sameImage) Palette.now.warn else accent)
+                    setPadding(0, OperatorUi.dp(context, 8), 0, OperatorUi.dp(context, 2))
+                },
+            )
+        }
+
+        var probeSeq = 0
+        fun probeSelectedNode() {
+            if (explicitUpgrade != null) {
+                renderExplicitUpgradeBanner(explicitUpgrade)
+                syncModeUi()
+                return
+            }
+            val chosenAt = enrolled.getOrNull(selectedNodeIdx)?.at ?: return
+            val seq = ++probeSeq
+            upgradeTarget = null
+            modeBox.removeAllViews()
+            syncModeUi()
+            Thread {
+                val actsRes = Provision.exchange(by, chosenAt, "GET", "/node/acts", null)
+                val pkgsRes = Provision.exchange(by, chosenAt, "GET", "/node/packages", null)
+                val all = OperatorStore.parseHostedPackages(
+                    actsJson = actsRes.getOrNull(),
+                    packagesText = pkgsRes.getOrNull(),
+                )
+                val matches = OperatorStore.matchingInstalled(all, o.authority)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || seq != probeSeq) return@runOnUiThread
+                    modeBox.removeAllViews()
+                    if (matches.isEmpty()) {
+                        upgradeTarget = null
+                        syncModeUi()
+                        return@runOnUiThread
+                    }
+                    modeBox.addView(
+                        TextView(this@OfferingActivity).apply {
+                            text = "Already installed on this node"
+                            textSize = 13f
+                            typeface = Type.bold
+                            setTextColor(Palette.now.ink)
+                            setPadding(0, OperatorUi.dp(context, 10), 0, OperatorUi.dp(context, 4))
+                        },
+                    )
+                    val group = RadioGroup(this@OfferingActivity).apply {
+                        orientation = RadioGroup.VERTICAL
+                    }
+                    matches.forEachIndexed { idx, pkg ->
+                        val sameDigest = pkg.image.isNotBlank() && pkg.image == o.image
+                        val rb = RadioButton(this@OfferingActivity).apply {
+                            id = View.generateViewId()
+                            text = buildString {
+                                append("Upgrade existing ${pkg.displayName()} (${pkg.resource.take(12)}…) — keeps data & permissions")
+                                if (sameDigest) append(" [same version]")
+                            }
+                            textSize = 13f
+                            setTextColor(Palette.now.ink)
+                            setOnClickListener {
+                                upgradeTarget = pkg
+                                syncModeUi()
+                            }
+                        }
+                        group.addView(rb)
+                        if (idx == 0) {
+                            group.check(rb.id)
+                            upgradeTarget = pkg
+                        }
+                    }
+                    val freshRb = RadioButton(this@OfferingActivity).apply {
+                        id = View.generateViewId()
+                        text = "Install as a new separate instance — fresh ID & storage"
+                        textSize = 13f
+                        setTextColor(Palette.now.sub)
+                        setOnClickListener {
+                            upgradeTarget = null
+                            syncModeUi()
+                        }
+                    }
+                    group.addView(freshRb)
+                    modeBox.addView(group)
+                    syncModeUi()
+                }
+            }.start()
+        }
+
+        lateinit var nodePicker: OperatorUi.PickerControl
+        nodePicker = OperatorUi.PickerControl(this, nodeLabels[selectedNodeIdx]) {
+            if (nodeLabels.size <= 1 || explicitUpgrade != null) return@PickerControl
+            AlertDialog.Builder(this)
+                .setTitle("Install on node")
+                .setSingleChoiceItems(nodeLabels.toTypedArray(), selectedNodeIdx) { dialog, which ->
+                    selectedNodeIdx = which
+                    nodePicker.setText(nodeLabels[which])
+                    dialog.dismiss()
+                    probeSelectedNode()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
 
         body.addView(
             OperatorUi.card(this, topMarginDp = 10).apply {
                 addView(
                     TextView(this@OfferingActivity).apply {
-                        text = "Install on node"
+                        text = if (explicitUpgrade != null) "Target node" else "Install on node"
                         textSize = 14f
                         typeface = Type.bold
                         setTextColor(Palette.now.ink)
@@ -835,44 +1081,48 @@ class OfferingActivity : Activity() {
                     },
                 )
                 addView(nodePicker.view)
+                addView(modeBox)
                 addView(advToggle)
                 addView(advBox)
-                addView(
-                    TextView(this@OfferingActivity).apply {
-                        text = shown.minted
-                        textSize = 12f
-                        setTextColor(Palette.now.sub)
-                        setPadding(0, OperatorUi.dp(context, 8), 0, 0)
-                    },
-                )
+                addView(mintedHint)
             },
         )
 
-        body.addView(
-            OperatorUi.primaryButton(this, "Continue to confirm", fill = accent) {
-                val chosen = enrolled.getOrNull(selectedNodeIdx)?.at ?: enrolled.first().at
-                go(
-                    offered,
-                    chosen,
-                    authority.text.toString().trim(),
-                    port.text.toString().trim(),
-                )
-            },
-        )
+        continueBtn = OperatorUi.primaryButton(this, "Continue to confirm", fill = accent) {
+            val chosen = enrolled.getOrNull(selectedNodeIdx)?.at ?: enrolled.first().at
+            go(
+                offered,
+                chosen,
+                authority.text.toString().trim(),
+                port.text.toString().trim(),
+                upgradeTarget,
+            )
+        }
+        body.addView(continueBtn)
         body.addView(answer)
+        probeSelectedNode()
     }
 
-    private fun go(o: Offered, at: String, authority: String, port: String) {
-        when (val going = offeringInstall(o, at, Gateway.keyhash(by), Gateway.mintResource(), authority, port)) {
+    private fun go(
+        o: Offered,
+        at: String,
+        authority: String,
+        port: String,
+        upgrade: OperatorStore.HostedPackage? = null,
+    ) {
+        val resourceId = upgrade?.resource ?: Gateway.mintResource()
+        when (val going = offeringInstall(o, at, Gateway.keyhash(by), resourceId, authority, port)) {
             is Going.Refused -> answer.text = going.words
             is Going.Install -> {
-                startActivity(
-                    Intent(this, ActActivity::class.java)
-                        .putExtra("by", by)
-                        .putExtra("at", at)
-                        .putExtra("act", going.act)
-                        .putExtra("query", going.query),
-                )
+                val next = Intent(this, ActActivity::class.java)
+                    .putExtra("by", by)
+                    .putExtra("at", at)
+                    .putExtra("act", going.act)
+                    .putExtra("query", going.query)
+                if (upgrade != null) {
+                    next.putExtra(ActActivity.EXTRA_UPGRADE_LABEL, upgrade.displayName())
+                }
+                startActivity(next)
                 finish()
             }
         }

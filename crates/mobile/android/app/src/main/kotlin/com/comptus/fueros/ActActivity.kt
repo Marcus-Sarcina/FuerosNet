@@ -42,6 +42,11 @@ import uniffi.rhtn_shell.hostOf
  * host key, and presents plain-language progress with expandable raw output.
  */
 class ActActivity : Activity() {
+    companion object {
+        /** Non-null when `install` is upgrading an existing installed package in place. */
+        const val EXTRA_UPGRADE_LABEL = "upgrade_label"
+    }
+
     private lateinit var by: String
     private lateinit var summaryText: TextView
     private lateinit var fields: LinearLayout
@@ -49,6 +54,7 @@ class ActActivity : Activity() {
     private lateinit var nextBox: LinearLayout
     private lateinit var headerTitleView: TextView
     private var at: String = ""
+    private var upgradeLabel: String? = null
     private var act: Act? = null
     private val answers = LinkedHashMap<String, String>()
 
@@ -62,9 +68,14 @@ class ActActivity : Activity() {
         at = intent.getStringExtra("at") ?: ""
         val name = intent.getStringExtra("act") ?: ""
         val query = intent.getStringExtra("query")
+        upgradeLabel = intent.getStringExtra(EXTRA_UPGRADE_LABEL)?.takeIf { it.isNotBlank() }
 
         val g = Screen.gutter(this)
-        val initialTitle = name.replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { "Node action" }
+        val initialTitle = if (upgradeLabel != null && name == "install") {
+            "Upgrade $upgradeLabel"
+        } else {
+            name.replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { "Node action" }
+        }
 
         summaryText = TextView(this).apply {
             textSize = 14f
@@ -132,7 +143,11 @@ class ActActivity : Activity() {
             }
             is Opened.Form -> {
                 act = opened.form.act
-                headerTitleView.text = opened.form.act.label
+                headerTitleView.text = if (upgradeLabel != null && opened.form.act.name == "install") {
+                    "Upgrade $upgradeLabel"
+                } else {
+                    opened.form.act.label
+                }
                 opened.form.answers.forEach { answers[it.name] = it.value }
                 draw(opened.form)
             }
@@ -140,8 +155,37 @@ class ActActivity : Activity() {
     }
 
     private fun draw(form: Form) {
+        val isUpgrade = upgradeLabel != null && form.act.name == "install"
         summaryText.text = form.act.help.ifBlank { form.heading }
         fields.removeAllViews()
+
+        if (isUpgrade) {
+            fields.addView(
+                OperatorUi.card(
+                    this,
+                    accentBorder = OperatorUi.identityAccent(this, by),
+                    topMarginDp = 4,
+                    bottomMarginDp = 10,
+                ).apply {
+                    addView(
+                        TextView(this@ActActivity).apply {
+                            text = "In-place upgrade: $upgradeLabel"
+                            textSize = 13.5f
+                            typeface = Type.bold
+                            setTextColor(Palette.now.ink)
+                        },
+                    )
+                    addView(
+                        TextView(this@ActActivity).apply {
+                            textSize = 13f
+                            setTextColor(Palette.now.sub)
+                            setPadding(0, OperatorUi.dp(context, 4), 0, 0)
+                            text = "Reuses the existing resource identity so member links, permissions, and stored data stay intact."
+                        },
+                    )
+                },
+            )
+        }
 
         if (form.act.brings == Brings.HOST_KEY || form.act.brings == Brings.SIGNED_RUNNER) {
             fields.addView(
@@ -198,7 +242,8 @@ class ActActivity : Activity() {
         }
 
         val accent = OperatorUi.identityAccent(this, by)
-        val confirmBtn = OperatorUi.primaryButton(this, form.make, fill = accent) { btn ->
+        val submitLabel = if (isUpgrade) "Upgrade package" else form.make
+        val confirmBtn = OperatorUi.primaryButton(this, submitLabel, fill = accent) { btn ->
             send(form.act, btn)
         }
         fields.addView(confirmBtn)
@@ -429,7 +474,9 @@ class ActActivity : Activity() {
                 button.alpha = 1f
                 if (said.isSuccess) {
                     val raw = said.getOrThrow().trim()
-                    val plainDone = if (a.name.contains("install")) {
+                    val plainDone = if (a.name.contains("install") && upgradeLabel != null) {
+                        "Package upgraded. Existing data, resource identity, and permissions were preserved."
+                    } else if (a.name.contains("install")) {
                         "Package installed. You hold all declared roles; choose who else may access it below."
                     } else {
                         "${a.label} completed."

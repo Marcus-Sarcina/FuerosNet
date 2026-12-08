@@ -355,25 +355,56 @@ object OperatorStore {
         return taken to (real - taken.toSet())
     }
 
-    /** A resource package hosted on an operator's node, surfaced for direct admin links. */
+    /** A resource package hosted on an operator's node, surfaced for direct admin and upgrade links. */
     data class HostedPackage(
         val resource: String,
         val authority: String,
         val name: String = "",
         val installed: Boolean = true,
+        val port: String = "",
+        val image: String = "",
     ) {
         fun displayName(): String = name.ifBlank { authority.ifBlank { resource.take(12) } }
     }
 
     /**
-     * Parse hosted resource packages from `GET /node/acts` JSON (preferred,
-     * includes display name and hand-configured resources) or fall back to
-     * `GET /node/packages` plain text. Pure Kotlin so JVM tests hold it.
+     * Installed packages on a node matching [authority] (case-insensitive),
+     * used to offer an in-place upgrade instead of minting a duplicate instance.
+     */
+    fun matchingInstalled(packages: List<HostedPackage>, authority: String): List<HostedPackage> {
+        val want = authority.trim()
+        if (want.isEmpty()) return emptyList()
+        return packages.filter { it.installed && it.authority.trim().equals(want, ignoreCase = true) }
+    }
+
+    /**
+     * Parse hosted resource packages from `GET /node/acts` JSON (display name,
+     * installed flag, hand-configured resources) merged with `GET /node/packages`
+     * plain text (loopback port and current image digest). Pure Kotlin so JVM tests hold it.
      */
     fun parseHostedPackages(actsJson: String? = null, packagesText: String? = null): List<HostedPackage> {
         val fromActs = actsJson?.let { parseActsResources(it) }.orEmpty()
-        if (fromActs.isNotEmpty()) return fromActs
-        return packagesText?.let { parsePackagesList(it) }.orEmpty()
+        val fromPkgs = packagesText?.let { parsePackagesList(it) }.orEmpty()
+        if (fromActs.isEmpty()) return fromPkgs
+        if (fromPkgs.isEmpty()) return fromActs
+        val byRes = fromPkgs.associateBy { it.resource }
+        val merged = fromActs.map { a ->
+            val p = byRes[a.resource]
+            if (p != null) {
+                a.copy(
+                    authority = a.authority.ifBlank { p.authority },
+                    port = p.port.ifBlank { a.port },
+                    image = p.image.ifBlank { a.image },
+                )
+            } else {
+                a
+            }
+        }.toMutableList()
+        val seen = merged.mapTo(HashSet()) { it.resource }
+        for (p in fromPkgs) {
+            if (seen.add(p.resource)) merged += p
+        }
+        return merged
     }
 
     /** Parse `package <64-hex> <container> <image> <addr> <authority>` lines from `GET /node/packages`. */
@@ -388,10 +419,16 @@ object OperatorStore {
             val res = parts[1].lowercase()
             if (res.length != 64 || !res.all { it in '0'..'9' || it in 'a'..'f' }) continue
             if (!seen.add(res)) continue
+            val image = parts[3].trim()
+            val port = parts[4].substringAfterLast(':', "")
+                .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+                .orEmpty()
             out += HostedPackage(
                 resource = res,
                 authority = parts[5].trim(),
                 installed = true,
+                port = port,
+                image = image,
             )
         }
         return out

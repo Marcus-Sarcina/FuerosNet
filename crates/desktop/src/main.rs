@@ -92,6 +92,8 @@ struct Operating {
     label: String,
     surface: Arc<operate::Surface>,
     declared: operate::Declared,
+    /// Installed package metadata (`GET /node/packages`) for in-place upgrades.
+    packages: std::collections::HashMap<String, operate::InstalledPackage>,
     /// Who a member field offers ([`people`]).
     people: Vec<operate::Person>,
 }
@@ -104,6 +106,7 @@ struct OperatorWindow {
     view: wry::WebView,
     surface: Arc<operate::Surface>,
     declared: Arc<Mutex<operate::Declared>>,
+    packages: Arc<Mutex<std::collections::HashMap<String, operate::InstalledPackage>>>,
     own: Option<(tao::window::Window, wry::WebView)>,
 }
 
@@ -435,8 +438,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                     }
-                    Ok(operate::Asked::Offering(text)) => {
-                        let _ = o.view.evaluate_script(&offered(&o.by, &text));
+                    Ok(operate::Asked::Offering {
+                        text,
+                        upgrade_resource,
+                        fresh,
+                    }) => {
+                        let d = o.declared.lock().unwrap().clone();
+                        let pkgs = o.packages.lock().unwrap().clone();
+                        let _ = o.view.evaluate_script(&offered(
+                            &o.by,
+                            &text,
+                            &d,
+                            &pkgs,
+                            upgrade_resource.as_deref(),
+                            fresh,
+                        ));
                     }
                     Ok(operate::Asked::StoreFetch(url)) => {
                         let back = worker.clone();
@@ -482,13 +498,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let Some(p) = up.by(&o.by).map(|i| i.p) else {
                             return;
                         };
-                        let (surface, declared, back) =
-                            (o.surface.clone(), o.declared.clone(), worker.clone());
+                        let (surface, declared, packages, back) = (
+                            o.surface.clone(),
+                            o.declared.clone(),
+                            o.packages.clone(),
+                            worker.clone(),
+                        );
                         std::thread::spawn(move || {
                             invoke(
                                 &p,
                                 &surface,
                                 &declared,
+                                &packages,
                                 id,
                                 &name,
                                 resource.as_deref(),
@@ -3002,11 +3023,24 @@ fn reach(up: &Up, by: &[u8]) -> Result<Operating, String> {
     if code != 200 {
         return Err(format!("it answered {code}: {}", text.trim()));
     }
+    let packages = surface
+        .exchange(
+            "GET",
+            "/node/packages",
+            None,
+            b"",
+            std::time::Duration::from_secs(10),
+        )
+        .ok()
+        .filter(|(c, _)| *c == 200)
+        .map(|(_, b)| operate::parse_packages(&String::from_utf8_lossy(&b)))
+        .unwrap_or_default();
     Ok(Operating {
         by: by.to_vec(),
         label: format!("The node at {machine}"),
         surface: Arc::new(surface),
         declared: operate::read(&text)?,
+        packages,
         people: people(&p),
     })
 }
@@ -3058,6 +3092,7 @@ fn open_operator(
         view,
         surface: o.surface,
         declared: Arc::new(Mutex::new(o.declared)),
+        packages: Arc::new(Mutex::new(o.packages)),
         own: None,
     })
 }
@@ -3140,18 +3175,21 @@ fn open_own_page(
 }
 
 /// **An offering, read into the install's form** (`rhtn_ffi::native::offering`):
-/// the resource minted here, the owner this identity, the rest the
-/// distributor's suggestions with the manifest shown in its field. It
-/// fills a form the person reads and sends; nothing is installed.
-fn offered(by: &[u8], text: &str) -> String {
+/// either upgrading an existing installed package in place (preserving its
+/// resource identity, port, grants, and storage) or minting a fresh resource
+/// identity. Fills the form for confirmation; nothing is installed until sent.
+fn offered(
+    by: &[u8],
+    text: &str,
+    declared: &operate::Declared,
+    packages: &std::collections::HashMap<String, operate::InstalledPackage>,
+    upgrade_resource: Option<&str>,
+    fresh: bool,
+) -> String {
     use rhtn_ffi::shell::offering;
     match rhtn_ffi::native::offering::parse(text) {
         Err(r) => operate::said_script("offering", None, false, &offering::unread(r.say())),
         Ok(o) => {
-            // **shown and filled as the phone shows and fills it** [author,
-            // 2026-11-29: "Android wins"]: the name as a claim and the
-            // whole of what the package declares, and a port where the
-            // offering suggests none
             let o = offering::Offered {
                 name: o.name,
                 image: o.image,
@@ -3162,25 +3200,83 @@ fn offered(by: &[u8], text: &str) -> String {
             let summary = rhtn_ffi::shell::store::manifest_summary(o.manifest.clone());
             let raw_manifest = o.manifest.clone();
             let shown = offering::shown(o.clone());
-            let values: Vec<(String, String)> = offering::fields(
-                &o,
-                &rhtn_ffi::client::fresh_resource_keyhash(),
-                &hex(by),
-                &shown.authority,
-                &shown.port,
-            )
-            .into_iter()
-            .map(|g| (g.name, g.value))
-            .collect();
+
+            let matching_hosted = declared.resources.iter().find(|h| {
+                h.installed && h.authority.trim().eq_ignore_ascii_case(o.authority.trim())
+            });
+            let chosen_upgrade = if fresh {
+                None
+            } else if let Some(res) = upgrade_resource {
+                declared
+                    .resources
+                    .iter()
+                    .find(|h| h.installed && h.resource.eq_ignore_ascii_case(res))
+                    .map(|h| (h.resource.clone(), h.authority.clone()))
+                    .or_else(|| {
+                        packages
+                            .get(&res.to_ascii_lowercase())
+                            .map(|p| (p.resource.clone(), p.authority.clone()))
+                    })
+            } else {
+                matching_hosted.map(|h| (h.resource.clone(), h.authority.clone()))
+            };
+
+            let (resource_id, authority_val, port_val, review_mode, note) =
+                if let Some((ref res, ref existing_auth)) = chosen_upgrade {
+                    let pkg = packages.get(&res.to_ascii_lowercase());
+                    let existing_port = pkg.map(|p| p.port.clone()).unwrap_or_default();
+                    let same_image = pkg.is_some_and(|p| !p.image.is_empty() && p.image == o.image);
+                    let auth = if existing_auth.is_empty() {
+                        shown.authority.clone()
+                    } else {
+                        existing_auth.clone()
+                    };
+                    let short = &res[..res.len().min(12)];
+                    let note = format!(
+                        "Upgrading existing {auth} ({short}…) in place — resource identity, \
+                         permissions, and storage will be preserved."
+                    );
+                    (
+                        res.clone(),
+                        auth,
+                        existing_port,
+                        operate::ReviewMode::Upgrade {
+                            resource: res.as_str(),
+                            authority: existing_auth.as_str(),
+                            same_image,
+                            offering_text: text,
+                        },
+                        note,
+                    )
+                } else {
+                    let matched =
+                        matching_hosted.map(|h| (h.resource.as_str(), h.authority.as_str()));
+                    (
+                        rhtn_ffi::client::fresh_resource_keyhash(),
+                        shown.authority.clone(),
+                        shown.port.clone(),
+                        operate::ReviewMode::Fresh {
+                            matching: matched,
+                            offering_text: text,
+                        },
+                        shown.minted.clone(),
+                    )
+                };
+
+            let values: Vec<(String, String)> =
+                offering::fields(&o, &resource_id, &hex(by), &authority_val, &port_val)
+                    .into_iter()
+                    .map(|g| (g.name, g.value))
+                    .collect();
             format!(
                 "{}{}{}",
-                operate::review_script(&summary, &raw_manifest),
+                operate::review_script(&summary, &raw_manifest, &review_mode),
                 operate::fill_script("install", None, &values),
                 operate::said_script(
                     "offering",
                     None,
                     true,
-                    &format!("{}\n\n{}", shown.narration, shown.minted),
+                    &format!("{}\n\n{note}", shown.narration),
                 )
             )
         }
@@ -3195,6 +3291,7 @@ fn invoke(
     p: &Participant,
     surface: &operate::Surface,
     declared: &Mutex<operate::Declared>,
+    packages: &Mutex<std::collections::HashMap<String, operate::InstalledPackage>>,
     id: tao::window::WindowId,
     name: &str,
     resource: Option<&str>,
@@ -3294,6 +3391,15 @@ fn invoke(
                 .map(|(_, r)| operate::fill_script("grant", Some(r.as_str()), &[]))
                 .unwrap_or_default();
             *declared.lock().unwrap() = d;
+            if let Ok((200, pb)) = surface.exchange(
+                "GET",
+                "/node/packages",
+                None,
+                b"",
+                std::time::Duration::from_secs(10),
+            ) {
+                *packages.lock().unwrap() = operate::parse_packages(&String::from_utf8_lossy(&pb));
+            }
             let _ = back.send_event(Said::OperatorRedraw(
                 id,
                 html,
