@@ -458,6 +458,10 @@ pub struct Applied {
     /// (`infra-client-requirements.md` §9.3) [author, 2026-11-24], so
     /// [`Applied::reached`] can tell it where this machine is reached.
     pub media: Vec<(Keyhash, u16)>,
+    /// **Packages whose manifest imported `rhtn/1:members`**
+    /// (`infra-client-requirements.md` §9.3), so [`Applied::over`] tells them
+    /// `rhtn-members` and permits `GET /members` on the host surface.
+    pub members: Vec<Keyhash>,
 }
 
 /// **A sealed package whose key is not in the host's kernel**
@@ -491,7 +495,9 @@ impl Applied {
         let mine: Vec<Keyhash> = self.provisioned.iter().map(|(r, _, _, _)| *r).collect();
         surface.retain(&mine);
         for (res, block, log, secret) in &self.provisioned {
+            let may_list = self.members.contains(res);
             let secret = surface.register_with(*res, block.clone(), log.clone(), *secret);
+            surface.set_members_allowed(*res, may_list);
             let Some((_, own)) = self.facts.iter_mut().find(|(r, _)| r == res) else {
                 continue;
             };
@@ -502,6 +508,9 @@ impl Applied {
                 own.push(("rhtn-log".into(), surface.log_url()));
             }
             own.push(("rhtn-notices".into(), surface.notices_url()));
+            if may_list {
+                own.push(("rhtn-members".into(), surface.members_url()));
+            }
             own.push(("rhtn-secret".into(), crate::host::hex_secret(&secret)));
         }
     }
@@ -629,6 +638,7 @@ pub fn apply_in(
     let mut addresses: Vec<(std::net::SocketAddr, String)> = Vec::new();
     let mut closed: Vec<Keyhash> = Vec::new();
     let mut media: Vec<(Keyhash, u16)> = Vec::new();
+    let mut members: Vec<Keyhash> = Vec::new();
 
     for h in &file.host {
         let named = |what: &str| format!("{}: {what}", h.manifest.display());
@@ -751,6 +761,10 @@ pub fn apply_in(
         let wants_log = !shut
             && (manifest.budget.log_bytes.is_some()
                 || manifest.imports.iter().any(|i| i == "rhtn/1:log"));
+        let wants_members = !shut && manifest.imports.iter().any(|i| i == "rhtn/1:members");
+        if wants_members {
+            members.push(res);
+        }
         match (state, wants_block || wants_log) {
             (None, true) => {
                 return Err(at(
@@ -802,6 +816,14 @@ pub fn apply_in(
                     kept_log = Some(Arc::new(log));
                 }
                 provisioned.push((res, kept_block, kept_log, secret));
+                facts.push((res, own));
+            }
+            (None, false) if wants_members => {
+                let own: Vec<(String, String)> = vec![(
+                    "rhtn-host".into(),
+                    rhtn_node::resources::HOST_VERSIONS.join(" "),
+                )];
+                provisioned.push((res, None, None, secret));
                 facts.push((res, own));
             }
             (None, false) => {}
@@ -930,6 +952,7 @@ pub fn apply_in(
         provisioned,
         closed,
         media,
+        members,
     })
 }
 

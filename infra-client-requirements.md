@@ -961,7 +961,7 @@ with both lists named**, which is ordinary capacity (§9) said before any
 request. Bindings are only ever added within a version, and a removal is a
 new one.
 
-Four bindings, and the list is closed. Each is answered here against
+Five bindings, and the list is closed. Each is answered here against
 §9.2's test — *does this give the package anything of the network?* — and
 a binding that cannot answer it is not in the surface.
 
@@ -971,12 +971,13 @@ a binding that cannot answer it is not in the surface.
 | **the storage block** | a durable region of your own storage, provisioned per instance when you bind it and destroyed only by an operator's act, never by a reload; flat files under names of the package's choosing — or, for a package on a socket of its own, a filesystem of its own mounted into its container where you can bound one (below); a **byte ceiling the package declared and you enforce on every write**, the refusal naming the ceiling; `sync` as the whole of the durability discipline — when it returns, the bytes are on stable storage | instance-local data the package wrote; you read none of it, keep no persistence logic for it, and share it with no other instance |
 | **the log** | lines the package writes for its operator, each stamped by you, kept per instance within the bytes the package declared, the oldest going first, shown on your administration surface (§8.3) | outward only: the package writes, the operator reads; it is for operators and never carries member content, which is the package's rule to keep |
 | **notices** | what the package counts as waiting for one member, by the principal it was given for them (`resource-requirements.md` §3.3): a count and one line of at most 128 bytes, the latest replacing the last and a count of 0 withdrawing it; **you keep only that, in memory**, put it on that member's catalog page and no one else's (`wire-format.md` §6.9), and send `PageChanged` to each session the member holds here; refuse a principal that is no member granted the package here, and a line that is empty, too long or more than one line | the package's own count of its own members, carried to those members; it learns nothing back, not even whether a member holds a session |
+| **granted members** | only where the package's manifest imports `rhtn/1:members`: the in-horizon members who currently hold `connect` on this resource (`GET <rhtn-members>`), each named solely by its pairwise principal (`design` §11.0.2, base64url — usable directly in `notices`), with its materialised roles on this resource and its published `KIND_OWN` profile alias if held, sorted by pairwise principal; refuse packages that did not import `rhtn/1:members` | only the package's own granted audience — never ungranted horizon members, never raw network keyhashes, never topology edges, and never session liveness |
 
 **A package has its own clock, its own timers and its own network**, and asks
 you for none of them.
 
-**Where the surface lives.** A package reaches the block, the log and its
-notices on a surface of yours rather than on your filesystem. **Establish one secret per instance when you start it, hand it
+**Where the surface lives.** A package reaches the block, the log, its
+notices and (where imported) its granted members on a surface of yours rather than on your filesystem. **Establish one secret per instance when you start it, hand it
 over as an argument, present it as `rhtn-secret` on every request you relay to
 its socket, and take it on its requests to your surface**: one secret both ways (`resource-requirements.md` §§3.1, 3.3;
 `wire-format.md` §11.2), kept where only you read it and surviving your
@@ -985,7 +986,7 @@ started with. **You tell it where its block and its log are, and
 what it may fill them to, on the relationships exchange**
 (`resource-requirements.md` §3.3): `rhtn-host` with the versions you offer,
 `rhtn-block` and `rhtn-block-bytes`, `rhtn-log` and `rhtn-log-bytes`,
-repeated with the relationships until the instance takes them, and again
+`rhtn-notices`, and (where imported) `rhtn-members`, repeated with the relationships until the instance takes them, and again
 when any of it moves. **Keep the blocks and the logs in a directory of your
 own**, one block and one log per instance, named to it; a node that keeps
 no such directory cannot host a package that needs one, and says so at

@@ -310,3 +310,95 @@ async fn an_instance_says_what_waits_for_a_member_and_the_node_is_handed_it() {
     // and nobody else's secret says it
     assert_eq!(ask(at, "PUT", &target, None, b"").await.0, 401);
 }
+
+#[tokio::test]
+async fn an_instance_importing_members_reads_its_granted_members_and_notifies_them() {
+    let surface = HostSurface::bind().await.expect("bound");
+    let at = surface.bound();
+    let res_allowed = kh(11);
+    let res_denied = kh(12);
+    let secret_allowed = hex_secret(&surface.register(res_allowed, None, None));
+    surface.set_members_allowed(res_allowed, true);
+    let secret_denied = hex_secret(&surface.register(res_denied, None, None));
+    tokio::spawn(surface.clone().serve());
+
+    // Unauthenticated or un-imported packages are refused.
+    assert_eq!(ask(at, "GET", "/members", None, b"").await.0, 401);
+    assert_eq!(
+        ask(at, "GET", "/members", Some(&secret_denied), b"")
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        ask(at, "POST", "/members", Some(&secret_allowed), b"")
+            .await
+            .0,
+        405
+    );
+    // Before the node wires `members_to`, 503.
+    assert_eq!(
+        ask(at, "GET", "/members", Some(&secret_allowed), b"")
+            .await
+            .0,
+        503
+    );
+
+    let alice_p = [0x11u8; 32];
+    let bob_p = [0x22u8; 32];
+    surface.members_to(Arc::new(move |instance| {
+        assert_eq!(instance, res_allowed);
+        Ok(vec![
+            rhtn_node::resources::GrantedMember {
+                principal: alice_p,
+                roles: vec!["admin".into(), "instructor".into()],
+                alias: Some("Alice".into()),
+            },
+            rhtn_node::resources::GrantedMember {
+                principal: bob_p,
+                roles: vec!["student".into()],
+                alias: None,
+            },
+        ])
+    }));
+    let notified = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let into = notified.clone();
+    surface.notices_to(Arc::new(move |instance, p, count, line| {
+        into.lock().unwrap().push((instance, p, count, line));
+        Ok(())
+    }));
+
+    let (code, body) = ask(at, "GET", "/members", Some(&secret_allowed), b"").await;
+    assert_eq!(code, 200);
+    let json: serde_json::Value =
+        serde_json::from_slice(&body).expect("valid JSON members payload");
+    let members = json["members"].as_array().expect("members array");
+    assert_eq!(members.len(), 2);
+    assert_eq!(
+        members[0]["principal"].as_str(),
+        Some(rhtn_node::http::base64url(&alice_p).as_str())
+    );
+    assert_eq!(members[0]["alias"].as_str(), Some("Alice"));
+    assert_eq!(
+        members[0]["roles"],
+        serde_json::json!(["admin", "instructor"])
+    );
+    let bob_principal = members[1]["principal"].as_str().unwrap();
+    assert_eq!(bob_principal, rhtn_node::http::base64url(&bob_p));
+    assert!(members[1]["alias"].is_null());
+
+    // The principal returned by `GET /members` works directly with `PUT /notices/<principal>`.
+    let (ncode, _) = ask(
+        at,
+        "PUT",
+        &format!("/notices/{bob_principal}?count=1"),
+        Some(&secret_allowed),
+        b"Homework graded",
+    )
+    .await;
+    assert_eq!(ncode, 204);
+    assert_eq!(
+        *notified.lock().unwrap(),
+        vec![(res_allowed, bob_p, 1, Some("Homework graded".into()))]
+    );
+}

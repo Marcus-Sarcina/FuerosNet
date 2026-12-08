@@ -54,6 +54,9 @@ struct Held {
     block: Option<Arc<Block>>,
     /// Its log, where it has one.
     log: Option<Arc<LogFile>>,
+    /// Whether this instance imported `rhtn/1:members` and may read its
+    /// granted member list (`GET /members`).
+    may_list_members: bool,
 }
 
 /// **What a presented secret resolved to**: the instance it belongs to and
@@ -63,6 +66,7 @@ struct Reached {
     instance: Keyhash,
     block: Option<Arc<Block>>,
     log: Option<Arc<LogFile>>,
+    may_list_members: bool,
 }
 
 /// **Where a notice goes once the surface has read it**: the instance, the
@@ -72,12 +76,20 @@ struct Reached {
 pub type Notices =
     Arc<dyn Fn(Keyhash, [u8; 32], u32, Option<String>) -> Result<(), String> + Send + Sync>;
 
+/// **Where a granted-members lookup is answered**: given the calling
+/// instance's keyhash, returns every in-horizon member currently granted
+/// `connect` on it (identified solely by pairwise principal, roles, and
+/// published alias). Wired once the node is up ([`HostSurface::members_to`]).
+pub type Members =
+    Arc<dyn Fn(Keyhash) -> Result<Vec<rhtn_node::resources::GrantedMember>, String> + Send + Sync>;
+
 /// The surface, bound and holding what each instance may reach.
 pub struct HostSurface {
     listener: TcpListener,
     bound: SocketAddr,
     held: Mutex<Vec<Held>>,
     notices: Mutex<Option<Notices>>,
+    members: Mutex<Option<Members>>,
 }
 
 impl HostSurface {
@@ -94,6 +106,7 @@ impl HostSurface {
             bound,
             held: Mutex::new(Vec::new()),
             notices: Mutex::new(None),
+            members: Mutex::new(None),
         }))
     }
 
@@ -121,10 +134,30 @@ impl HostSurface {
         format!("http://{}/notices", self.bound)
     }
 
+    /// The URL an instance that imported `rhtn/1:members` is told to read its
+    /// granted member list (`GET /members`).
+    #[must_use]
+    pub fn members_url(&self) -> String {
+        format!("http://{}/members", self.bound)
+    }
+
     /// **Where the notices this surface reads go** once the node is up: a
     /// notice arriving before then is refused as one with nowhere to go.
     pub fn notices_to(&self, sink: Notices) {
         *self.notices.lock().unwrap() = Some(sink);
+    }
+
+    /// **Where `GET /members` reads from** once the node is up.
+    pub fn members_to(&self, sink: Members) {
+        *self.members.lock().unwrap() = Some(sink);
+    }
+
+    /// Record whether `instance` imported `rhtn/1:members`.
+    pub fn set_members_allowed(&self, instance: Keyhash, allowed: bool) {
+        let mut held = self.held.lock().unwrap();
+        if let Some(h) = held.iter_mut().find(|h| h.instance == instance) {
+            h.may_list_members = allowed;
+        }
     }
 
     /// **What this instance presents, minted once and kept while it is
@@ -181,6 +214,7 @@ impl HostSurface {
             secret,
             block,
             log,
+            may_list_members: false,
         });
         secret
     }
@@ -265,73 +299,120 @@ impl HostSurface {
                 }
             }
         };
-        let (code, body) = self.act(&head, &body);
-        let _ = answer_bytes(&mut stream, code, &body).await;
+        let (code, media, body) = self.act(&head, &body);
+        let _ = answer_bytes(&mut stream, code, media, &body).await;
     }
 
-    /// The act itself, given the request's head and body: a code and what
-    /// to answer with.  **Separated from the socket** so the tests drive
-    /// what the surface decides rather than how it reads.
-    fn act(&self, head: &str, body: &[u8]) -> (u16, Vec<u8>) {
+    /// The act itself, given the request's head and body: a code, optional
+    /// media type, and what to answer with.  **Separated from the socket** so
+    /// the tests drive what the surface decides rather than how it reads.
+    fn act(&self, head: &str, body: &[u8]) -> (u16, Option<&'static str>, Vec<u8>) {
         let mut lines = head.lines();
         let Some(request) = lines.next() else {
-            return (400, b"no request line\n".to_vec());
+            return (400, None, b"no request line\n".to_vec());
         };
         let mut parts = request.split(' ');
         let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
-            return (400, b"no method and target\n".to_vec());
+            return (400, None, b"no method and target\n".to_vec());
         };
         // **a target with more than one reading is refused outright**, the
         // rule `resource-requirements.md` §3.3 already states for the leg
         // running the other way: an escape or a dot segment is a target
         // this surface and the caller could read differently
         if target.contains('%') || target.contains("/.") {
-            return (400, b"that target has more than one reading\n".to_vec());
+            return (
+                400,
+                None,
+                b"that target has more than one reading\n".to_vec(),
+            );
         }
         let Some(secret) = header(head, "rhtn-secret").and_then(unhex32) else {
-            return (401, b"present rhtn-secret\n".to_vec());
+            return (401, None, b"present rhtn-secret\n".to_vec());
         };
         let Some(Reached {
             instance,
             block,
             log,
+            may_list_members,
         }) = self.resolve(&secret)
         else {
             // nothing of which instance, or whether one exists: an
             // unknown secret and a known one for a package with no block
             // are the same answer
-            return (401, b"that secret reaches nothing here\n".to_vec());
+            return (401, None, b"that secret reaches nothing here\n".to_vec());
         };
         let (path, query) = match target.split_once('?') {
             Some((p, q)) => (p, q),
             None => (target, ""),
         };
-        let said = |code: u16, s: String| (code, s.into_bytes());
+        let said = |code: u16, s: String| (code, None, s.into_bytes());
         match (method, path) {
             // the block's own operations (§9.3)
             ("GET", "/block") => {
                 let Some(b) = block else {
-                    return (404, b"this instance has no block\n".to_vec());
+                    return (404, None, b"this instance has no block\n".to_vec());
                 };
                 said(200, b.list().join("\n") + "\n")
             }
             ("POST", "/log") => {
                 let Some(l) = log else {
-                    return (404, b"this instance has no log\n".to_vec());
+                    return (404, None, b"this instance has no log\n".to_vec());
                 };
                 let Ok(line) = std::str::from_utf8(body) else {
-                    return (400, b"a log line is text\n".to_vec());
+                    return (400, None, b"a log line is text\n".to_vec());
                 };
                 // the host stamps it, which `LogFile::write` does
                 l.write(line.trim_end_matches(['\n', '\r']));
-                (204, Vec::new())
+                (204, None, Vec::new())
             }
             // **the log is outward only** (§9.3): the package writes and
             // the operator reads, so there is nothing here to read back
             ("GET", "/log") => (
                 405,
+                None,
                 b"the log is written here and read by your operator\n".to_vec(),
             ),
+            // **granted members of this resource** (`infra-client-requirements.md`
+            // §9.3, `resource-requirements.md` §3.3): available only to packages
+            // whose manifest imported `rhtn/1:members`. Each entry names a
+            // granted in-horizon member solely by pairwise principal (never raw
+            // network keyhash), along with its materialised roles and published
+            // display alias if held.
+            ("GET", "/members") => {
+                if !may_list_members {
+                    return (
+                        403,
+                        None,
+                        b"this package did not import rhtn/1:members\n".to_vec(),
+                    );
+                }
+                let sink = self.members.lock().unwrap().clone();
+                let Some(sink) = sink else {
+                    return (503, None, b"this node is not up yet\n".to_vec());
+                };
+                match sink(instance) {
+                    Ok(list) => {
+                        let items: Vec<serde_json::Value> = list
+                            .into_iter()
+                            .map(|m| {
+                                serde_json::json!({
+                                    "principal": rhtn_node::http::base64url(&m.principal),
+                                    "roles": m.roles,
+                                    "alias": m.alias,
+                                })
+                            })
+                            .collect();
+                        let json = serde_json::json!({ "members": items }).to_string();
+                        (
+                            200,
+                            Some("application/json; charset=utf-8"),
+                            format!("{json}\n").into_bytes(),
+                        )
+                    }
+                    Err(why) => said(403, format!("{why}\n")),
+                }
+            }
+            (_, "/members") => (405, None, b"members are read with GET\n".to_vec()),
             // **what the instance counts as waiting for one member**
             // (`resource-requirements.md` §3.3) [author, 2026-11-23]: the
             // count in the query, the line as the body, the latest
@@ -342,34 +423,40 @@ impl HostSurface {
                 else {
                     return (
                         400,
+                        None,
                         b"name the member by the principal you were given\n".to_vec(),
                     );
                 };
                 let Some(count) = number(query, "count").and_then(|n| u32::try_from(n).ok()) else {
-                    return (400, b"say the count as ?count=, 0 to withdraw\n".to_vec());
+                    return (
+                        400,
+                        None,
+                        b"say the count as ?count=, 0 to withdraw\n".to_vec(),
+                    );
                 };
                 let Ok(line) = std::str::from_utf8(body) else {
-                    return (400, b"a line is text\n".to_vec());
+                    return (400, None, b"a line is text\n".to_vec());
                 };
                 let line = line.trim_end_matches(['\n', '\r']);
                 let line = (!line.is_empty()).then(|| line.to_string());
                 let sink = self.notices.lock().unwrap().clone();
                 let Some(sink) = sink else {
-                    return (503, b"this node is not up yet\n".to_vec());
+                    return (503, None, b"this node is not up yet\n".to_vec());
                 };
                 match sink(instance, principal, count, line) {
-                    Ok(()) => (204, Vec::new()),
+                    Ok(()) => (204, None, Vec::new()),
                     Err(why) => said(404, format!("{why}\n")),
                 }
             }
             _ => {
                 let Some(name) = path.strip_prefix("/block/") else {
-                    return (404, b"not a path this surface has\n".to_vec());
+                    return (404, None, b"not a path this surface has\n".to_vec());
                 };
                 let Some(b) = block else {
-                    return (404, b"this instance has no block\n".to_vec());
+                    return (404, None, b"this instance has no block\n".to_vec());
                 };
-                self.on_block(method, name, query, body, &b, instance)
+                let (code, body) = self.on_block(method, name, query, body, &b, instance);
+                (code, None, body)
             }
         }
     }
@@ -445,6 +532,7 @@ impl HostSurface {
                     instance: h.instance,
                     block: h.block.clone(),
                     log: h.log.clone(),
+                    may_list_members: h.may_list_members,
                 });
             }
         }
@@ -543,12 +631,21 @@ pub fn hex_secret(s: &[u8; 32]) -> String {
 }
 
 async fn answer(stream: &mut TcpStream, code: u16, body: &str) -> std::io::Result<()> {
-    answer_bytes(stream, code, body.as_bytes()).await
+    answer_bytes(stream, code, None, body.as_bytes()).await
 }
 
-async fn answer_bytes(stream: &mut TcpStream, code: u16, body: &[u8]) -> std::io::Result<()> {
+async fn answer_bytes(
+    stream: &mut TcpStream,
+    code: u16,
+    media: Option<&'static str>,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let ct = match media {
+        Some(m) => format!("content-type: {m}\r\n"),
+        None => String::new(),
+    };
     let head = format!(
-        "HTTP/1.1 {code} \r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        "HTTP/1.1 {code} \r\n{ct}content-length: {}\r\nconnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes()).await?;

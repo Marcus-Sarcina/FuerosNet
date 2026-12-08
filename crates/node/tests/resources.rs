@@ -1210,7 +1210,8 @@ fn no_network_primitive_is_exposed_to_a_hosted_package() {
             "rhtn/1:response",
             "rhtn/1:block",
             "rhtn/1:log",
-            "rhtn/1:notices"
+            "rhtn/1:notices",
+            "rhtn/1:members"
         ]
     );
     let ok = Manifest {
@@ -1230,6 +1231,120 @@ fn no_network_primitive_is_exposed_to_a_hosted_package() {
             ..Default::default()
         })
         .is_err()
+    );
+}
+
+#[test]
+fn granted_members_requires_import_and_returns_only_granted_pairwise_principals() {
+    let mut g = Gateway::default();
+    let owner = kh("alice");
+    let granted_user = kh("bob");
+    let ungranted_user = kh("carol");
+
+    // Without `rhtn/1:members` imported, listing members is refused.
+    g.bind(
+        R1,
+        Binding {
+            owner,
+            authority: "plain.internal".into(),
+            name: None,
+            backend: None,
+            declared: Manifest {
+                roles: BTreeSet::from(["reader".into()]),
+                imports: vec!["rhtn/1:request".into(), "rhtn/1:response".into()],
+                ..Default::default()
+            },
+        },
+    );
+    g.set_row(
+        R1,
+        granted_user,
+        Row {
+            roles: BTreeSet::from(["reader".into()]),
+            connect: true,
+        },
+    )
+    .unwrap();
+    assert!(g.granted_members(&R1, |_| None).is_err());
+
+    // With `rhtn/1:members` imported, only `connect = true` rows are returned,
+    // identified by pairwise principal, with roles and alias, sorted by principal.
+    let r2 = [2u8; 32];
+    g.bind(
+        r2,
+        Binding {
+            owner,
+            authority: "academy.internal".into(),
+            name: Some("Academy".into()),
+            backend: None,
+            declared: Manifest {
+                roles: BTreeSet::from(["admin".into(), "student".into()]),
+                imports: vec![
+                    "rhtn/1:request".into(),
+                    "rhtn/1:response".into(),
+                    "rhtn/1:members".into(),
+                ],
+                ..Default::default()
+            },
+        },
+    );
+    g.set_row(
+        r2,
+        owner,
+        Row {
+            roles: BTreeSet::from(["admin".into(), "student".into()]),
+            connect: true,
+        },
+    )
+    .unwrap();
+    g.set_row(
+        r2,
+        granted_user,
+        Row {
+            roles: BTreeSet::from(["student".into()]),
+            connect: true,
+        },
+    )
+    .unwrap();
+    // connect = false row must never be exposed
+    g.set_row(
+        r2,
+        ungranted_user,
+        Row {
+            roles: BTreeSet::new(),
+            connect: false,
+        },
+    )
+    .unwrap();
+
+    let list = g
+        .granted_members(&r2, |m| {
+            if *m == owner {
+                Some("Alice".into())
+            } else if *m == granted_user {
+                Some("Bob".into())
+            } else {
+                Some("Carol".into())
+            }
+        })
+        .expect("members allowed");
+
+    assert_eq!(list.len(), 2, "only connect=true members are exposed");
+    assert!(
+        list[0].principal < list[1].principal,
+        "sorted by pairwise principal, never raw keyhash"
+    );
+    let p_owner = http::pairwise_principal(&r2, &owner);
+    let p_bob = http::pairwise_principal(&r2, &granted_user);
+    let by_p = |p: [u8; 32]| list.iter().find(|m| m.principal == p).cloned().unwrap();
+    assert_eq!(by_p(p_owner).alias.as_deref(), Some("Alice"));
+    assert_eq!(by_p(p_owner).roles, vec!["admin", "student"]);
+    assert_eq!(by_p(p_bob).alias.as_deref(), Some("Bob"));
+    assert_eq!(by_p(p_bob).roles, vec!["student"]);
+    // Every returned principal works directly with `Gateway::notice`.
+    assert_eq!(
+        g.notice(r2, p_bob, 1, Some("New assignment posted".into())),
+        Ok(granted_user)
     );
 }
 

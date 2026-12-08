@@ -58,6 +58,33 @@ impl ProfileStore {
         self.held.get(&(*subject, *subnet, kind))
     }
 
+    /// **Published display alias for `subject`** (`wire-format.md` §7.11):
+    /// reads only `KIND_OWN` profiles (never subnet or encryption-key objects),
+    /// preferring `preferred_subnet` when held and otherwise taking the most
+    /// recently published non-empty alias. Display only, never matched.
+    pub fn alias_for(&self, subject: &Keyhash, preferred_subnet: Option<&Txid>) -> Option<String> {
+        if let Some(subnet) = preferred_subnet
+            && let Some(bytes) = self.get(subject, subnet, rhtn_archive::profile::KIND_OWN)
+            && let Ok(p) = Profile::parse(bytes)
+            && !p.alias.is_empty()
+        {
+            return Some(p.alias);
+        }
+        let mut best: Option<(u64, String)> = None;
+        for ((s, _, kind), bytes) in &self.held {
+            if s != subject || *kind != rhtn_archive::profile::KIND_OWN {
+                continue;
+            }
+            if let Ok(p) = Profile::parse(bytes)
+                && !p.alias.is_empty()
+                && best.as_ref().is_none_or(|(ts, _)| p.published_at >= *ts)
+            {
+                best = Some((p.published_at, p.alias));
+            }
+        }
+        best.map(|(_, alias)| alias)
+    }
+
     /// Answer a fetch: the reply bytes, or nothing where the body is not
     /// a request.  Who asked is not recorded
     /// (`infra-client-requirements.md` §6.2).

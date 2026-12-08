@@ -163,7 +163,55 @@ impl std::fmt::Display for NoticeRefused {
     }
 }
 
+/// One granted member visible to a package that imported `rhtn/1:members`
+/// (`infra-client-requirements.md` §9.3, `resource-requirements.md` §3.3).
+///
+/// Identified solely by its pairwise principal (`design` §11.0.2), never by
+/// raw network keyhash, so cross-resource unlinkability holds and every
+/// returned principal works directly with `rhtn-notices`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantedMember {
+    /// Pairwise principal `SHA-256("rhtn/1:pairwise" || resource || user)`.
+    pub principal: [u8; 32],
+    /// Application roles the member currently holds on this resource.
+    pub roles: Vec<String>,
+    /// Published display alias if the node holds one for this member.
+    pub alias: Option<String>,
+}
+
 impl Gateway {
+    /// **Every in-horizon member currently holding `connect` on `resource`**,
+    /// identified by pairwise principal (`design` §11.0.2), with their
+    /// materialised roles and optional display alias.
+    ///
+    /// Refused unless `resource` is bound and its manifest declared
+    /// `rhtn/1:members` in `imports`. Returned sorted by pairwise principal so
+    /// the order itself never reveals raw network keyhash ordering.
+    pub fn granted_members(
+        &self,
+        resource: &Keyhash,
+        alias_of: impl Fn(&Keyhash) -> Option<String>,
+    ) -> Result<Vec<GrantedMember>, &'static str> {
+        let Some(b) = self.bindings.get(resource) else {
+            return Err("no such resource");
+        };
+        if !b.declared.imports.iter().any(|i| i == "rhtn/1:members") {
+            return Err("this package did not import rhtn/1:members");
+        }
+        let mut out: Vec<GrantedMember> = self
+            .rows
+            .iter()
+            .filter(|((r, _), row)| r == resource && row.connect)
+            .map(|((_, member), row)| GrantedMember {
+                principal: pairwise_principal(resource, member),
+                roles: row.roles.iter().cloned().collect(),
+                alias: alias_of(member).filter(|a| !a.is_empty()),
+            })
+            .collect();
+        out.sort_by_key(|m| m.principal);
+        Ok(out)
+    }
+
     /// **Take what `resource` counts as waiting for the member it knows as
     /// `principal`** (`resource-requirements.md` §3.3) [author,
     /// 2026-11-23]: the latest replaces what it said before, and a count of
@@ -1033,16 +1081,17 @@ impl crate::federation::Addresses for Gateway {
 // ------------------------------------------------------------ packages
 
 /// The bindings a host offers a package (`infra-client-requirements.md`
-/// §9.2, §9.3): its credentialled request traffic, a storage block, a log
-/// and its notices, and nothing else.  There is no binding for topology,
-/// liveness, the queue, node keys or role inputs, so a manifest naming
-/// one is refused.
-pub const HOST_EXPORTS: [&str; 5] = [
+/// §9.2, §9.3): its credentialled request traffic, a storage block, a log,
+/// its notices, and (where imported) its own granted members, and nothing
+/// else.  There is no binding for topology, liveness, the queue, node keys
+/// or role inputs, so a manifest naming one is refused.
+pub const HOST_EXPORTS: [&str; 6] = [
     "rhtn/1:request",
     "rhtn/1:response",
     "rhtn/1:block",
     "rhtn/1:log",
     "rhtn/1:notices",
+    "rhtn/1:members",
 ];
 
 /// The versions of the host surface this node offers a package

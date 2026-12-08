@@ -1313,10 +1313,38 @@ fn a_manifest_declares_its_host_version_and_its_budget() {
         get("rhtn-notices").as_deref(),
         Some(surface.notices_url().as_str())
     );
+    // without `rhtn/1:members` in imports, `rhtn-members` is NOT handed out
+    assert_eq!(get("rhtn-members"), None);
     let secret = get("rhtn-secret").expect("a secret");
     assert_eq!(secret.len(), 64, "32 bytes as hex: {secret}");
     assert!(secret.chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(secret, "0".repeat(64), "and not a guessable one");
+
+    // with `rhtn/1:members` imported, `rhtn-members` IS delivered on relationships
+    let with_members = d.put(
+        "members.manifest",
+        "roles = [\"reader\"]\nimports = [\"rhtn/1:members\"]\n",
+    );
+    let fm = d.put(
+        "hosting-members",
+        format!("{}address = \"127.0.0.1:9\"\n", host(&with_members)),
+    );
+    let mut gm = Gateway::default();
+    let mut applied_m = apply(
+        &mut gm,
+        Path::new(&fm),
+        Limits::default(),
+        Some(&d.0.join("grants")),
+        Some(&d.0.join("state")),
+    )
+    .expect("bound with members");
+    applied_m.over(&surface);
+    let (_, mfacts) = &applied_m.facts[0];
+    let mget = |n: &str| mfacts.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+    assert_eq!(
+        mget("rhtn-members").as_deref(),
+        Some(surface.members_url().as_str())
+    );
     // and with no state directory, a node cannot host it, and says so
     let mut g2 = Gateway::default();
     let why = apply(&mut g2, Path::new(&f), Limits::default(), None, None)

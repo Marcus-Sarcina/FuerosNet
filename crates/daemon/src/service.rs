@@ -914,6 +914,21 @@ impl Service {
                 Ok(())
             }));
         }
+        // **a hosted package that imported `rhtn/1:members` may read its own
+        // granted in-horizon members** (`infra-client-requirements.md` §9.3,
+        // `resource-requirements.md` §3.3), identified solely by pairwise
+        // principal (`design` §11.0.2), with their materialised roles and
+        // published profile alias if held.
+        {
+            let view = node.view.clone();
+            packages.members_to(Arc::new(move |instance| {
+                let v = view.lock().unwrap();
+                let subnet = v.position.anchor;
+                v.resources
+                    .granted_members(&instance, |m| v.profiles.alias_for(m, Some(&subnet)))
+                    .map_err(|e| e.to_string())
+            }));
+        }
         // **the record against the address served on** [2026-10-10].  This
         // used to compare against the configured bind, which said "the
         // address has moved" to every containerised node: a node bound to

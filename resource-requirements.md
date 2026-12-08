@@ -240,7 +240,7 @@ operator bound and `rhtn-audience` naming you.
 
 | Request | Carries | Your answer |
 |---|---|---|
-| `PUT /.rhtn/relationships` | the instances your operator configured yours to federate with: a patron's instance, subordinates' instances, named kin, each a resource keyhash; **and what your host provides you**, as headers — `rhtn-host`, the surface versions it offers; `rhtn-block` and `rhtn-block-bytes`, where your storage block is and its ceiling; `rhtn-log` and `rhtn-log-bytes`, your log and its retention (`infra-client-requirements.md` §9.3); `rhtn-notices`, where you say what waits for a member (below); `rhtn-media`, where the machine your media port is on is reached, where you declared one and your host publishes an address: your port at each of its addresses, as `address:port`, space-separated (§3); and `rhtn-secret`, what you present to reach any of them | 2xx once taken; it is repeated until then, and again whenever they or the host's facts change. **Nothing else is delivered to you until you take it**: a directive is acted on under a snapshot of who may send you one, and until you answer you have accepted no snapshot |
+| `PUT /.rhtn/relationships` | the instances your operator configured yours to federate with: a patron's instance, subordinates' instances, named kin, each a resource keyhash; **and what your host provides you**, as headers — `rhtn-host`, the surface versions it offers; `rhtn-block` and `rhtn-block-bytes`, where your storage block is and its ceiling; `rhtn-log` and `rhtn-log-bytes`, your log and its retention (`infra-client-requirements.md` §9.3); `rhtn-notices`, where you say what waits for a member (below); `rhtn-members`, where you read your granted members (present only if your manifest imports `rhtn/1:members`, below); `rhtn-media`, where the machine your media port is on is reached, where you declared one and your host publishes an address: your port at each of its addresses, as `address:port`, space-separated (§3); and `rhtn-secret`, what you present to reach any of them | 2xx once taken; it is repeated until then, and again whenever they or the host's facts change. **Nothing else is delivered to you until you take it**: a directive is acted on under a snapshot of who may send you one, and until you answer you have accepted no snapshot |
 | `PUT /.rhtn/envelope` | one **envelope** from a related instance, with `rhtn-origin` (that instance, hex) and `rhtn-relation` (`patron`, `subordinate` or `kin:<name>`, the node's reading of your operator's configuration) | 2xx to take it, which the node remembers; the body may carry envelopes to send (below) |
 | `GET /.rhtn/outbox` | **the items the node has taken**, as `?taken=a,b` | 2xx with `{"emit": [{"item": …, "to": …, "envelope": …}, …]}`, empty where you have nothing to send; `to` is `patron`, `subordinates`, `kin:<name>` or one related instance in hex |
 
@@ -314,7 +314,7 @@ what a directive means, what to apply, what to report and what your members are
 shown of it — including who set a policy — is your application's to decide and to
 make legible.
 
-Two exchanges go the other way. The first is how you keep anything. `rhtn-block` and `rhtn-log` name a surface of your host's, not a
+Three exchanges go the other way. The first is how you keep anything. `rhtn-block` and `rhtn-log` name a surface of your host's, not a
 path on its filesystem: you reach your block by asking the host, so the
 host's own implementation enforces the ceiling on every write
 (`infra-client-requirements.md` §9.3). **Present `rhtn-secret` on every
@@ -352,6 +352,19 @@ subnet's, and shows your line where they allowed you to notify them (§3.4's
 line that is empty, too long or more than one line. **Your host keeps them in
 memory**, so say every count again whenever it next tells you your relationships:
 that is how a host that restarted learns them back.
+
+The third is how you discover the members already granted access to you, before
+they have sent a request. Declare `"rhtn/1:members"` in your manifest's `imports`
+(so the operator sees the capability before installation) and your host delivers
+`rhtn-members` on `PUT /.rhtn/relationships`. Call `GET <rhtn-members>`
+presenting `rhtn-secret` to receive `{"members": [{"principal": "<base64url>",
+"roles": [...], "alias": "..."}]}`: every in-horizon member currently granted
+`connect` on your instance, sorted by pairwise principal, with their
+materialised roles and published display alias (`null` when none is held).
+Members without a grant on your resource are never included, raw network
+keyhashes are never exposed, and every returned `principal` can be passed
+directly to `PUT <rhtn-notices>/<principal>?count=<n>` for targeted
+notifications. A package that did not import `rhtn/1:members` receives 403.
 
 ### 3.4 What you may ask of a member's client
 
