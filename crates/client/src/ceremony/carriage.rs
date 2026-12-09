@@ -1,5 +1,73 @@
 use super::*;
 
+/// Parse a `KIND_OWN` profile from this client's own local store.
+///
+/// Accepts the current split `KIND_OWN` format (`wire-format.md` §7.11) first,
+/// and falls back to extracting fields 1..=6 from legacy pre-split `KIND_OWN`
+/// blobs written before field 8 (`EncryptionKey`) moved to `KIND_ENCRYPTION_KEY`.
+/// Used strictly on the client's own stored bytes so `refreshed_profiles()`
+/// automatically migrates and re-signs them into clean split `KIND_OWN` +
+/// `KIND_ENCRYPTION_KEY` objects on attach without losing custom aliases or
+/// avatars; never used for inbound network replies.
+pub(crate) fn parse_own_profile(bytes: &[u8]) -> Option<rhtn_archive::profile::Profile> {
+    if let Ok(p) = rhtn_archive::profile::Profile::parse(bytes) {
+        return Some(p);
+    }
+    use rhtn_codec::cbor::{Item, as_uint, map_get, parse_all};
+    let item = parse_all(bytes).ok()?;
+    let Item::Map(m) = &item else {
+        return None;
+    };
+    let kind = map_get(m, 3).and_then(as_uint)?;
+    if kind != rhtn_archive::profile::KIND_OWN {
+        return None;
+    }
+    let bytes32 = |k: u64| -> Option<[u8; 32]> {
+        match map_get(m, k) {
+            Some(Item::Bytes(r)) if r.len() == 32 => bytes[r.clone()].try_into().ok(),
+            _ => None,
+        }
+    };
+    let subject = bytes32(1)?;
+    let subnet = bytes32(2)?;
+    let alias = match map_get(m, 4) {
+        Some(Item::Text(r)) => std::str::from_utf8(&bytes[r.clone()]).ok()?.to_string(),
+        _ => return None,
+    };
+    if alias.is_empty() || alias.len() > rhtn_codec::bounds::PROFILE_ALIAS_BYTES {
+        return None;
+    }
+    let image = match map_get(m, 5) {
+        None => None,
+        Some(Item::Array(a)) if a.len() == 2 => {
+            let format = as_uint(&a[0])?;
+            let Item::Bytes(r) = &a[1] else {
+                return None;
+            };
+            let img = bytes[r.clone()].to_vec();
+            if !(1..=3).contains(&format)
+                || img.is_empty()
+                || img.len() > rhtn_codec::bounds::PROFILE_IMAGE_BYTES
+            {
+                return None;
+            }
+            Some((format, img))
+        }
+        Some(_) => return None,
+    };
+    let published_at = map_get(m, 6).and_then(as_uint)?;
+    Some(rhtn_archive::profile::Profile {
+        subject,
+        subnet,
+        kind,
+        alias,
+        image,
+        published_at,
+        encryption_key: None,
+        bytes: bytes.to_vec(),
+    })
+}
+
 impl Client {
     /// A fresh nonce. `pub(crate)` so the model module can give a horizon
     /// assertion one from the same source [2026-11-04].
@@ -165,19 +233,13 @@ impl Client {
                 .store
                 .profiles
                 .get(&subnet)
-                .map(|b| (rhtn_archive::profile::KIND_OWN, b))
+                .and_then(|b| parse_own_profile(b).map(|p| (rhtn_archive::profile::KIND_OWN, p)))
                 .into_iter()
-                .chain(
-                    self.store
-                        .subnet_profiles
-                        .get(&subnet)
-                        .map(|b| (rhtn_archive::profile::KIND_SUBNET, b)),
-                )
-                .filter_map(|(kind, b)| {
+                .chain(self.store.subnet_profiles.get(&subnet).and_then(|b| {
                     rhtn_archive::profile::Profile::parse(b)
                         .ok()
-                        .map(|p| (kind, p))
-                })
+                        .map(|p| (rhtn_archive::profile::KIND_SUBNET, p))
+                }))
                 .filter(|(_, p)| p.subject == me)
                 .collect();
             for (kind, p) in held {
@@ -218,14 +280,18 @@ impl Client {
         let me = self.keyhash();
         let mut out = Vec::new();
         for subnet in self.subnets() {
-            match self.store.profiles.get(&subnet) {
+            match self
+                .store
+                .profiles
+                .get(&subnet)
+                .and_then(|b| parse_own_profile(b))
+            {
                 None => {
                     tracing::info!(target: "cer", subnet = %hex8(&subnet), "cer.profile.default");
                     out.extend(self.publish_profile(subnet, 0, alias, None)?);
                 }
-                Some(bytes) => {
+                Some(p) => {
                     if let Some(old) = prev.as_deref()
-                        && let Ok(p) = rhtn_archive::profile::Profile::parse(bytes)
                         && p.subject == me
                         && p.alias == old
                     {
@@ -265,7 +331,13 @@ impl Client {
         };
         let mut out = Vec::new();
         for subnet in self.subnets() {
-            if self.store.profiles.contains_key(&subnet) {
+            if self
+                .store
+                .profiles
+                .get(&subnet)
+                .and_then(|b| parse_own_profile(b))
+                .is_some()
+            {
                 continue;
             }
             tracing::info!(target: "cer", subnet = %hex8(&subnet), "cer.profile.default");
@@ -310,10 +382,17 @@ impl Client {
         // later than whatever this client published before, so a node
         // holding the earlier one replaces it
         let last = match kind {
-            0 => self.store.profiles.get(&subnet),
-            _ => self.store.subnet_profiles.get(&subnet),
+            0 => self
+                .store
+                .profiles
+                .get(&subnet)
+                .and_then(|b| parse_own_profile(b)),
+            _ => self
+                .store
+                .subnet_profiles
+                .get(&subnet)
+                .and_then(|b| rhtn_archive::profile::Profile::parse(b).ok()),
         }
-        .and_then(|b| rhtn_archive::profile::Profile::parse(b).ok())
         .map(|p| p.published_at)
         .unwrap_or(0);
         let at = now.max(last + 1);
@@ -623,7 +702,7 @@ impl Client {
         self.store
             .profiles
             .get(subnet)
-            .and_then(|b| rhtn_archive::profile::Profile::parse(b).ok())
+            .and_then(|b| parse_own_profile(b))
             .map(|p| p.alias)
     }
 
@@ -1974,7 +2053,7 @@ impl Client {
         self.store
             .profiles
             .values()
-            .find_map(|b| rhtn_archive::profile::Profile::parse(b).ok())
+            .find_map(|b| parse_own_profile(b))
             .map(|p| p.alias)
             .unwrap_or_else(|| hex8(&self.keyhash()))
     }

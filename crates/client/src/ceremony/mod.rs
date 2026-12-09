@@ -1145,7 +1145,7 @@ fn anchor_refused(which: &'static str, e: Abort) -> Abort {
     e
 }
 
-mod carriage;
+pub(crate) mod carriage;
 mod core;
 mod harness;
 mod records;

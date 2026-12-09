@@ -303,8 +303,13 @@ impl Client {
         self.store
             .profiles
             .values()
-            .chain(self.store.subnet_profiles.values())
-            .filter_map(|b| rhtn_archive::profile::Profile::parse(b).ok())
+            .filter_map(|b| crate::ceremony::carriage::parse_own_profile(b))
+            .chain(
+                self.store
+                    .subnet_profiles
+                    .values()
+                    .filter_map(|b| rhtn_archive::profile::Profile::parse(b).ok()),
+            )
             .map(|p| Profile {
                 subject: p.subject,
                 subnet: p.subnet,

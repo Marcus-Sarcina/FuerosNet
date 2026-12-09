@@ -588,3 +588,107 @@ fn placed_by_and_attach_tab_publish_default_alias() {
         Some("Bob Tab")
     );
 }
+
+#[test]
+fn legacy_pre_split_kind_own_profile_with_field_8_migrates_cleanly_on_attach() {
+    use rhtn_archive::profile::{KIND_ENCRYPTION_KEY, KIND_OWN};
+    use rhtn_codec::encode::{emit_array_head, emit_bstr, emit_map_head, emit_tstr, emit_uint};
+
+    let mut s = setup(&PARTIES);
+    s.adopted("bob", "alice", "w1", 1);
+    let subnet = s.client("alice").subnets()[0];
+    let avatar = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a];
+    let legacy_ts: u64 = 1_900_000_000;
+
+    // Construct a legacy pre-split KIND_OWN profile carrying field 8
+    // (`EncryptionKey`), which strict post-split `Profile::parse` rejects.
+    let ek = s
+        .client("alice")
+        .own_encryption_key()
+        .expect("alice encryption key");
+    let mut legacy = Vec::new();
+    emit_map_head(&mut legacy, 8);
+    emit_uint(&mut legacy, 1);
+    emit_bstr(&mut legacy, &kh("alice"));
+    emit_uint(&mut legacy, 2);
+    emit_bstr(&mut legacy, &subnet);
+    emit_uint(&mut legacy, 3);
+    emit_uint(&mut legacy, KIND_OWN);
+    emit_uint(&mut legacy, 4);
+    emit_tstr(&mut legacy, "Legacy Alice");
+    emit_uint(&mut legacy, 5);
+    emit_array_head(&mut legacy, 2);
+    emit_uint(&mut legacy, 1);
+    emit_bstr(&mut legacy, &avatar);
+    emit_uint(&mut legacy, 6);
+    emit_uint(&mut legacy, legacy_ts);
+    emit_uint(&mut legacy, 7);
+    emit_bstr(&mut legacy, &[0u8; 64]);
+    emit_uint(&mut legacy, 8);
+    legacy.extend_from_slice(&ek);
+
+    assert!(
+        Profile::parse(&legacy).is_err(),
+        "pre-split KIND_OWN carrying field 8 must be rejected by strict Profile::parse"
+    );
+
+    s.client("alice").store.profiles.insert(subnet, legacy);
+    assert_eq!(
+        s.client("alice").own_alias(&subnet).as_deref(),
+        Some("Legacy Alice"),
+        "client reads its own legacy alias before attach migration"
+    );
+
+    // On attach, `refreshed_profiles` migrates the legacy blob into a clean
+    // split KIND_OWN (without field 8, preserving alias and avatar, counter >
+    // legacy_ts) plus a separate KIND_ENCRYPTION_KEY (kind 2).
+    let msgs = s.client("alice").attach(kh("w1"), &[]);
+    let published: Vec<Profile> = msgs
+        .iter()
+        .filter_map(|m| match m {
+            Msg::PublishProfile(b) => Profile::parse(b).ok(),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        published.len(),
+        2,
+        "attach must emit clean split KIND_OWN and KIND_ENCRYPTION_KEY: {published:?}"
+    );
+    let own = published
+        .iter()
+        .find(|p| p.kind == KIND_OWN)
+        .expect("KIND_OWN emitted");
+    assert_eq!(own.alias, "Legacy Alice");
+    assert_eq!(own.image, Some((1, avatar)));
+    assert!(own.encryption_key.is_none());
+    assert!(
+        own.published_at > legacy_ts,
+        "re-signed KIND_OWN must advance past legacy timestamp"
+    );
+    let ek_obj = published
+        .iter()
+        .find(|p| p.kind == KIND_ENCRYPTION_KEY)
+        .expect("KIND_ENCRYPTION_KEY emitted");
+    assert!(ek_obj.encryption_key.is_some());
+
+    // Local store now holds strict post-split bytes.
+    let stored = s.client("alice").store.profiles.get(&subnet).unwrap();
+    let reparsed = Profile::parse(stored).expect("stored profile is now clean post-split KIND_OWN");
+    assert_eq!(reparsed.alias, "Legacy Alice");
+
+    // Corrupt garbage in `store.profiles` must not block `default_alias`.
+    s.client("alice")
+        .store
+        .profiles
+        .insert(subnet, vec![0xff, 0x00, 0x01]);
+    let replaced = s
+        .client("alice")
+        .set_default_alias("Recovered Alice")
+        .expect("default alias replaces corrupt entry");
+    assert_eq!(published_at(&replaced).len(), 2);
+    assert_eq!(
+        s.client("alice").own_alias(&subnet).as_deref(),
+        Some("Recovered Alice")
+    );
+}
