@@ -22,7 +22,10 @@ impl Client {
         // the profiles this client holds for the subnet it acts in, as
         // its bundle is: at attach and whenever they change
         // (`light-client-requirements.md` §4.4) — and where it holds none
-        // for that subnet, the default name becomes one now
+        // for that subnet, the default name becomes one now. Any earlier
+        // queued `PublishProfile` in `outbox` is superseded by the freshly
+        // re-signed batch below.
+        self.outbox.retain(|m| !matches!(m, Msg::PublishProfile(_)));
         if let Err(e) = self.default_profile_if_absent() {
             tracing::warn!(target: "cer", ?e, "the default alias could not be published");
         }
@@ -202,16 +205,52 @@ impl Client {
     }
 
     /// Set the default name [author, 2026-10-27], bounded as any alias is,
-    /// and publish it at once to the subnet this client acts in where no
-    /// name of its own is held there.  **An override stays an override**:
-    /// a subnet the person named differently is not renamed by this.
+    /// and publish it at once to every subnet this client acts in that holds
+    /// no profile yet or still carries the previous default name (preserving
+    /// any chosen avatar).  **An override stays an override**: a subnet the
+    /// person named differently is not renamed by this.
     pub fn set_default_alias(&mut self, alias: &str) -> Result<Vec<Msg>, Abort> {
         self.changed.insert(rhtn_model::Noun::Profiles);
         if alias.is_empty() || alias.len() > rhtn_codec::bounds::PROFILE_ALIAS_BYTES {
             return Err(Abort::Malformed("an alias is 1 to 64 bytes".into()));
         }
-        self.store.default_alias = Some(alias.to_string());
-        self.default_profile_if_absent()
+        let prev = self.store.default_alias.replace(alias.to_string());
+        let me = self.keyhash();
+        let mut out = Vec::new();
+        for subnet in self.subnets() {
+            match self.store.profiles.get(&subnet) {
+                None => {
+                    tracing::info!(target: "cer", subnet = %hex8(&subnet), "cer.profile.default");
+                    out.extend(self.publish_profile(subnet, 0, alias, None)?);
+                }
+                Some(bytes) => {
+                    if let Some(old) = prev.as_deref()
+                        && let Ok(p) = rhtn_archive::profile::Profile::parse(bytes)
+                        && p.subject == me
+                        && p.alias == old
+                    {
+                        tracing::info!(
+                            target: "cer",
+                            subnet = %hex8(&subnet),
+                            "cer.profile.default.updated"
+                        );
+                        out.extend(self.publish_profile(subnet, 0, alias, p.image)?);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Drain any pending `Msg::PublishProfile` messages queued in the outbox
+    /// (for example after a delayed placement established a new subnet),
+    /// leaving all other outbox messages untouched.
+    pub fn take_pending_profile_publications(&mut self) -> Vec<Msg> {
+        let (profiles, rest): (Vec<Msg>, Vec<Msg>) = std::mem::take(&mut self.outbox)
+            .into_iter()
+            .partition(|m| matches!(m, Msg::PublishProfile(_)));
+        self.outbox = rest;
+        profiles
     }
 
     /// Where this client acts in a subnet and holds no profile of its own
@@ -1337,6 +1376,12 @@ impl Client {
         if self.store.placements.get(&node) != Some(&bytes) {
             self.store.placements.insert(node, bytes);
             self.adopt_own_positions();
+            match self.default_profile_if_absent() {
+                Ok(msgs) => self.outbox.extend(msgs),
+                Err(e) => {
+                    tracing::warn!(target: "cer", ?e, "the default alias could not be published")
+                }
+            }
         }
         Ok(())
     }
@@ -1961,6 +2006,10 @@ impl Client {
         self.note_attachment(node);
         if let Some(id) = self.known.iter().find(|k| k.keyhash == node).cloned() {
             self.contact(&id, crate::contacts::How::Infra, true);
+        }
+        self.outbox.retain(|m| !matches!(m, Msg::PublishProfile(_)));
+        if let Err(e) = self.default_profile_if_absent() {
+            tracing::warn!(target: "cer", ?e, "the default alias could not be published");
         }
         self.refreshed_profiles()
     }

@@ -82,7 +82,9 @@ impl NodeView {
             crate::grant::Standing::unknown()
         };
         let now = self.now();
-        self.resources.refresh(&table, &standing, now)
+        let out = self.resources.refresh(&table, &standing, now);
+        self.notify_profiles_sync_if_needed();
+        out
     }
 
     /// One computation over a set of candidates (design §16.2).

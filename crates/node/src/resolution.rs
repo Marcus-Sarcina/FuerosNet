@@ -1065,6 +1065,20 @@ impl LocatorStore {
         self.abandoned.contains(&(*subject, series))
     }
 
+    /// Distinct subnet identifiers named by held signed locators for `subject`.
+    pub fn subnets_of(&self, subject: &Keyhash) -> Vec<crate::Txid> {
+        let mut out = Vec::new();
+        for ((s, _), sl) in &self.held {
+            if s == subject
+                && let Some(subnet) = sl.locator.subnet
+                && !out.contains(&subnet)
+            {
+                out.push(subnet);
+            }
+        }
+        out
+    }
+
     /// Offer a signed locator; it must verify under its own subject.
     pub fn offer<L: Lookup + ?Sized>(&mut self, bytes: &[u8], ids: &L) -> LocatorOutcome {
         let outcome = self.consider(bytes, ids);

@@ -547,6 +547,7 @@ impl NodeView {
                 {
                     self.table.mark_infra(er.node);
                     self.sync_downline();
+                    self.notify_profiles_sync_if_needed();
                 }
                 // a delegation that just entered is what an acknowledgement
                 // held aside for it was waiting on (`wire-format.md` §7.5)

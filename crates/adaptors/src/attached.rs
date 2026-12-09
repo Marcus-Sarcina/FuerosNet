@@ -329,19 +329,20 @@ pub fn follow(
                     match kind {
                         rhtn_node::store::KIND_TRANSACTION => {
                             let took = c.take_propagated(&object);
-                            // Fetch profiles (including field 8 EncryptionKey) for
-                            // any trust-horizon contact just learned or still
-                            // lacking alias/encryption key [author, 2026-11-30].
-                            let missing = if matches!(
+                            // Publish any default KIND_OWN profile newly unlocked
+                            // by a delayed placement resolved during `take_propagated`,
+                            // and fetch profiles (including field 8 EncryptionKey) for
+                            // any trust-horizon contact just learned or still lacking
+                            // alias/encryption key [author, 2026-11-30].
+                            let mut follow_up = c.take_pending_profile_publications();
+                            if matches!(
                                 took,
                                 rhtn_client::horizon::Took::Applied
                                     | rhtn_client::horizon::Took::Duplicate
                             ) {
-                                c.missing_profile_requests()
-                            } else {
-                                Vec::new()
-                            };
-                            (took, missing)
+                                follow_up.extend(c.missing_profile_requests());
+                            }
+                            (took, follow_up)
                         }
                         // **and one for the node serving this client, at an
                         // address it has not agreed, is an invitation**

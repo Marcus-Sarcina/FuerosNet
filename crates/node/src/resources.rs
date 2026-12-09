@@ -212,6 +212,28 @@ impl Gateway {
         Ok(out)
     }
 
+    /// Deduplicated identities of every member currently holding `connect`
+    /// on any bound resource whose manifest imports `rhtn/1:members`.
+    ///
+    /// Used internally by the hosting node to populate missing `KIND_OWN`
+    /// display profiles for granted members (`infra-client-requirements.md`
+    /// §9.3); never exposed to resource packages.
+    pub fn granted_member_identities(&self) -> Vec<Keyhash> {
+        let mut out: BTreeSet<Keyhash> = BTreeSet::new();
+        for ((resource, member), row) in &self.rows {
+            if !row.connect {
+                continue;
+            }
+            let Some(b) = self.bindings.get(resource) else {
+                continue;
+            };
+            if b.declared.imports.iter().any(|i| i == "rhtn/1:members") {
+                out.insert(*member);
+            }
+        }
+        out.into_iter().collect()
+    }
+
     /// **Take what `resource` counts as waiting for the member it knows as
     /// `principal`** (`resource-requirements.md` §3.3) [author,
     /// 2026-11-23]: the latest replaces what it said before, and a count of

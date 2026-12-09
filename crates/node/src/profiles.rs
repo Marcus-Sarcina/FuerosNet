@@ -53,6 +53,39 @@ impl ProfileStore {
         Ok(triple)
     }
 
+    /// Cache a `KIND_OWN` display profile fetched from another node for
+    /// `expected_subject` (`wire-format.md` §7.11): enforces `KIND_OWN`,
+    /// checks the subject matches `expected_subject`, rejects any attached
+    /// encryption key, verifies the hybrid signature under `ids`, and keeps
+    /// it only if strictly newer than what is already held for that triple.
+    pub fn cache_own_profile<L: Lookup + ?Sized>(
+        &mut self,
+        ids: &L,
+        expected_subject: &Keyhash,
+        bytes: &[u8],
+    ) -> Result<Triple, String> {
+        let p = Profile::parse(bytes)?;
+        if p.kind != rhtn_archive::profile::KIND_OWN {
+            return Err("cached profile must be KIND_OWN".into());
+        }
+        if p.subject != *expected_subject {
+            return Err("profile subject does not match requested member".into());
+        }
+        if p.encryption_key.is_some() {
+            return Err("KIND_OWN display profile must not carry an encryption key".into());
+        }
+        self.publish(ids, bytes)
+    }
+
+    /// Distinct subnet identifiers currently represented in held profiles.
+    pub fn subnets(&self) -> Vec<Txid> {
+        let mut out: std::collections::BTreeSet<Txid> = std::collections::BTreeSet::new();
+        for &(_, subnet, _) in self.held.keys() {
+            out.insert(subnet);
+        }
+        out.into_iter().collect()
+    }
+
     /// The profile held for a triple.
     pub fn get(&self, subject: &Keyhash, subnet: &Txid, kind: u64) -> Option<&Vec<u8>> {
         self.held.get(&(*subject, *subnet, kind))

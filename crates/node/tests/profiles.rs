@@ -567,3 +567,257 @@ fn attached_operator_session_receives_live_topology_push_from_subordinate() {
         "pushes from the operator client itself must not echo back"
     );
 }
+
+#[test]
+fn cache_own_profile_validates_kind_subject_signature_and_freshness() {
+    use rhtn_archive::profile::KIND_SUBNET;
+    use rhtn_node::profiles::ProfileStore;
+
+    let mut store = ProfileStore::default();
+    let known = ids();
+    let carol = id("carol");
+    let bob = id("bob");
+
+    let carol_own = Profile::build(&carol, &SUBNET, KIND_OWN, "Carol", None, 1_800_000_010);
+    let bob_own = Profile::build(&bob, &SUBNET, KIND_OWN, "Bob", None, 1_800_000_010);
+    let carol_subnet = Profile::build(&carol, &SUBNET, KIND_SUBNET, "Sub", None, 1_800_000_010);
+    let carol_ek = Profile::build_encryption_key(
+        &carol,
+        &SUBNET,
+        1_800_000_010,
+        &rhtn_crypto::encryption_key::own(&carol),
+    );
+
+    // Wrong subject is rejected.
+    assert!(
+        store
+            .cache_own_profile(&known, &kh("carol"), &bob_own)
+            .is_err()
+    );
+    // Non-KIND_OWN kinds are rejected.
+    assert!(
+        store
+            .cache_own_profile(&known, &kh("carol"), &carol_subnet)
+            .is_err()
+    );
+    assert!(
+        store
+            .cache_own_profile(&known, &kh("carol"), &carol_ek)
+            .is_err()
+    );
+    // Tampered signature is rejected.
+    let mut bad = carol_own.clone();
+    let last = bad.len() - 1;
+    bad[last] ^= 0xff;
+    assert!(store.cache_own_profile(&known, &kh("carol"), &bad).is_err());
+
+    // Valid KIND_OWN for expected subject is stored.
+    store
+        .cache_own_profile(&known, &kh("carol"), &carol_own)
+        .expect("valid KIND_OWN cached");
+    assert_eq!(
+        store.alias_for(&kh("carol"), Some(&SUBNET)).as_deref(),
+        Some("Carol")
+    );
+
+    // Same or older timestamp is refused.
+    assert!(
+        store
+            .cache_own_profile(&known, &kh("carol"), &carol_own)
+            .is_err()
+    );
+
+    // Strictly newer timestamp replaces the cached alias.
+    let newer = Profile::build(&carol, &SUBNET, KIND_OWN, "Carol New", None, 1_800_000_020);
+    store
+        .cache_own_profile(&known, &kh("carol"), &newer)
+        .expect("newer KIND_OWN replaces older");
+    assert_eq!(
+        store.alias_for(&kh("carol"), Some(&SUBNET)).as_deref(),
+        Some("Carol New")
+    );
+}
+
+#[tokio::test]
+async fn populate_member_profiles_fetches_missing_and_updated_aliases_over_quic() {
+    use rhtn_node::resolution::{AnchorTable, Ingestion, NetworkPoint};
+    use rhtn_node::resources::{Binding, Manifest, Row};
+    use rhtn_node::runtime::LiveNode;
+    use rhtn_transport::session::NodeConfig;
+    use rhtn_transport::tls::Pins;
+    use std::sync::Arc;
+
+    let mut w = World::new();
+    let (adopt_bob, _p1) = w.adopt("bob", "alice", 1);
+    let (adopt_carol, _p2) = w.adopt("carol", "bob", 1);
+    let subnet = adopt_carol
+        .locator()
+        .and_then(|l| l.subnet)
+        .unwrap_or(adopt_bob.txid);
+
+    let pins = Pins::new();
+    for ident in ids() {
+        pins.pin_identity(&ident);
+    }
+
+    // Node A (`bob`): serves `carol` and holds `carol`'s signed KIND_OWN profile.
+    let carol = id("carol");
+    let carol_own = Profile::build(&carol, &subnet, KIND_OWN, "Carol", None, 1_800_000_010);
+    let t_bob = table_with(kh("bob"), &w, &[&adopt_bob, &adopt_carol], &[]);
+    let mut v_bob = view("bob", t_bob, "alice", &[0]);
+    v_bob
+        .profiles
+        .publish(&ids(), &carol_own)
+        .expect("carol published KIND_OWN to bob");
+    let cfg_bob = NodeConfig::defaults(Arc::new(id("bob")), pins.clone(), 30);
+    let node_bob = LiveNode::start(
+        cfg_bob,
+        v_bob,
+        ids(),
+        AnchorTable::new(0, Ingestion::UnverifiedGossip),
+    );
+
+    // Node B (`alice`): hosts a resource importing `rhtn/1:members`, grants
+    // `connect` to `carol`, knows `alice -> bob -> carol` and `bob`'s endpoint
+    // record, but starts with NO profile cached for `carol`.
+    let t_alice = table_with(kh("alice"), &w, &[&adopt_bob, &adopt_carol], &[]);
+    let mut v_alice = view("alice", t_alice, "alice", &[]);
+    v_alice
+        .store
+        .keep_own(adopt_bob.txid, adopt_bob.bytes.clone());
+    struct All;
+    impl rhtn_node::store::Horizon for All {
+        fn within(&self, _: &rhtn_archive::Keyhash, _: usize) -> bool {
+            true
+        }
+    }
+    v_alice.store.accept(
+        rhtn_node::store::KIND_TRANSACTION,
+        &adopt_carol.bytes,
+        &kh("bob"),
+        &ids(),
+        &All,
+    );
+    v_alice
+        .store
+        .keep_in_force(&kh("carol"), &kh("bob"), &[adopt_carol.txid]);
+
+    // Publish bob's real loopback endpoint record into alice's store.
+    let bob_ep = {
+        let mut tmp = view(
+            "bob",
+            table_with(kh("bob"), &w, &[&adopt_bob], &[]),
+            "alice",
+            &[0],
+        );
+        let pt = NetworkPoint::from_socket(node_bob.addr).expect("loopback point");
+        tmp.publish_own_endpoints(&kh("alice"), &[pt])
+            .expect("bob endpoint record")
+    };
+    v_alice.store.accept(
+        rhtn_node::store::KIND_ENDPOINT_RECORD,
+        &bob_ep,
+        &kh("bob"),
+        &ids(),
+        &All,
+    );
+    v_alice.table.mark_infra(kh("bob"));
+
+    // Bind a `rhtn/1:members` resource on alice and grant `carol` connect.
+    let resource = [0x55u8; 32];
+    v_alice.resources.bind(
+        resource,
+        Binding {
+            owner: kh("alice"),
+            authority: "commons.internal".into(),
+            name: Some("Commons".into()),
+            backend: None,
+            declared: Manifest {
+                roles: std::collections::BTreeSet::from(["member".into()]),
+                imports: vec!["rhtn/1:members".into()],
+                ..Default::default()
+            },
+        },
+    );
+    v_alice
+        .resources
+        .set_row(
+            resource,
+            kh("carol"),
+            Row {
+                connect: true,
+                roles: std::collections::BTreeSet::from(["member".into()]),
+            },
+        )
+        .expect("grant carol");
+
+    let cfg_alice = NodeConfig::defaults(Arc::new(id("alice")), pins, 30);
+    let node_alice = LiveNode::start(
+        cfg_alice,
+        v_alice,
+        ids(),
+        AnchorTable::new(0, Ingestion::UnverifiedGossip),
+    );
+
+    // Before sync: `granted_members` has `carol` with no alias.
+    {
+        let v = node_alice.view.lock().unwrap();
+        let pref = v.primary_subnet();
+        assert_eq!(pref, Some(subnet));
+        let members = v
+            .resources
+            .granted_members(&resource, |m| v.profiles.alias_for(m, pref.as_ref()))
+            .unwrap();
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].alias, None);
+    }
+
+    // Missing-only pass fetches `carol`'s KIND_OWN profile from `bob` over QUIC.
+    let fetched = node_alice.populate_member_profiles(true).await;
+    assert_eq!(fetched, 1, "must fetch carol's missing KIND_OWN profile");
+    {
+        let v = node_alice.view.lock().unwrap();
+        let pref = v.primary_subnet();
+        let members = v
+            .resources
+            .granted_members(&resource, |m| v.profiles.alias_for(m, pref.as_ref()))
+            .unwrap();
+        assert_eq!(members[0].alias.as_deref(), Some("Carol"));
+    }
+
+    // Second missing-only pass skips already-held aliases.
+    assert_eq!(node_alice.populate_member_profiles(true).await, 0);
+
+    // Carol updates her alias on her serving node (`bob`).
+    let carol_updated = Profile::build(
+        &carol,
+        &subnet,
+        KIND_OWN,
+        "Carol Updated",
+        None,
+        1_800_000_050,
+    );
+    node_bob
+        .view
+        .lock()
+        .unwrap()
+        .profiles
+        .publish(&ids(), &carol_updated)
+        .expect("updated KIND_OWN published to bob");
+
+    // Full refresh pass (`only_missing = false`) fetches the newer alias.
+    let refreshed = node_alice.populate_member_profiles(false).await;
+    assert_eq!(
+        refreshed, 1,
+        "refresh pass must pull updated KIND_OWN alias"
+    );
+    {
+        let v = node_alice.view.lock().unwrap();
+        let pref = v.primary_subnet();
+        let members = v
+            .resources
+            .granted_members(&resource, |m| v.profiles.alias_for(m, pref.as_ref()))
+            .unwrap();
+        assert_eq!(members[0].alias.as_deref(), Some("Carol Updated"));
+    }
+}

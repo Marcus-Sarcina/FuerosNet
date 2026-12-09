@@ -923,9 +923,9 @@ impl Service {
             let view = node.view.clone();
             packages.members_to(Arc::new(move |instance| {
                 let v = view.lock().unwrap();
-                let subnet = v.position.anchor;
+                let subnet = v.primary_subnet();
                 v.resources
-                    .granted_members(&instance, |m| v.profiles.alias_for(m, Some(&subnet)))
+                    .granted_members(&instance, |m| v.profiles.alias_for(m, subnet.as_ref()))
                     .map_err(|e| e.to_string())
             }));
         }
@@ -1270,7 +1270,42 @@ impl Service {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let rings = self.node.view.lock().unwrap().bell.clone();
+        let profiles_sync = self.node.view.lock().unwrap().profiles_sync.clone();
         let federating = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let fetching_profiles = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut tick_count: u64 = 0;
+        let spawn_profile_sync = |node: &Arc<LiveNode>,
+                                  guard: &Arc<std::sync::atomic::AtomicBool>,
+                                  only_missing: bool| {
+            if guard
+                .compare_exchange(
+                    false,
+                    true,
+                    std::sync::atomic::Ordering::AcqRel,
+                    std::sync::atomic::Ordering::Acquire,
+                )
+                .is_ok()
+            {
+                let node = Arc::clone(node);
+                let guard = Arc::clone(guard);
+                tokio::spawn(async move {
+                    let fetched = node.populate_member_profiles(only_missing).await;
+                    if fetched > 0 {
+                        tracing::info!(
+                            target: "daemon",
+                            step = "profiles_sync",
+                            fetched,
+                            only_missing,
+                            "daemon.lifecycle"
+                        );
+                    }
+                    guard.store(false, std::sync::atomic::Ordering::Release);
+                });
+            }
+        };
+        // Populate any missing aliases for already-granted `rhtn/1:members`
+        // members immediately on startup rather than waiting for the first tick.
+        spawn_profile_sync(&self.node, &fetching_profiles, true);
         loop {
             tokio::select! {
                 // **a doorbell owed is rung now, not on the tick**: the
@@ -1278,6 +1313,11 @@ impl Service {
                 // back (design §14.1.5)
                 _ = rings.notified() => {
                     self.ring_owed();
+                }
+                // Fetch missing `KIND_OWN` display profiles promptly when
+                // grants expand or a new peer endpoint arrives.
+                _ = profiles_sync.notified() => {
+                    spawn_profile_sync(&self.node, &fetching_profiles, true);
                 }
                 _ = tokio::signal::ctrl_c() => {
                     tracing::info!(target: "daemon", step = "signalled", signal = "SIGINT", "daemon.lifecycle");
@@ -1295,12 +1335,17 @@ impl Service {
                     break;
                 }
                 _ = tick.tick() => {
+                    tick_count = tick_count.wrapping_add(1);
                     self.ring_owed();
                     self.mind_the_run();
                     let (messages, keys) = self.maintain();
                     if messages + keys > 0 {
                         tracing::info!(target: "daemon", step = "maintain", messages, keys, "daemon.lifecycle");
                     }
+                    // Populate missing granted-member aliases every minute, and
+                    // refresh all granted-member aliases every 10 minutes so
+                    // alias changes propagate across nodes.
+                    spawn_profile_sync(&self.node, &fetching_profiles, !tick_count.is_multiple_of(10));
                     // **federation runs off the async worker threads**: a slow
                     // peer or backend must not stall heartbeats, doorbells, or
                     // signal shutdown; at most one pass runs at a time

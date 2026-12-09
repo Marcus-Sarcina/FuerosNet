@@ -1731,6 +1731,12 @@ impl Client {
             self.scopes.clear();
             self.root_carried = false;
             self.adopt_own_positions();
+            match self.default_profile_if_absent() {
+                Ok(msgs) => self.outbox.extend(msgs),
+                Err(e) => {
+                    tracing::warn!(target: "cer", ?e, "the default alias could not be published")
+                }
+            }
         }
         // what came in is a change like any other: the shell redraws what
         // it shows of it

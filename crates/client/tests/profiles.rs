@@ -465,3 +465,126 @@ fn three_hop_adoption_is_refused_and_missing_profile_requests_deduplicate() {
         "missing_profile_requests must retry once the cooldown elapses"
     );
 }
+
+#[test]
+fn set_default_alias_updates_non_overridden_subnets_and_preserves_overrides() {
+    let mut s = setup(&PARTIES);
+    s.client("alice")
+        .set_default_alias("Alice")
+        .expect("initial default alias");
+    s.adopted("bob", "alice", "w1", 1);
+    let subnet_one = s.client("alice").subnets()[0];
+
+    // Attach publishes "Alice" in subnet_one.
+    let _ = s.client("alice").attach(kh("w1"), &[]);
+    assert_eq!(
+        s.client("alice").own_alias(&subnet_one).as_deref(),
+        Some("Alice")
+    );
+
+    // Give alice an avatar while still using the default alias.
+    let avatar = vec![0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a];
+    s.client("alice")
+        .publish_profile(subnet_one, 0, "Alice", Some((1, avatar.clone())))
+        .expect("avatar published");
+
+    // Changing default_alias propagates to subnet_one (since its alias matched the
+    // previous default) AND preserves the chosen avatar image.
+    let updated = s
+        .client("alice")
+        .set_default_alias("Alice M.")
+        .expect("updated default alias");
+    assert_eq!(
+        published_at(&updated).len(),
+        2,
+        "updating default alias emits KIND_OWN and KIND_ENCRYPTION_KEY: {updated:?}"
+    );
+    assert_eq!(
+        s.client("alice").own_alias(&subnet_one).as_deref(),
+        Some("Alice M.")
+    );
+    let raw = s.client("alice").store.profiles.get(&subnet_one).unwrap();
+    let parsed = Profile::parse(raw).unwrap();
+    assert_eq!(
+        parsed.image,
+        Some((1, avatar)),
+        "avatar image must be preserved when default alias is updated"
+    );
+
+    // Setting an explicit per-subnet override protects that subnet from future
+    // default_alias edits.
+    s.client("alice")
+        .publish_profile(subnet_one, 0, "Alice at Work", None)
+        .expect("override");
+    let after_override = s
+        .client("alice")
+        .set_default_alias("Alice Z.")
+        .expect("default updated again");
+    assert!(
+        published_at(&after_override).is_empty(),
+        "overridden subnet must not be republished when default alias changes"
+    );
+    assert_eq!(
+        s.client("alice").own_alias(&subnet_one).as_deref(),
+        Some("Alice at Work")
+    );
+}
+
+#[test]
+fn placed_by_and_attach_tab_publish_default_alias() {
+    let mut s = setup(&PARTIES);
+    let adopt_txid = s.adopted("bob", "alice", "w1", 1);
+    let adoption = s
+        .client("alice")
+        .store
+        .records
+        .get(&adopt_txid)
+        .expect("adoption record")
+        .clone();
+
+    // Build a fresh restored-from-seed client for bob (no local archive) with a
+    // default alias already set.
+    let mut restored = setup(&PARTIES);
+    restored
+        .client("bob")
+        .set_default_alias("Bob Restored")
+        .expect("default alias kept");
+    assert!(restored.client("bob").subnets().is_empty());
+
+    // Learning placement via `placed_by` queues KIND_OWN + KIND_ENCRYPTION_KEY
+    // immediately so the adaptor can publish without waiting for a reconnect.
+    restored
+        .client("bob")
+        .placed_by(kh("alice"), Some(adoption), true)
+        .expect("placement accepted");
+    let queued = restored.client("bob").take_pending_profile_publications();
+    assert_eq!(
+        published_at(&queued).len(),
+        2,
+        "placed_by must queue KIND_OWN and KIND_ENCRYPTION_KEY: {queued:?}"
+    );
+    let subnet = restored.client("bob").subnets()[0];
+    assert_eq!(
+        restored.client("bob").own_alias(&subnet).as_deref(),
+        Some("Bob Restored")
+    );
+
+    // `attach_tab` publishes the default alias if absent (e.g. a newly restored
+    // client attaching a second tab before a full attach).
+    let mut tabbed = setup(&PARTIES);
+    tabbed.adopted("bob", "alice", "w1", 1);
+    // Clear any auto-published profile and keep only default_alias.
+    tabbed.client("bob").store.profiles.clear();
+    tabbed.client("bob").store.default_alias = Some("Bob Tab".into());
+    let tab_msgs = tabbed.client("bob").attach_tab(kh("w1"));
+    assert_eq!(
+        published_at(&tab_msgs).len(),
+        2,
+        "attach_tab must publish default KIND_OWN profile if absent"
+    );
+    let tab_subnet = tabbed.client("bob").subnets()[0];
+    assert_eq!(
+        tabbed.client("bob").own_alias(&tab_subnet).as_deref(),
+        Some("Bob Tab")
+    );
+}

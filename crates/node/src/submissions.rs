@@ -29,12 +29,46 @@ pub fn profile(
     body: &[u8],
 ) -> Option<Vec<u8>> {
     let p = ProfilePublication::decode(body).ok()?;
-    let names_peer = rhtn_archive::profile::Profile::parse(&p.profile)
-        .is_ok_and(|parsed| parsed.subject == *peer);
-    let code = if names_peer && view.profiles.publish(ids, &p.profile).is_ok() {
-        SUBMISSION_ACCEPTED
-    } else {
-        SUBMISSION_REFUSED
+    let code = match rhtn_archive::profile::Profile::parse(&p.profile) {
+        Ok(parsed) if parsed.subject == *peer => match view.profiles.publish(ids, &p.profile) {
+            Ok((_, subnet, kind)) => {
+                tracing::debug!(
+                    target: "node",
+                    peer8 = %crate::diag::id8(peer),
+                    subnet8 = %crate::diag::id8(&subnet),
+                    kind,
+                    "node.profile.stored"
+                );
+                SUBMISSION_ACCEPTED
+            }
+            Err(why) => {
+                tracing::warn!(
+                    target: "node",
+                    peer8 = %crate::diag::id8(peer),
+                    why = %why,
+                    "node.profile.refused"
+                );
+                SUBMISSION_REFUSED
+            }
+        },
+        Ok(_) => {
+            tracing::warn!(
+                target: "node",
+                peer8 = %crate::diag::id8(peer),
+                why = "profile subject does not match session peer",
+                "node.profile.refused"
+            );
+            SUBMISSION_REFUSED
+        }
+        Err(why) => {
+            tracing::warn!(
+                target: "node",
+                peer8 = %crate::diag::id8(peer),
+                why = %why,
+                "node.profile.refused"
+            );
+            SUBMISSION_REFUSED
+        }
     };
     Some(SubmissionReply::code(p.nonce, code).encode())
 }

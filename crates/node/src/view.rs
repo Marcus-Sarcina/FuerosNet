@@ -92,6 +92,10 @@ pub struct NodeView {
     pub rings: std::sync::Mutex<Vec<crate::wake::Endpoint>>,
     /// Rung once per doorbell owed, for a poster that waits on it.
     pub bell: Arc<tokio::sync::Notify>,
+    /// Rung when a `rhtn/1:members` resource gains a granted member lacking
+    /// a `KIND_OWN` profile alias or when a new infrastructure endpoint arrives,
+    /// prompting a background profile fetch pass.
+    pub profiles_sync: Arc<tokio::sync::Notify>,
     /// The catalog this node answers from (`wire-format.md` §6).
     pub catalog: crate::catalog::CatalogService,
     /// The resources this node hosts or brokers, their role tables and
@@ -203,6 +207,7 @@ impl NodeView {
             wake: crate::wake::WakeRegister::new(),
             rings: std::sync::Mutex::new(Vec::new()),
             bell: Arc::new(tokio::sync::Notify::new()),
+            profiles_sync: Arc::new(tokio::sync::Notify::new()),
             catalog: crate::catalog::CatalogService::default(),
             resources: crate::resources::Gateway::default(),
             federation: crate::federation::Federation::default(),
@@ -453,6 +458,122 @@ impl NodeView {
         } else {
             (byte & 0x0f) as u64
         })
+    }
+
+    /// Wake the background profile-population task if any member holding
+    /// `connect` on a hosted resource importing `rhtn/1:members` still lacks
+    /// a cached `KIND_OWN` display alias.
+    pub fn notify_profiles_sync_if_needed(&self) {
+        if self
+            .resources
+            .granted_member_identities()
+            .iter()
+            .any(|m| self.profiles.alias_for(m, None).is_none())
+        {
+            self.profiles_sync.notify_one();
+        }
+    }
+
+    /// This node's primary subnet `Txid` (never the root's `Keyhash`), derived
+    /// from its own position, its stored adoption records, or any secondary
+    /// position held.
+    pub fn primary_subnet(&self) -> Option<crate::Txid> {
+        self.position
+            .subnet
+            .or_else(|| {
+                self.store
+                    .adoption_subnets_for(&self.me())
+                    .into_iter()
+                    .next()
+            })
+            .or_else(|| self.positions.values().find_map(|l| l.subnet))
+    }
+
+    /// Candidate subnet `Txid`s to query for `member`'s `KIND_OWN` profile,
+    /// ordered most-specific first and capped at 6.
+    pub fn known_subnets_for(&self, member: &Keyhash) -> Vec<crate::Txid> {
+        let mut out: Vec<crate::Txid> = Vec::new();
+        let mut push = |s: crate::Txid| {
+            if out.len() < 6 && !out.contains(&s) {
+                out.push(s);
+            }
+        };
+        for s in self.store.adoption_subnets_for(member) {
+            push(s);
+        }
+        for s in self.locators.subnets_of(member) {
+            push(s);
+        }
+        if let Some(s) = self.primary_subnet() {
+            push(s);
+        }
+        for l in self.positions.values() {
+            if let Some(s) = l.subnet {
+                push(s);
+            }
+        }
+        for s in self.profiles.subnets() {
+            push(s);
+        }
+        out
+    }
+
+    /// Candidate infrastructure nodes to ask for `member`'s `KIND_OWN` profile
+    /// (`wire-format.md` §7.11), ordered closest to `member` first, excluding
+    /// this node itself and capped at 8.
+    pub fn profile_sources_for(&self, member: &Keyhash) -> Vec<Keyhash> {
+        let me = self.me();
+        let mut out: Vec<Keyhash> = Vec::new();
+        let mut push = |k: Keyhash| {
+            if k != me && out.len() < 8 && !out.contains(&k) {
+                out.push(k);
+            }
+        };
+        // 1. The member itself if it runs an infrastructure node.
+        if self.store.endpoint(member).is_some() {
+            push(*member);
+        }
+        // 2. Infrastructure nodes on the member's patron chain (serving node
+        //    first, then ancestors up to 4 hops).
+        let mut visited: BTreeSet<Keyhash> = BTreeSet::from([*member]);
+        let mut frontier: Vec<Keyhash> = vec![*member];
+        for _ in 0..4 {
+            let mut next = Vec::new();
+            for cur in frontier {
+                for patron in self.table.patrons(&cur) {
+                    if !visited.insert(patron) {
+                        continue;
+                    }
+                    if self.store.endpoint(&patron).is_some() || self.serving_node == Some(patron) {
+                        push(patron);
+                    }
+                    next.push(patron);
+                }
+            }
+            if next.is_empty() {
+                break;
+            }
+            frontier = next;
+        }
+        // 3. This node's own serving node, siblings, and peers.
+        if let Some(s) = self.serving_node {
+            push(s);
+        }
+        for s in self.table.siblings(&me) {
+            if self.store.endpoint(&s).is_some() {
+                push(s);
+            }
+        }
+        for &p in &self.peers {
+            if self.store.endpoint(&p).is_some() {
+                push(p);
+            }
+        }
+        // 4. Any other known infrastructure node in our horizon.
+        for pub_node in self.store.publishers() {
+            push(pub_node);
+        }
+        out
     }
 }
 

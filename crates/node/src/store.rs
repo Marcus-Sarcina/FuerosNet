@@ -350,6 +350,38 @@ impl TopologyStore {
         self.kept.values()
     }
 
+    /// Subnet identifiers named by any adoption record held for `member`
+    /// (as subordinate or patron) across this run's transactions, kept
+    /// records in force, and this node's own acts. For a root's first
+    /// adoption, where field 6 carries no subnet, the adoption's own txid
+    /// names the subnet (design §13.8).
+    pub fn adoption_subnets_for(&self, member: &Keyhash) -> Vec<Txid> {
+        let mut out: Vec<Txid> = Vec::new();
+        let mut push_from = |r: &Record| {
+            if r.tx_type != TYPE_ADOPTION {
+                return;
+            }
+            if r.field_hash(1) != Some(*member) && r.field_hash(2) != Some(*member) {
+                return;
+            }
+            if let Some(loc) = r.locator() {
+                let subnet = loc.subnet.unwrap_or(r.txid);
+                if !out.contains(&subnet) {
+                    out.push(subnet);
+                }
+            }
+        };
+        for r in self.transactions.values().chain(self.kept.values()) {
+            push_from(r);
+        }
+        for b in self.own.values() {
+            if let Ok(r) = Record::parse(b) {
+                push_from(&r);
+            }
+        }
+        out
+    }
+
     /// **Hold, of the peerings between `pair`, the most recent and no
     /// other** [author, 2026-11-25]: by effective time and then
     /// identifier, among what is kept and what this run stored.  One this

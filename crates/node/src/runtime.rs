@@ -1289,6 +1289,236 @@ impl LiveNode {
     pub fn replication_payload(&self) -> Vec<crate::peering::Replicated> {
         self.view.lock().unwrap().replication_payload()
     }
+
+    /// **Populate `KIND_OWN` display profiles for granted members of hosted
+    /// `rhtn/1:members` resources** (`infra-client-requirements.md` §9.3,
+    /// `wire-format.md` §7.11).
+    ///
+    /// Queries peer infrastructure nodes via `REQUEST_PROFILE` (`14`), reusing
+    /// open upstream sessions where available and otherwise opening one
+    /// short-lived session per candidate node per rank. Every returned profile
+    /// is verified against pinned identities via [`crate::profiles::ProfileStore::cache_own_profile`]
+    /// before being stored.
+    ///
+    /// When `only_missing` is true, members for whom this node already holds a
+    /// non-empty `KIND_OWN` alias are skipped; when false, existing members are
+    /// refreshed so alias updates propagate. Returns the number of profiles
+    /// newly stored or updated.
+    pub async fn populate_member_profiles(&self, only_missing: bool) -> usize {
+        use rhtn_archive::profile::{KIND_OWN, ProfileReply, ProfileRequest, REQUEST_PROFILE};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        const MAX_REQUESTS_PER_PASS: usize = 64;
+        const MAX_RANKS: usize = 8;
+
+        let upstream_conns: HashMap<Keyhash, quinn::Connection> = self
+            .adjacency
+            .upstream
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, u)| (*k, u.conn.clone()))
+            .collect();
+
+        // Plan under the view lock; release before any network I/O.
+        let (targets, endpoints) = {
+            let v = self.view.lock().unwrap();
+            let me = v.me();
+            let granted = v.resources.granted_member_identities();
+            if granted.is_empty() {
+                return 0;
+            }
+            let mut targets: Vec<(Keyhash, Vec<crate::Txid>, Vec<Keyhash>)> = Vec::new();
+            let mut distinct_sources: BTreeSet<Keyhash> = BTreeSet::new();
+            for member in granted {
+                if only_missing && v.profiles.alias_for(&member, None).is_some() {
+                    continue;
+                }
+                let subnets = v.known_subnets_for(&member);
+                if subnets.is_empty() {
+                    continue;
+                }
+                let mut sources = v.profile_sources_for(&member);
+                for &up in upstream_conns.keys() {
+                    if up != me && !sources.contains(&up) {
+                        sources.push(up);
+                    }
+                }
+                sources.truncate(MAX_RANKS);
+                if sources.is_empty() {
+                    continue;
+                }
+                for &s in &sources {
+                    distinct_sources.insert(s);
+                }
+                targets.push((member, subnets, sources));
+            }
+            let mut endpoints: HashMap<Keyhash, Vec<SocketAddr>> = HashMap::new();
+            for src in distinct_sources {
+                if let Some(er) = v.store.endpoint(&src) {
+                    let addrs: Vec<SocketAddr> = er
+                        .endpoints
+                        .iter()
+                        .filter_map(|p| NetworkPoint::decode_bytes(p).ok())
+                        .map(|p| p.socket())
+                        .collect();
+                    if !addrs.is_empty() {
+                        endpoints.insert(src, addrs);
+                    }
+                }
+            }
+            (targets, endpoints)
+        };
+
+        if targets.is_empty() {
+            return 0;
+        }
+
+        let cfg = ClientConfig {
+            me: self.node.cfg.me.clone(),
+            pins: self.node.cfg.pins.clone(),
+            bind: self.node.cfg.bind.clone(),
+            capabilities: Default::default(),
+            attestation: None,
+            filter: None,
+            sibling_cache: Arc::new(Mutex::new(Vec::new())),
+            addresses: Arc::new(Mutex::new(HashMap::new())),
+            cursors: Default::default(),
+            tls: Arc::new(Mutex::new(HashMap::new())),
+            connect_timeout: self.dial_timeout,
+            on_reachability: None,
+            log: rhtn_transport::session::Log::default(),
+        };
+
+        let mut resolved: BTreeSet<Keyhash> = BTreeSet::new();
+        let mut updated = 0usize;
+        let mut requests_sent = 0usize;
+
+        for rank in 0..MAX_RANKS {
+            if resolved.len() >= targets.len() || requests_sent >= MAX_REQUESTS_PER_PASS {
+                break;
+            }
+            // Group unresolved members by their candidate source at `rank` so
+            // we open at most one session per peer node per rank.
+            let mut by_source: BTreeMap<Keyhash, Vec<(Keyhash, Vec<crate::Txid>)>> =
+                BTreeMap::new();
+            for (member, subnets, sources) in &targets {
+                if resolved.contains(member) {
+                    continue;
+                }
+                if let Some(&src) = sources.get(rank) {
+                    by_source
+                        .entry(src)
+                        .or_default()
+                        .push((*member, subnets.clone()));
+                }
+            }
+            if by_source.is_empty() {
+                continue;
+            }
+            for (src, batch) in by_source {
+                if requests_sent >= MAX_REQUESTS_PER_PASS {
+                    break;
+                }
+                let mut ephemeral: Option<Session> = None;
+                let conn: quinn::Connection = if let Some(c) = upstream_conns.get(&src) {
+                    c.clone()
+                } else if let Some(addrs) = endpoints.get(&src) {
+                    let AttachOutcome::Attached(s) = rhtn_transport::session::attach_any(
+                        &cfg,
+                        &self.client_ep,
+                        src,
+                        addrs,
+                        false,
+                    )
+                    .await
+                    else {
+                        continue;
+                    };
+                    let c = s.conn.clone();
+                    ephemeral = Some(s);
+                    c
+                } else {
+                    continue;
+                };
+
+                for (member, subnets) in batch {
+                    if resolved.contains(&member) || requests_sent >= MAX_REQUESTS_PER_PASS {
+                        continue;
+                    }
+                    for subnet in subnets {
+                        if requests_sent >= MAX_REQUESTS_PER_PASS {
+                            break;
+                        }
+                        requests_sent += 1;
+                        let nonce = tls::random_bytes::<16>();
+                        let req = ProfileRequest {
+                            subject: member,
+                            subnet,
+                            kind: KIND_OWN,
+                            nonce,
+                        }
+                        .encode();
+                        let Ok(Ok(reply_bytes)) = tokio::time::timeout(
+                            self.dial_timeout,
+                            rhtn_transport::session::request_on(&conn, REQUEST_PROFILE, &req),
+                        )
+                        .await
+                        else {
+                            break;
+                        };
+                        let Ok(reply) = ProfileReply::decode(&reply_bytes) else {
+                            continue;
+                        };
+                        if reply.nonce != nonce {
+                            continue;
+                        }
+                        let Some(profile_bytes) = reply.profile else {
+                            continue;
+                        };
+                        // Lock order: view before ids (matching `originate`).
+                        let cached = {
+                            let mut view = self.view.lock().unwrap();
+                            let ids = self.ids.lock().unwrap();
+                            view.profiles
+                                .cache_own_profile(&*ids, &member, &profile_bytes)
+                        };
+                        match cached {
+                            Ok(_) => {
+                                updated += 1;
+                                resolved.insert(member);
+                                tracing::debug!(
+                                    target: "node",
+                                    member8 = %crate::diag::id8(&member),
+                                    source8 = %crate::diag::id8(&src),
+                                    subnet8 = %crate::diag::id8(&subnet),
+                                    "node.profile.fetched"
+                                );
+                                break;
+                            }
+                            Err(ref why) if why == "not later than the profile held" => {
+                                resolved.insert(member);
+                                break;
+                            }
+                            Err(why) => {
+                                tracing::debug!(
+                                    target: "node",
+                                    member8 = %crate::diag::id8(&member),
+                                    source8 = %crate::diag::id8(&src),
+                                    why = %why,
+                                    "node.profile.fetch_rejected"
+                                );
+                            }
+                        }
+                    }
+                }
+                if let Some(s) = ephemeral {
+                    s.conn.close(0u32.into(), b"profiles");
+                }
+            }
+        }
+        updated
+    }
 }
 
 /// Run a proxied resolution to its end: open a session with each hop at an
