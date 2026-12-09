@@ -681,6 +681,10 @@ class ShellActivity : Activity() {
                         .putExtra("path", "/"),
                 )
             }
+            setOnLongClickListener {
+                showLauncherOptions(by, l)
+                true
+            }
         }
         val face = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -748,6 +752,69 @@ class ShellActivity : Activity() {
             )
         }
         return card
+    }
+
+    /** Long-press menu for a launcher card: copy link, forget storage/permissions, or revoke notifications. */
+    private fun showLauncherOptions(by: String, l: Chrome.Launcher) {
+        val items = mutableListOf(
+            "Copy link",
+            "Forget this resource (clear storage & permissions)",
+        )
+        val notifyOn = Notify.allowed(this, l.resource)
+        if (notifyOn) items += "Revoke notification permission"
+        android.app.AlertDialog.Builder(this)
+            .setTitle(l.name.ifBlank { "Resource options" })
+            .setItems(items.toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> {
+                        val link = uniffi.rhtn_shell.richBuildResourceLink(
+                            uniffi.rhtn_shell.ResourceLink(
+                                node = l.node,
+                                resource = l.resource,
+                                path = "/",
+                                subnet = null,
+                                label = l.name.takeIf { it.isNotBlank() },
+                                mime = null,
+                            ),
+                        )
+                        if (link != null) {
+                            val cm = getSystemService(android.content.ClipboardManager::class.java)
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Fueros resource link", link))
+                            android.widget.Toast.makeText(
+                                this,
+                                "Copied Fueros resource link.",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            android.widget.Toast.makeText(
+                                this,
+                                "Cannot build link for this resource.",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                    1 -> {
+                        val ids = (Identities.identities(this).map { it.id } + by).distinct()
+                        Frames.forget(this, l.resource, ids)
+                        Notify.forget(this, l.resource)
+                        android.widget.Toast.makeText(
+                            this,
+                            "Forgot local storage and permissions for this resource.",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    2 -> {
+                        Notify.forget(this, l.resource)
+                        android.widget.Toast.makeText(
+                            this,
+                            "Notification permission revoked for this resource.",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun unseenOf(rung: Chrome.Rung): Int = when (rung) {

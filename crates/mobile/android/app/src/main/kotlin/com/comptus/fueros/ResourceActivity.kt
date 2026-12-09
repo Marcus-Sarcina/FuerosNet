@@ -85,10 +85,7 @@ class ResourceActivity : Activity() {
         super.onCreate(savedInstanceState)
         val node = intent.getStringExtra("node").orEmpty()
         val resource = intent.getStringExtra("resource").orEmpty()
-        val name = intent.getStringExtra("name").orEmpty()
         val path = intent.getStringExtra("path") ?: "/"
-        currentPath = path
-        subnet = intent.getStringExtra("subnet")?.takeIf { it.isNotBlank() }
         // **whose entry brought us here** [author, 2026-11-07]: a resource
         // is reached inside a subnet, so the identity holding its catalog
         // entry is the one that asks ([Identities.Owned]). Absent where
@@ -97,75 +94,16 @@ class ResourceActivity : Activity() {
         // asking whoever acts afterwards.
         by = intent.getStringExtra("by") ?: Identities.activeIdentity()
 
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(Screen.gutter(context), 20, Screen.gutter(context), 2)
-        }
-        val title = TextView(this).apply {
-            textSize = 19f
-            typeface = Type.bold
-            text = name.ifBlank { "A resource" }
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val copyLink = Button(this).apply {
-            text = "Copy link"
+        // Hidden unless an approved live WebRTC session is actively running
+        // (`light-client-requirements.md` §8.1), so the resource app gets the
+        // entire screen area for its own display.
+        val liveBanner = TextView(this).apply {
             textSize = 12f
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener {
-                val link = uniffi.rhtn_shell.richBuildResourceLink(
-                    uniffi.rhtn_shell.ResourceLink(
-                        node = node,
-                        resource = resource,
-                        path = currentPath,
-                        subnet = subnet,
-                        label = name.takeIf { it.isNotBlank() },
-                        mime = last?.media,
-                    ),
-                )
-                if (link != null) {
-                    val cm = getSystemService(android.content.ClipboardManager::class.java)
-                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("Fueros resource link", link))
-                    android.widget.Toast.makeText(
-                        this@ResourceActivity,
-                        "Copied Fueros resource link.",
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                } else {
-                    android.widget.Toast.makeText(
-                        this@ResourceActivity,
-                        "Cannot build link for this resource.",
-                        android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
+            setTextColor(Palette.now.ink)
+            setPadding(Screen.gutter(context), 8, Screen.gutter(context), 8)
+            visibility = android.view.View.GONE
         }
-        val moreBtn = Button(this).apply {
-            text = "⋮"
-            contentDescription = "Resource options"
-            textSize = 14f
-            minWidth = 0
-            minimumWidth = 0
-            setOnClickListener { showResourceOptions(resource) }
-        }
-        headerRow.addView(title)
-        headerRow.addView(copyLink)
-        headerRow.addView(moreBtn)
-        val from = TextView(this).apply {
-            textSize = 12f
-            typeface = Type.mono
-            setTextColor(Palette.now.sub)
-            text = ResourcePage.provenance(resource, node)
-            setPadding(Screen.gutter(context), 0, Screen.gutter(context), 6)
-        }
-        val says = TextView(this).apply {
-            textSize = 12f
-            setTextColor(Palette.now.sub)
-            text = ResourcePage.frameSays(false)
-            setPadding(Screen.gutter(context), 0, Screen.gutter(context), 10)
-        }
-        this.says = says
+        this.liveBanner = liveBanner
         val held = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -175,9 +113,7 @@ class ResourceActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(headerRow)
-            addView(from)
-            addView(says)
+            addView(liveBanner)
             addView(held)
         }
         Screen.insetting(root)
@@ -194,14 +130,8 @@ class ResourceActivity : Activity() {
     }
 
     private var held: LinearLayout? = null
-    /** What the frame says of itself, under the provenance line. */
-    private var says: TextView? = null
-    /** The current path inside this resource's origin (updated on navigation). */
-    private var currentPath: String = "/"
-    /** Optional subnet context carried in the opening intent. */
-    private var subnet: String? = null
-    /** Whether script execution is currently enabled for the active frame. */
-    private var scriptEnabled: Boolean = false
+    /** Live-session countdown banner, visible only while a live WebRTC session is active (§8.1). */
+    private var liveBanner: TextView? = null
     /** Whether the framed GeckoSession can navigate backwards. */
     private var canGoBack: Boolean = false
     /** The [Carrier.Serving] instance registered by this screen, so [onDestroy]
@@ -455,9 +385,10 @@ class ResourceActivity : Activity() {
             endLive()
             return
         }
-        says?.text = "LIVE, ${Giving.lasting(left)} left: this page is connected past this app, " +
+        liveBanner?.visibility = android.view.View.VISIBLE
+        liveBanner?.text = "LIVE, ${Giving.lasting(left)} left: this page is connected past this app, " +
             "to where its package streams. Leave the page to end it now."
-        says?.setTextColor(Palette.now.ink)
+        liveBanner?.setTextColor(Palette.now.ink)
         clock.postDelayed({ counting() }, 1000)
     }
 
@@ -467,42 +398,6 @@ class ResourceActivity : Activity() {
         endLive()
         session?.let { Engine.closed(it); it.close() }
         session = null
-    }
-
-    /** Expose per-resource forget & notification revocation controls so
-     *  the promises stated in script/notification consent are actionable. */
-    private fun showResourceOptions(resource: String) {
-        if (resource.length != 64) return
-        val items = mutableListOf("Forget this resource (clear storage & permissions)")
-        val notifyOn = Notify.allowed(this, resource)
-        if (notifyOn) items += "Revoke notification permission"
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Resource options")
-            .setItems(items.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> {
-                        val ids = (Identities.identities(this).map { it.id } + listOfNotNull(by)).distinct()
-                        Frames.forget(this, resource, ids)
-                        Notify.forget(this, resource)
-                        android.widget.Toast.makeText(
-                            this,
-                            "Forgot local storage and permissions for this resource.",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                        finish()
-                    }
-                    1 -> {
-                        Notify.forget(this, resource)
-                        android.widget.Toast.makeText(
-                            this,
-                            "Notification permission revoked for this resource.",
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     @Deprecated("Deprecated in Java")
@@ -524,8 +419,8 @@ class ResourceActivity : Activity() {
         liveUntil = 0
         clock.removeCallbacksAndMessages(null)
         Diag.event("live", "state" to "ended")
-        says?.setTextColor(Palette.now.sub)
-        says?.text = "The live session has ended. " + ResourcePage.frameSays(scriptEnabled)
+        liveBanner?.visibility = android.view.View.GONE
+        liveBanner?.text = ""
         val had = session
         Engine.peers(false) { if (had != null && had === session && had.isOpen) had.reload() }
     }
@@ -1126,9 +1021,8 @@ class ResourceActivity : Activity() {
         if (!Engine.carried()) {
             return note("This build carries no engine for this device's processor, so a resource's page is not shown here.")
         }
-        scriptEnabled = allowed
         canGoBack = false
-        says?.text = ResourcePage.frameSays(allowed)
+        liveBanner?.visibility = android.view.View.GONE
         // the page as it was answered, styled, served to the first load
         val entry = Carrier.Serving(
             resource, who, node, path to page.copy(body = html.toByteArray(Charsets.UTF_8)),
@@ -1184,17 +1078,6 @@ class ResourceActivity : Activity() {
                     } else {
                         org.mozilla.geckoview.GeckoResult.deny()
                     }
-
-                override fun onLocationChange(
-                    session: org.mozilla.geckoview.GeckoSession,
-                    url: String?,
-                    perms: MutableList<org.mozilla.geckoview.GeckoSession.PermissionDelegate.ContentPermission>,
-                    hasUserGesture: Boolean,
-                ) {
-                    if (url != null && url.startsWith(origin)) {
-                        currentPath = url.removePrefix(origin).ifEmpty { "/" }
-                    }
-                }
 
                 override fun onCanGoBack(
                     session: org.mozilla.geckoview.GeckoSession,

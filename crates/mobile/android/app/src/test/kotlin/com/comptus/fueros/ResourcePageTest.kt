@@ -363,4 +363,15 @@ class ResourcePageTest {
         assertEquals("token must be decremented after one main-frame data load", 0, pending.get())
         assertFalse(Frames.shouldPassThroughMainData(isForMainFrame = true, scheme = "data", pendingMainDataLoads = pending))
     }
+
+    @Test
+    fun resource_activity_gives_the_framed_page_the_full_screen_without_a_header_bar() {
+        val screen = source("ResourceActivity.kt")
+        assertFalse("ResourceActivity must not render a persistent header bar", screen.contains("headerRow"))
+        assertFalse("ResourceActivity must not render a provenance header line", screen.contains("ResourcePage.provenance"))
+        assertTrue(
+            "the live-session banner stays hidden until a live session starts",
+            screen.contains("visibility = android.view.View.GONE"),
+        )
+    }
 }
