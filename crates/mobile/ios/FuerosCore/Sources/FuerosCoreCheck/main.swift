@@ -520,6 +520,47 @@ runner.check("liveLinkedKeyRotationAndReload") {
     try expect(reopened.activeId == newId, "reloaded activeId must remain rotated key")
 }
 
+runner.check("opticalBase45RoundTripAndRFCVectors") {
+    try expect(Optical.payload(Data("AB".utf8)) == "BB8", "RFC 9285 'AB' mismatch")
+    try expect(Optical.payload(Data("Hello!!".utf8)) == "%69 VD92EX0", "RFC 9285 'Hello!!' mismatch")
+    try expect(Optical.payload(Data("base-45".utf8)) == "UJCLQE7W581", "RFC 9285 'base-45' mismatch")
+    try expect(Optical.bytes("BB8") == Data("AB".utf8), "RFC 9285 decode 'BB8' mismatch")
+    try expect(Optical.bytes("%69 VD92EX0") == Data("Hello!!".utf8), "RFC 9285 decode 'Hello!!' mismatch")
+    try expect(Optical.bytes("A") == nil, "length % 3 == 1 must be refused")
+    try expect(Optical.bytes("abc") == nil, "lowercase must be refused")
+
+    let big = Data((0..<2048).map { UInt8(($0 * 37) & 0xff) })
+    try expect(Optical.bytes(Optical.payload(big)) == big, "2 KB binary Base45 round-trip failed")
+}
+
+runner.check("carriagePhasesSendReceiveAndDiscard") {
+    final class LoopbackLink: BearerLink, @unchecked Sendable {
+        let mtu = 23
+        var packets: [Data] = []
+        func send(_ packet: Data) -> Bool {
+            packets.append(packet)
+            return true
+        }
+    }
+
+    let link = LoopbackLink()
+    let tx = Carriage(radio: link)
+    let rx = Carriage(radio: nil)
+    try expect(tx.chosen == .radio && rx.chosen == .none, "chosen bearer mismatch")
+
+    let secret = Data(repeating: 0x5c, count: 64)
+    try expect(tx.send(messages: [secret], phase: Carriage.Phase.captureKey, wipe: true), "carriage send failed")
+    for p in link.packets {
+        try expect(rx.take(p) == nil, "valid packet refused")
+    }
+    try expect(rx.received(phase: Carriage.Phase.captureKey) == [secret], "captureKey carriage mismatch")
+    rx.discard(phase: Carriage.Phase.captureKey)
+    try expect(rx.received(phase: Carriage.Phase.captureKey) == nil, "discarded captureKey must be nil")
+
+    try expect(Carriage.Phase.conversation(0) == 5 && Carriage.Phase.conversation(7) == 5, "conversation wrap mismatch")
+    try expect(Carriage.Phase.local(0) == 12 && Carriage.Phase.local(4) == 12, "local wrap mismatch")
+}
+
 print("FuerosCoreCheck: \(runner.passed) passed, \(runner.failed) failed")
 if runner.failed > 0 {
     exit(1)
