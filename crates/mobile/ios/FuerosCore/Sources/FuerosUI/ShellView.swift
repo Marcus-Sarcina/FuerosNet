@@ -214,18 +214,7 @@ public struct ShellView: View {
         case .options:
             OptionsView(model: model)
         case .meet:
-            VStack(spacing: 14) {
-                Text("Proof-of-Presence Ceremony")
-                    .font(.title3.bold())
-                    .foregroundStyle(theme.ink)
-                Text("Camera and BLE/optical ceremony transport wire in on iOS device builds.")
-                    .font(.subheadline)
-                    .foregroundStyle(theme.muted)
-                    .multilineTextAlignment(.center)
-                Button("Back") { model.navigateBack() }
-                    .foregroundStyle(theme.accent)
-            }
-            .padding(24)
+            MeetView(model: model)
         case .subnetOptions(let id):
             VStack(spacing: 12) {
                 Text("Subnet Options (\(id.prefix(8))…)")

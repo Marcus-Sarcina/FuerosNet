@@ -446,6 +446,52 @@ runner.check("modelStoreAndSessionLoopStartStop") {
     try expect(gw.activeId == held.id, "activeId should remain set after stopAll")
 }
 
+runner.check("bearerPacketizeReassembleDiscardAndBleUUID") {
+    let msg1 = Data((0..<120).map { UInt8($0 & 0xff) })
+    let msg2 = Data("second-carriage-message".utf8)
+    let packets = Bearer.packets(messages: [msg1, msg2], mtu: 20, phase: 3)
+    try expect(packets.count > 2, "expected multiple slices at MTU 20")
+
+    let reassembly = Bearer.Reassembly()
+    // Deliver out-of-order + duplicate first packet.
+    for p in packets.reversed() {
+        try expect(reassembly.take(p) == nil, "valid packet refused")
+    }
+    try expect(reassembly.take(packets[0]) == nil, "duplicate packet should be accepted/ignored")
+    try expect(reassembly.duplicates == 1, "expected 1 duplicate")
+
+    let out = reassembly.carriage(phase: 3)
+    try expect(out == [msg1, msg2], "reassembled messages mismatch")
+    reassembly.discard(phase: 3)
+    try expect(reassembly.carriage(phase: 3) == nil, "discarded phase must be gone")
+
+    // BLE advertisement UUID derivation must be deterministic per ceremony.
+    let c1 = Data(repeating: 0xaa, count: 32)
+    let c2 = Data(repeating: 0xbb, count: 32)
+    try expect(BleBearerSpec.uuidFor(ceremony: c1) == BleBearerSpec.uuidFor(ceremony: c1), "BLE UUID not deterministic")
+    try expect(BleBearerSpec.uuidFor(ceremony: c1) != BleBearerSpec.uuidFor(ceremony: c2), "distinct ceremonies must yield distinct BLE UUIDs")
+}
+
+runner.check("meetFlowStateAndCounterpartyPinning") {
+    let me = String(repeating: "1", count: 64)
+    let other = String(repeating: "2", count: 64)
+    let third = String(repeating: "3", count: 64)
+    let flow = MeetFlow(by: me, role: .initiator, kind: MeetFlow.Kind(adopt: .patron, peering: true))
+
+    try expect(flow.step == .intent, "initial step must be .intent")
+    try expect(flow.fixCounterparty(keyHex: other) == nil, "first counterparty must be accepted")
+    try expect(flow.fixCounterparty(keyHex: other) == nil, "same counterparty must be accepted")
+    try expect(flow.fixCounterparty(keyHex: third) != nil, "different counterparty must be refused")
+
+    let qr = flow.bootstrapPayload(ownAlias: "Alice")
+    try expect(qr != nil && Bootstrap.decode(qr!)?.alias == "Alice", "bootstrap QR round-trip failed")
+
+    flow.advanceToBrief()
+    try expect(flow.step == .brief && !flow.briefAcknowledged, "brief step mismatch")
+    flow.acceptBrief()
+    try expect(flow.step == .optical && flow.briefAcknowledged, "acceptBrief must advance to .optical")
+}
+
 print("FuerosCoreCheck: \(runner.passed) passed, \(runner.failed) failed")
 if runner.failed > 0 {
     exit(1)
