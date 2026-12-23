@@ -18,7 +18,8 @@ name for.
 
 - `FuerosCore/` — Swift Package (`macOS 14+` and `iOS 17+`) holding the
   platform-independent Swift shell logic (`Hex`, `Identity`, `Custody`,
-  `AppleShell`, `Rotation`, `Identities`, `Attach`, `Bootstrap`) over the
+  `AppleShell`, `Rotation`, `Identities`, `Attach`, `Bootstrap`,
+  `ResourceFrame`, `Chrome`, `Upkeep`, `FuerosGateway`) over the
   UniFFI-generated `rhtn_ffi`, `rhtn_model`, and `rhtn_shell` bindings.
 - `App/` — SwiftUI iOS application target (`Info.plist`, `Sources/FuerosApp.swift`).
 - `project.yml` — XcodeGen specification generating `Fueros.xcodeproj`.

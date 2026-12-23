@@ -267,6 +267,91 @@ runner.check("liveParticipantLifecycleReloadBackupAndWipe") {
     try expect(reopened.heldIdentities().isEmpty, "wiped store must hold no identities")
 }
 
+runner.check("resourceFramePolicyAndOrigins") {
+    let idA = String(repeating: "a", count: 64)
+    let idB = String(repeating: "b", count: 64)
+    let res = String(repeating: "c", count: 64)
+
+    let originA = try ResourceFrame.origin(by: idA, resource: res)
+    let originB = try ResourceFrame.origin(by: idB, resource: res)
+    try expect(originA.hasPrefix("http://") && originA.hasSuffix(".localhost"), "unexpected origin: \(originA)")
+    try expect(originA != originB, "distinct identities must get distinct resource origins")
+
+    let styled = ResourceFrame.styled("<p>hi</p>")
+    try expect(styled.contains("<p>hi</p>"), "styled must preserve markup")
+    try expect(!ResourceFrame.sheet.isEmpty, "frame sheet must be non-empty")
+
+    try expect(ResourceFrame.resourceGoing(origin: originA, going: originA + "/app") == .inside, "same-origin must be allowed")
+    try expect(ResourceFrame.resourceGoing(origin: originA, going: "https://evil.example/") == .refuse, "external origin must be refused")
+    try expect(ResourceFrame.engineStatus(http: 200) == 200, "200 should pass through")
+    try expect(ResourceFrame.maxBodyBytes > 0, "maxBodyBytes must be positive")
+}
+
+runner.check("chromeRailCrownsAndFormatting") {
+    try expect(Chrome.showsChrome(at: .home) == true, "home shows chrome")
+    try expect(Chrome.showsChrome(at: .resource(node: "n", resource: "r")) == false, "resource hides chrome")
+    try expect(Chrome.showsBack(at: .thread(id: "t", inSubnet: nil)) == true, "thread shows back")
+
+    try expect(Chrome.crown(root: true, operator: true, hasSubordinate: true) == .full, "root wins")
+    try expect(Chrome.crown(root: false, operator: true, hasSubordinate: true) == .gold, "operator wins")
+    try expect(Chrome.crown(root: false, operator: false, hasSubordinate: true) == .silver, "subordinate wins")
+    try expect(Chrome.crown(root: false, operator: false, hasSubordinate: false) == .none, "none")
+
+    let rail = Chrome.rail(
+        unseenDirect: 3,
+        subnets: [.subnet(id: "abcd1234", alias: "Town Hall", unseen: 1, crown: .gold, by: "id1")],
+        suggestSecondPatronFor: "id1"
+    )
+    try expect(rail.count == 5, "expected 5 rail rungs, got \(rail.count)")
+    try expect(rail[4] == .secondPatron(by: "id1"), "second patron orb should follow focused subnet")
+
+    try expect(Chrome.mark(alias: "Town Hall", id: "abcd1234") == "TH", "two-word mark mismatch")
+    try expect(Chrome.mark(alias: nil, id: "abcd1234") == "abcd", "keyhash mark mismatch")
+    try expect(Chrome.badge(0) == nil && Chrome.badge(5) == "5" && Chrome.badge(150) == "99+", "badge mismatch")
+    try expect(Chrome.subnetHeader(patronAlias: "Marcus", subnetAlias: "Commons", subnetId: "abcd1234") == "Marcus's Commons", "header mismatch")
+
+    let utc = TimeZone(secondsFromGMT: 0)!
+    let nowSec: Int64 = 1_798_000_000
+    try expect(Chrome.dateDividerLabel(unixSec: nowSec, nowSec: nowSec, timeZone: utc) == "Today", "Today mismatch")
+    try expect(Chrome.dateDividerLabel(unixSec: nowSec - 86_400, nowSec: nowSec, timeZone: utc) == "Yesterday", "Yesterday mismatch")
+}
+
+runner.check("upkeepSchedulingRules") {
+    let now: Int64 = 1_800_000_000
+    try expect(Upkeep.owesRenewal(runEnds: now + 10 * 86_400, now: now) == true, "10 days left should owe renewal")
+    try expect(Upkeep.owesRenewal(runEnds: now + 60 * 86_400, now: now) == false, "60 days left should not owe renewal")
+    try expect(Upkeep.owesAnchorResign(unassigned: false, claims: 3, seqno: 1, subtree: 4) == true, "subtree drift should owe resign")
+    try expect(Upkeep.owesAnchorResign(unassigned: true, claims: 3, seqno: 1, subtree: 4) == false, "unassigned should not resign")
+    try expect(Upkeep.due(last: 0, now: 1_000) == true, "never visited is due")
+    try expect(Upkeep.due(last: 1_000, now: 1_000 + Upkeep.revisitMillis - 1) == false, "within revisit window is not due")
+    try expect(Upkeep.due(last: 1_000, now: 1_000 + Upkeep.revisitMillis) == true, "at revisit window is due")
+}
+
+runner.check("gatewayHostKeysNetworkPointAndUnassigned") {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let gw = FuerosGateway(rootURL: dir, custodian: EphemeralCustodian())
+    let seeds = try Identity.seeds(master: Data(repeating: 0x09, count: 32))
+    let held = try gw.createIdentity(seeds: seeds, alias: "Operator")
+
+    let pub = gw.hostControlPublicKey(by: held.id)
+    try expect(pub?.hasPrefix("ssh-ed25519 ") == true, "unexpected hostControlPublicKey: \(pub ?? "nil")")
+
+    let runnerLine = gw.hostRunnerAuthorizedLine(by: held.id)
+    try expect(runnerLine?.contains("ssh-ed25519 ") == true, "unexpected hostRunnerAuthorizedLine")
+
+    try expect(gw.isUnassigned(by: held.id) == true, "fresh identity should be unassigned")
+    try expect(gw.operatorInstances(by: held.id).isEmpty, "fresh identity should have no operator instances")
+
+    let pt = FuerosGateway.encodeNetworkPoint(hostPort: "143.244.153.24:7431", asn: 14061, zone: "nyc3")
+    try expect(pt != nil && !(pt?.isEmpty ?? true), "encodeNetworkPoint failed")
+    try expect(FuerosGateway.encodeNetworkPoint(hostPort: "not-a-port") == nil, "bad hostPort must return nil")
+
+    let intakeMsg = gw.takeIntake(by: held.id, bytes: Data([0xde, 0xad, 0xbe, 0xef]))
+    try expect(intakeMsg.hasPrefix("that code is not one of these:"), "unexpected intake message: \(intakeMsg)")
+}
+
 print("FuerosCoreCheck: \(runner.passed) passed, \(runner.failed) failed")
 if runner.failed > 0 {
     exit(1)
