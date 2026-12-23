@@ -1,0 +1,9 @@
+# Copyright 2026 FuerosNet contributors. Licensed under Apache-2.0.
+#
+# UniFFI compiles all crates linked into `librhtn_ffi` into a single Swift
+# module, where `rhtn_model::Standing` (relocation offer state) would collide
+# with `rhtn_ffi::Standing` (trust evaluation score). Renaming only in Swift
+# keeps the Rust and Kotlin APIs unchanged.
+
+[bindings.swift.rename]
+Standing = "RelocationStanding"

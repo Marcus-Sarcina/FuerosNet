@@ -1,6 +1,6 @@
 # iOS shell
 
-Swift over `rhtn-ffi`. Nothing is built here yet.
+Swift over `rhtn-ffi` (Apache-2.0).
 
 It owes what the Android shell owes: the same obligations from
 `light-client-requirements.md` §1.3, §5 and §6, and the same backup
@@ -13,3 +13,35 @@ protocol's.** iOS exposes UWB through its own framework and restricts NFC
 more tightly than Android does; a channel the framework will not give an
 application is unavailable, which is a value the ceremony already has a
 name for.
+
+## Layout
+
+- `FuerosCore/` — Swift Package (`macOS 14+` and `iOS 17+`) holding the
+  platform-independent Swift shell logic (`Hex`, `Identity`, and upcoming
+  kernel/ceremony wrappers) over the UniFFI-generated `rhtn_ffi`,
+  `rhtn_model`, and `rhtn_shell` modules.
+- `App/` — SwiftUI iOS application target (`Info.plist`, `Sources/FuerosApp.swift`).
+- `project.yml` — XcodeGen specification generating `Fueros.xcodeproj`.
+- `tools/build-native.sh` — builds `librhtn_ffi.a` and generates the Swift
+  bindings via `uniffi-bindgen --language swift`.
+
+## Building and testing on macOS
+
+### Host Swift tests & FFI round-trip (Command Line Tools only)
+
+```sh
+cd crates/mobile/ios
+./tools/build-native.sh --host
+cd FuerosCore && swift run FuerosCoreCheck
+```
+
+With full `Xcode.app` installed, `cd FuerosCore && swift test` also runs the
+Swift Testing suite in `Tests/FuerosCoreTests/`.
+
+### iOS XCFramework & Xcode project (requires full `Xcode.app` + `xcodegen`)
+
+```sh
+cd crates/mobile/ios
+./tools/build-native.sh [--releasable|--fieldtest]
+xcodegen generate
+```

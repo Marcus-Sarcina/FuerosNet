@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Fueros</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>NSCameraUsageDescription</key>
+	<string>Used for guided Proof-of-Presence capture and scanning optical exchange or invitation codes.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Used to exchange ceremony messages directly with a nearby counterparty over Bluetooth LE.</string>
+	<key>NFCReaderUsageDescription</key>
+	<string>Used to exchange ceremony bootstrap material over NFC when both devices support it.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Used to authorise local application signatures requested by a resource.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Used to open direct peer-to-peer paths on the local network.</string>
+</dict>
+</plist>
