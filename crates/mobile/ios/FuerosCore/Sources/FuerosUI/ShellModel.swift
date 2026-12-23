@@ -19,6 +19,11 @@ public final class ShellModel {
     public var notices: [String] = []
     public var threads: [Front.Thread] = []
     public var unseenDirect: Int = 0
+    public var subnets: [Identities.Owned<Subnet>] = []
+    public var resources: [Identities.Owned<Resource>] = []
+    public var instances: [Instance] = []
+    public var boards: [String: [BoardThread]] = [:]
+    public var presentingAttach = false
     public var mode: Palette.Mode = .dark
     public var scheme: Palette.Scheme = .standard
     public var identityColours: [String: UInt32] = [:]
@@ -26,6 +31,7 @@ public final class ShellModel {
     public var errorBanner: String?
 
     private var frontObserver: UUID?
+    private var modelObserver: UUID?
 
     public init(gateway: FuerosGateway) {
         self.gateway = gateway
@@ -60,6 +66,19 @@ public final class ShellModel {
                 self?.refreshFromFront()
             }
         }
+        modelObserver = gateway.model.watch { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshFromModel()
+            }
+        }
+        gateway.session.startAll()
+    }
+
+    public func refreshFromModel() {
+        subnets = gateway.model.subnets
+        resources = gateway.model.resources
+        instances = gateway.model.instances
+        boards = gateway.model.boards
     }
 
     public func refreshFromGateway() {
@@ -167,16 +186,57 @@ public final class ShellModel {
     public func sendDirect(by: String, peerKey: String, text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let msgId = gateway.front.outgoing(by: by, peerKey: peerKey, text: trimmed)
-        // Without a live serving-node session attached yet, record honest refusal.
-        gateway.front.settle(
-            by: by,
-            peerKey: peerKey,
-            id: msgId,
-            delivery: .unsent,
-            reason: "detached from serving node"
-        )
+        gateway.session.send(by: by, to: peerKey, text: trimmed)
         refreshFromFront()
+    }
+
+    public func attachActive(nodeHex: String, address: String) {
+        guard let by = activeId else { return }
+        gateway.session.attach(by: by, nodeHex: nodeHex, address: address)
+    }
+
+    public func detachActive() {
+        guard let by = activeId else { return }
+        gateway.session.detach(by: by)
+    }
+
+    public func subnetOwner(for subnetId: String) -> Identities.Owned<Subnet>? {
+        subnets.first { Hex.encode($0.row.id) == subnetId }
+    }
+
+    public func launchers(for by: String, subnetId: String) -> [Chrome.Launcher] {
+        let owned = resources.filter { $0.by == by }.map(\.row)
+        return owned
+            .map {
+                Chrome.Launcher(
+                    node: Hex.encode($0.node),
+                    resource: Hex.encode($0.resource),
+                    name: $0.instance,
+                    unseen: Int($0.waiting),
+                    icon: $0.icon
+                )
+            }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+    }
+
+    public func boardThreads(for by: String, subnetId: String) -> [BoardThread] {
+        boards[Chrome.boardKey(by: by, subnet: subnetId)] ?? []
+    }
+
+    public func postBoardThread(
+        by: String,
+        subnetId: String,
+        up: Int,
+        down: Int,
+        title: String,
+        text: String,
+        completion: @escaping @MainActor (String?) -> Void
+    ) {
+        gateway.session.postBoardThread(by: by, subnetHex: subnetId, up: up, down: down, title: title, text: text) { err in
+            Task { @MainActor in
+                completion(err)
+            }
+        }
     }
 
     public func navigateBack() {

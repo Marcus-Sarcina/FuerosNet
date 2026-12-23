@@ -23,6 +23,9 @@ public struct FuerosRootView: View {
         .sheet(isPresented: $model.presentingAddIdentity) {
             FirstRunView(model: model, isAddingAnother: true)
         }
+        .sheet(isPresented: $model.presentingAttach) {
+            AttachView(model: model)
+        }
         .preferredColorScheme(model.mode == .dark ? .dark : .light)
     }
 }
@@ -203,15 +206,7 @@ public struct ShellView: View {
         case .direct:
             directListView(theme: theme)
         case .subnet(let id):
-            VStack(spacing: 12) {
-                Text("Subnet \(id.prefix(8))…")
-                    .font(.title3.bold())
-                    .foregroundStyle(theme.ink)
-                Text("Connect to a serving node to sweep launchers and board threads.")
-                    .font(.subheadline)
-                    .foregroundStyle(theme.muted)
-            }
-            .padding()
+            SubnetView(model: model, subnetId: id)
         case .thread(let peerKey, _):
             if let by = model.activeId {
                 ThreadView(model: model, by: by, peerKey: peerKey)

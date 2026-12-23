@@ -429,6 +429,23 @@ runner.check("liveKernelThreadsPersistenceAcrossRestart") {
     try expect(msgs[1].text == "received" && msgs[1].delivery == .sent, "settled outgoing message mismatch")
 }
 
+runner.check("modelStoreAndSessionLoopStartStop") {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let gw = FuerosGateway(rootURL: dir, custodian: EphemeralCustodian())
+    let seeds = try Identity.seeds(master: Data(repeating: 0x0b, count: 32))
+    let held = try gw.createIdentity(seeds: seeds, alias: "LoopTest")
+    gw.wireThreads()
+    gw.session.startAll()
+    gw.model.refreshAll(from: gw.store)
+    try expect(gw.model.contacts.isEmpty, "fresh identity should have no contacts")
+    try expect(gw.model.subnets.isEmpty, "fresh identity should have no subnets")
+    try expect(gw.model.instances.isEmpty, "fresh identity should have no instances")
+    gw.session.stopAll()
+    try expect(gw.activeId == held.id, "activeId should remain set after stopAll")
+}
+
 print("FuerosCoreCheck: \(runner.passed) passed, \(runner.failed) failed")
 if runner.failed > 0 {
     exit(1)

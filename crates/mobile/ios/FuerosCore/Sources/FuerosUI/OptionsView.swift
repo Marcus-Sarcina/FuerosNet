@@ -32,8 +32,12 @@ public struct OptionsView: View {
 
             List {
                 Section("Connection") {
-                    Text(Attach.statusLine(model.statusLine))
-                        .foregroundStyle(theme.ink)
+                    Button {
+                        model.presentingAttach = true
+                    } label: {
+                        Text(Attach.statusLine(model.statusLine))
+                            .foregroundStyle(theme.ink)
+                    }
                 }
 
                 Section("Appearance") {

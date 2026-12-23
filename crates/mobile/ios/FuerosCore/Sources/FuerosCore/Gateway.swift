@@ -10,15 +10,20 @@ import FuerosBindings
 public final class FuerosGateway: @unchecked Sendable {
     public let store: IdentityStore
     public let front: Front
+    public let model: ModelStore
+    public let session: SessionLoop
 
     public init(
         rootURL: URL,
         custodian: KeyCustodian = KeychainCustodian(),
         hooks: ShellHooks = ShellHooks(),
-        front: Front = Front()
+        front: Front = Front(),
+        model: ModelStore = ModelStore()
     ) {
         self.store = IdentityStore(rootURL: rootURL, custodian: custodian, hooks: hooks)
         self.front = front
+        self.model = model
+        self.session = SessionLoop(store: self.store, front: self.front, model: self.model)
     }
 
     /// Wire `front`'s persistence callbacks to each loaded identity's sealed
