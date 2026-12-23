@@ -33,6 +33,7 @@ ANDROID = os.path.join(CRATES, 'mobile', 'android', 'app', 'src', 'main')
 KOTLIN = os.path.join(ANDROID, 'kotlin', 'com', 'comptus', 'fueros', 'Tokens.kt')
 XML = os.path.join(ANDROID, 'res', 'values', 'colors.xml')
 CSS = os.path.join(CRATES, 'desktop', 'ui', 'tokens.css')
+SWIFT = os.path.join(CRATES, 'mobile', 'ios', 'FuerosCore', 'Sources', 'FuerosCore', 'Tokens.swift')
 
 # The set's names, in the order every copy writes them.
 SET = ['ground', 'chrome', 'sunken', 'control', 'ink', 'muted', 'sub', 'rule',
@@ -218,6 +219,67 @@ def css(t, n):
     return '\n'.join(out) + '\n'
 
 
+def swift(t, n):
+    def argb(hex6):
+        return f'0xFF{hex6[1:].upper()}'
+
+    def block(enum_name, table, keys):
+        lines = [f'    public enum {enum_name} {{']
+        for k in keys:
+            if (table, k) in n:
+                lines.append(f'        /// {n[(table, k)]}')
+            lines.append(f'        public static let {k}: UInt32 = {argb(t[table][k])}')
+        lines.append('    }')
+        return lines
+
+    out = [
+        '// Copyright 2026 FuerosNet contributors. Licensed under Apache-2.0.',
+        f'// {HEAD}',
+        '',
+        '/// The shell\'s look as `crates/brand/tokens.toml` names it, for `Palette` to read.',
+        'public enum Tokens {',
+        '    /// The typeface for people\'s words, navigation and headings.',
+        f'    public static let sans = "{t["type"]["sans"]}"',
+        '    /// The typeface for the machine\'s voice.',
+        f'    public static let mono = "{t["type"]["mono"]}"',
+        '    /// The contrast floor for anything that must be read (WCAG AA).',
+        f'    public static let floor: Double = {t["contrast"]["floor"]}',
+        '',
+    ]
+    out += block('Dark', 'dark', SET) + ['']
+    out += block('Light', 'light', SET) + ['']
+    out += block('Rail', 'rail', RAIL) + ['']
+    out += [
+        '    /// One hue in a global palette: full-chroma for own identities, muted for contacts.',
+        '    public struct Swatch: Equatable, Hashable, Sendable {',
+        '        public let name: String',
+        '        public let full: UInt32',
+        '        public let muted: UInt32',
+        '',
+        '        public init(name: String, full: UInt32, muted: UInt32) {',
+        '            self.name = name',
+        '            self.full = full',
+        '            self.muted = muted',
+        '        }',
+        '    }',
+        '',
+    ]
+    for pname in PALETTES:
+        out.append(f'    /// Global `{pname}` palette ({len(t["palettes"][pname])} distinct hues).')
+        out.append(f'    public static let {pname}: [Swatch] = [')
+        for h in t['palettes'][pname]:
+            out.append(f'        Swatch(name: "{h["name"]}", full: {argb(h["full"])}, muted: {argb(h["muted"])}),')
+        out.append('    ]')
+        out.append('')
+    out.append('    /// Which ink goes on which surface, declared.')
+    out.append('    public static let drawn: [(ink: String, surface: String)] = [')
+    for ink, surface in t['contrast']['drawn']:
+        out.append(f'        ("{ink}", "{surface}"),')
+    out.append('    ]')
+    out.append('}')
+    return '\n'.join(out) + '\n'
+
+
 def main():
     check = '--check' in sys.argv[1:]
     with open(SOURCE, 'rb') as f:
@@ -236,7 +298,7 @@ def main():
         print(f'brand: nothing written; {len(failing)} under the floor')
         return 1
     n = notes()
-    copies = {KOTLIN: kotlin(t, n), XML: xml(t), CSS: css(t, n)}
+    copies = {KOTLIN: kotlin(t, n), XML: xml(t), CSS: css(t, n), SWIFT: swift(t, n)}
     drifted = []
     for path, text in copies.items():
         held = open(path, encoding='utf-8').read() if os.path.exists(path) else None

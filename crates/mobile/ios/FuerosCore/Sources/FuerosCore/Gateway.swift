@@ -9,13 +9,45 @@ import FuerosBindings
 /// Process-owned gateway bridging the SwiftUI shell and `rhtn-ffi` kernels.
 public final class FuerosGateway: @unchecked Sendable {
     public let store: IdentityStore
+    public let front: Front
 
     public init(
         rootURL: URL,
         custodian: KeyCustodian = KeychainCustodian(),
-        hooks: ShellHooks = ShellHooks()
+        hooks: ShellHooks = ShellHooks(),
+        front: Front = Front()
     ) {
         self.store = IdentityStore(rootURL: rootURL, custodian: custodian, hooks: hooks)
+        self.front = front
+    }
+
+    /// Wire `front`'s persistence callbacks to each loaded identity's sealed
+    /// `rhtn_ffi.Participant` thread store, and restore saved indices and people.
+    public func wireThreads() {
+        let storeRef = self.store
+        let frontRef = self.front
+        front.appender = { by, peer, record in
+            guard let p = storeRef.participant(for: by) else { return nil }
+            return Threads(participant: p).append(peer: peer, record: record)
+        }
+        front.indexer = { by in
+            guard let p = storeRef.participant(for: by) else { return }
+            Threads(participant: p).writeIndex(frontRef.entries(by: by))
+        }
+        front.loader = { by, peer, before, pending in
+            guard let p = storeRef.participant(for: by) else { return nil }
+            return Threads(participant: p).page(peer: peer, before: before, pending: pending)
+        }
+        front.peopler = { by in
+            guard let p = storeRef.participant(for: by) else { return }
+            Threads(participant: p).writePeople(frontRef.people(by: by))
+        }
+        for h in store.heldIdentities() {
+            guard let p = store.participant(for: h.id) else { continue }
+            let t = Threads(participant: p)
+            front.restore(by: h.id, entries: t.index())
+            front.restorePeople(by: h.id, held: t.people())
+        }
     }
 
     public var activeId: String? { store.activeId }

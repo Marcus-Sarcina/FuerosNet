@@ -352,6 +352,83 @@ runner.check("gatewayHostKeysNetworkPointAndUnassigned") {
     try expect(intakeMsg.hasPrefix("that code is not one of these:"), "unexpected intake message: \(intakeMsg)")
 }
 
+runner.check("tokensAndPaletteResolution") {
+    try expect(Tokens.standard.count >= 24, "standard palette too small")
+    try expect(Tokens.colourblind.count >= 24, "colourblind palette too small")
+    try expect(Tokens.floor >= 4.5, "contrast floor must be WCAG AA")
+    try expect(Palette.colors(for: .dark).ground == Tokens.Dark.ground, "dark ground mismatch")
+    try expect(Palette.colors(for: .light).ground == Tokens.Light.ground, "light ground mismatch")
+
+    let peerKey = String(repeating: "ab", count: 32)
+    let autoHue = Palette.resolveContactHue(chosen: nil, keyHex: peerKey)
+    let explicitHue = Palette.resolveContactHue(chosen: Tokens.standard[0].name, keyHex: peerKey)
+    try expect(!autoHue.name.isEmpty, "auto hue missing name")
+    try expect(explicitHue.argb == Tokens.standard[0].muted, "explicit contact hue mismatch")
+
+    let id1 = String(repeating: "1", count: 64)
+    let id2 = String(repeating: "2", count: 64)
+    let assigned = Palette.assignIdentityColours(
+        stored: [:],
+        held: [Identities.Held(id: id1, scope: id1, alias: nil), Identities.Held(id: id2, scope: id2, alias: nil)]
+    )
+    try expect(assigned[id1] != nil && assigned[id2] != nil && assigned[id1] != assigned[id2], "distinct identities should get distinct colours")
+}
+
+runner.check("frontThreadsUnseenMuteBlockAndSettle") {
+    let front = Front()
+    let me = String(repeating: "a", count: 64)
+    let peer = String(repeating: "b", count: 64)
+
+    let notify1 = front.incoming(by: me, peerKey: peer, name: "Bob", text: "hi")
+    try expect(notify1 == true, "unseen unmuted arrival should notify")
+    try expect(front.unseen() == 1, "unseen should be 1")
+
+    front.showing(by: me, peerKey: peer)
+    try expect(front.unseen() == 0, "showing thread must clear unread")
+    let notifyWhileOpen = front.incoming(by: me, peerKey: peer, name: "Bob", text: "here")
+    try expect(notifyWhileOpen == false, "arrival while showing must not notify")
+    front.hidden(by: me, peerKey: peer)
+
+    front.choose(by: me, peerKey: peer) { $0.blocked = true }
+    let notifyBlocked = front.incoming(by: me, peerKey: peer, name: "Bob", text: "dropped")
+    try expect(notifyBlocked == false, "blocked arrival must be dropped")
+    try expect(front.thread(by: me, peerKey: peer)?.messages.count == 2, "blocked message must not be stored")
+
+    let msgId = front.outgoing(by: me, peerKey: peer, text: "reply")
+    front.settle(by: me, peerKey: peer, id: msgId, delivery: .sent, reason: nil)
+    try expect(front.thread(by: me, peerKey: peer)?.messages.last?.delivery == .sent, "settled delivery mismatch")
+}
+
+runner.check("liveKernelThreadsPersistenceAcrossRestart") {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let custodian = EphemeralCustodian()
+    let seeds = try Identity.seeds(master: Data(repeating: 0x07, count: 32))
+    let peer = String(repeating: "f", count: 64)
+
+    // First session: create identity, wire sealed kernel Threads, exchange messages.
+    let gw1 = FuerosGateway(rootURL: dir, custodian: custodian)
+    let held = try gw1.createIdentity(seeds: seeds, alias: "Alice")
+    gw1.wireThreads()
+    _ = gw1.front.incoming(by: held.id, peerKey: peer, name: "Carol", text: "hello from sealed store")
+    let outId = gw1.front.outgoing(by: held.id, peerKey: peer, text: "received")
+    gw1.front.settle(by: held.id, peerKey: peer, id: outId, delivery: .sent, reason: nil)
+    gw1.front.choose(by: held.id, peerKey: peer) { $0.silent = true }
+
+    // Second session: reopen from disk and verify sealed messages + person prefs survived.
+    let gw2 = FuerosGateway(rootURL: dir, custodian: custodian)
+    _ = try gw2.openAll()
+    gw2.wireThreads()
+    try expect(gw2.front.threads().count == 1, "expected 1 restored thread")
+    try expect(gw2.front.person(by: held.id, peerKey: peer).silent == true, "silent pref did not persist")
+    gw2.front.open(by: held.id, peerKey: peer)
+    let msgs = gw2.front.thread(by: held.id, peerKey: peer)?.messages ?? []
+    try expect(msgs.count == 2, "expected 2 persisted messages, got \(msgs.count)")
+    try expect(msgs[0].text == "hello from sealed store", "first persisted message mismatch")
+    try expect(msgs[1].text == "received" && msgs[1].delivery == .sent, "settled outgoing message mismatch")
+}
+
 print("FuerosCoreCheck: \(runner.passed) passed, \(runner.failed) failed")
 if runner.failed > 0 {
     exit(1)
