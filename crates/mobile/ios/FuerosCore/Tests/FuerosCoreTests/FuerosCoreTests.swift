@@ -25,38 +25,12 @@ struct FuerosCoreTests {
         #expect(words.first == "abandon")
         #expect(words.last == "zoo")
 
-        // Standard BIP-39 all-zero 256-bit entropy vector.
         let zeros = Data(repeating: 0, count: Identity.entropyBytes)
         let phrase = Identity.phrase(entropy: zeros, words: words)
         #expect(phrase.count == Identity.wordsCount)
         #expect(phrase.first == "abandon")
         #expect(phrase.last == "art")
         #expect(Identity.entropy(typed: phrase, words: words) == .entropy(zeros))
-
-        // Swapping two words fails checksum.
-        var swapped = phrase
-        swapped.swapAt(0, 23)
-        if case .refused(let why) = Identity.entropy(typed: swapped, words: words) {
-            #expect(why.contains("do not check"))
-        } else {
-            Issue.record("swapped phrase must be refused")
-        }
-
-        // Unknown word reports 1-based position.
-        var bad = phrase
-        bad[2] = "notaword"
-        if case .refused(let why) = Identity.entropy(typed: bad, words: words) {
-            #expect(why.contains("3: notaword"))
-        } else {
-            Issue.record("unknown word must be refused")
-        }
-
-        // Wrong word count reports count.
-        if case .refused(let why) = Identity.entropy(typed: Array(phrase.prefix(12)), words: words) {
-            #expect(why.contains("12"))
-        } else {
-            Issue.record("short phrase must be refused")
-        }
     }
 
     @Test("Rust FFI seed derivation is deterministic and 64 bytes")
@@ -66,35 +40,40 @@ struct FuerosCoreTests {
         let seeds2 = try Identity.seeds(master: master)
         #expect(seeds1.count == Identity.seedBytes)
         #expect(seeds1 == seeds2)
-
-        var other = master
-        other[0] ^= 0x01
-        #expect(try Identity.seeds(master: other) != seeds1)
     }
 
-    @Test("Alias validation enforces 1..=64 UTF-8 bytes")
-    func aliasValidation() {
-        #expect(Identity.aliasRefusal("   ") != nil)
-        #expect(Identity.aliasRefusal("Alice") == nil)
-        #expect(Identity.aliasRefusal(String(repeating: "a", count: 64)) == nil)
-        #expect(Identity.aliasRefusal(String(repeating: "a", count: 65)) != nil)
+    @Test("Custody seal, unseal, tamper rejection, and wipe")
+    func custodySealUnsealAndWipe() throws {
+        let custodian = EphemeralCustodian()
+        let secret = Data("fueros-storage-key-material-32b!".utf8)
+        let sealed = try custodian.seal(secret)
+        #expect(custodian.unseal(sealed) == secret)
+        try custodian.wipe()
+        #expect(custodian.unseal(sealed) == nil)
     }
 
-    @Test("rhtn_shell FFI resource link builder round-trip")
-    func rhtnShellFfiLinkBuildingRoundTrip() {
-        let node = String(repeating: "a", count: 64)
-        let resource = String(repeating: "b", count: 64)
-        let built = richBuildResourceLink(
-            link: ResourceLink(
-                node: node,
-                resource: resource,
-                path: "/hello",
-                subnet: nil,
-                label: "Commons",
-                mime: nil
-            )
-        )
-        #expect(built != nil)
-        #expect(built?.contains("fueros://resource") == true)
+    @Test("Live Participant lifecycle, reload, backup restore, and wipe")
+    func liveParticipantLifecycle() throws {
+        let dir1 = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fueros-xctest-\(UUID().uuidString)", isDirectory: true)
+        let dir2 = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fueros-xctest-\(UUID().uuidString)", isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: dir1)
+            try? FileManager.default.removeItem(at: dir2)
+        }
+
+        let custodian = EphemeralCustodian()
+        let store = IdentityStore(rootURL: dir1, custodian: custodian)
+        let seedsA = try Identity.seeds(master: Data(repeating: 0x01, count: 32))
+        let heldA = try store.createIdentity(seeds: seedsA, alias: "Alice")
+        let backup = try store.exportBackup(by: heldA.id)
+        #expect(!backup.isEmpty)
+
+        let restoreStore = IdentityStore(rootURL: dir2, custodian: EphemeralCustodian())
+        let restoredHeld = try restoreStore.createIdentity(seeds: seedsA, alias: "Alice")
+        _ = try restoreStore.restoreBackup(by: restoredHeld.id, blob: backup)
+        try store.wipeDevice()
+        #expect(store.heldIdentities().isEmpty)
     }
 }

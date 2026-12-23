@@ -34,6 +34,13 @@ private func expect(_ condition: Bool, _ message: String) throws {
     }
 }
 
+private func makeTempDir() throws -> URL {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("fueros-core-test-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
 private var runner = Runner()
 
 runner.check("hexRoundTripAndRefusal") {
@@ -114,6 +121,150 @@ runner.check("rhtnShellFfiLinkBuildingRoundTrip") {
     )
     try expect(built != nil, "richBuildResourceLink returned nil")
     try expect(built?.contains("fueros://resource") == true, "unexpected link: \(built ?? "nil")")
+}
+
+runner.check("custodySealUnsealTamperAndWipe") {
+    let custodian = EphemeralCustodian()
+    let secret = Data("fueros-storage-key-material-32b!".utf8)
+    let sealed = try custodian.seal(secret)
+    try expect(sealed != secret, "sealed must differ from plaintext")
+    try expect(custodian.unseal(sealed) == secret, "unseal failed")
+
+    var tampered = sealed
+    tampered[tampered.count - 1] ^= 0xFF
+    try expect(custodian.unseal(tampered) == nil, "tampered ciphertext must fail authentication")
+
+    try custodian.wipe()
+    try expect(custodian.unseal(sealed) == nil, "wiped custodian must not unseal prior blobs")
+}
+
+runner.check("appleShellStorageAtomicAppendAndRangedRead") {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let shell = AppleShell(rootURL: dir, scope: nil, custodian: EphemeralCustodian())
+    try expect(shell.write(name: "dm/index", bytes: Data("hello".utf8)), "write failed")
+    try expect(shell.read(name: "dm/index") == Data("hello".utf8), "read mismatch")
+    try expect(shell.append(name: "dm/index", bytes: Data(" world".utf8)), "append failed")
+    try expect(shell.size(name: "dm/index") == 11, "size mismatch")
+    try expect(shell.readAt(name: "dm/index", at: 6, len: 5) == Data("world".utf8), "readAt mismatch")
+    try expect(shell.readAt(name: "dm/index", at: 8, len: 5) == nil, "out-of-bounds readAt must return nil")
+
+    let key = Data(repeating: 0x42, count: 32)
+    try expect(shell.key() == nil, "initial custody key must be nil")
+    try expect(shell.keep(key: key), "keep key failed")
+    try expect(shell.key() == key, "custody key round-trip failed")
+    try expect(shell.unsealed() == false, "AppleShell must not report unsealed")
+    try expect(shell.fill(n: 32).count == 32, "Random.fill(32) failed")
+}
+
+runner.check("identitiesPureModelAndRotationRules") {
+    let id1 = String(repeating: "a", count: 64)
+    let id2 = String(repeating: "b", count: 64)
+    let h1 = Identities.Held(id: id1, scope: nil, alias: "Alice Smith")
+    let h2 = Identities.Held(id: id2, scope: id2, alias: nil)
+
+    let decoded = Identities.decode(Identities.encode([h1, h2]))
+    try expect(decoded == [h1, h2], "index codec mismatch")
+    try expect(Identities.label(h1) == "Alice Smith", "alias label mismatch")
+    try expect(Identities.label(h2) == "bbbbbbbb", "keyhash fallback label mismatch")
+    try expect(Identities.active(held: [h1, h2], saved: id2) == id2, "saved active mismatch")
+    try expect(Identities.active(held: [h1, h2], saved: "missing") == id1, "fallback active mismatch")
+
+    try expect(Identities.removable(held: [h1], id: id1) != nil, "sole identity must not be removable")
+    try expect(Identities.removable(held: [h1, h2], id: id1) != nil, "legacy scope must not be removable")
+    try expect(Identities.removable(held: [h1, h2], id: id2) == nil, "scoped non-sole identity must be removable")
+
+    try expect(Identities.needsTheActive(.meeting) == true, "meeting needs active")
+    try expect(Identities.needsTheActive(.withinSubnet) == false, "withinSubnet is concurrent")
+    try expect(Rotation.start(hasSeeds: true, hasMark: true) == .rotate, "mark must outrank seeds")
+    try expect(Rotation.start(hasSeeds: true, hasMark: false) == .ordinary, "seeds without mark is ordinary")
+    try expect(Rotation.start(hasSeeds: false, hasMark: false) == .unstarted, "empty is unstarted")
+    try expect(Rotation.name(keyhash: id1, alias: nil) == "aaaaaaaa…", "PRD-14 fallback mismatch")
+}
+
+runner.check("attachAndBootstrapCodecs") {
+    let validNode = String(repeating: "ab", count: 32)
+    try expect(Attach.node("0x" + validNode.uppercased()) == validNode, "Attach.node failed")
+    try expect(Attach.node("short") == nil, "short node must be rejected")
+    try expect(Attach.address("143.244.153.24:7431") == "143.244.153.24:7431", "IPv4 failed")
+    try expect(Attach.address("[::1]:7431") == "[::1]:7431", "IPv6 failed")
+    try expect(Attach.address("example.com:7431") == nil, "hostname must be rejected")
+
+    let me = Data(repeating: 0x11, count: 32)
+    let subnet = String(repeating: "22", count: 32)
+    let payload = Bootstrap.encode(
+        me: me,
+        kind: 1,
+        peering: true,
+        subnetHex: subnet,
+        ownAlias: "Marcus",
+        subnetAlias: "Fueros"
+    )
+    let decoded = Bootstrap.decode(payload)
+    try expect(decoded?.me == Hex.encode(me), "bootstrap me mismatch")
+    try expect(decoded?.kind == 1, "bootstrap kind mismatch")
+    try expect(decoded?.peering == true, "bootstrap peering mismatch")
+    try expect(decoded?.subnet == subnet, "bootstrap subnet mismatch")
+    try expect(decoded?.alias == "Marcus", "bootstrap alias mismatch")
+    try expect(decoded?.subnetAlias == "Fueros", "bootstrap subnetAlias mismatch")
+}
+
+runner.check("liveParticipantLifecycleReloadBackupAndWipe") {
+    let dir1 = try makeTempDir()
+    let dir2 = try makeTempDir()
+    defer {
+        try? FileManager.default.removeItem(at: dir1)
+        try? FileManager.default.removeItem(at: dir2)
+    }
+
+    let custodian = EphemeralCustodian()
+    let store = IdentityStore(rootURL: dir1, custodian: custodian)
+
+    let seedsA = try Identity.seeds(master: Data(repeating: 0x01, count: 32))
+    let seedsB = try Identity.seeds(master: Data(repeating: 0x02, count: 32))
+
+    let heldA = try store.createIdentity(seeds: seedsA, alias: "Alice")
+    let heldB = try store.createIdentity(seeds: seedsB, alias: "Bob")
+
+    try expect(Identities.names(heldA.id), "heldA id invalid")
+    try expect(heldA.id != heldB.id, "distinct masters must yield distinct IDs")
+    try expect(store.activeId == heldB.id, "latest created identity should be active")
+    try expect(store.participant(for: heldA.id) != nil, "Participant A not loaded")
+    try expect(store.participant(for: heldB.id) != nil, "Participant B not loaded")
+
+    // Export an encrypted backup from Participant A.
+    let backupBlob = try store.exportBackup(by: heldA.id)
+    try expect(!backupBlob.isEmpty, "backup blob must be non-empty")
+
+    // Reopen from disk in a fresh IdentityStore using the same custodian.
+    let reopened = IdentityStore(rootURL: dir1, custodian: custodian)
+    let reloaded = try reopened.openAll()
+    try expect(reloaded.count == 2, "expected 2 reloaded identities, got \(reloaded.count)")
+    try expect(reopened.activeId == heldB.id, "reloaded activeId mismatch")
+    try expect(reopened.participant(for: heldA.id) != nil, "reloaded Participant A missing")
+
+    // Remove Bob, then verify removing sole remaining Alice is refused.
+    try reopened.removeIdentity(heldB.id)
+    try expect(reopened.heldIdentities().count == 1, "Bob was not removed")
+    try expect(reopened.activeId == heldA.id, "activeId should fall back to Alice")
+    var soleRefused = false
+    do {
+        try reopened.removeIdentity(heldA.id)
+    } catch {
+        soleRefused = true
+    }
+    try expect(soleRefused, "removing sole identity must throw")
+
+    // Restore Alice's backup into a brand-new clean device directory with Alice's seeds.
+    let restoreStore = IdentityStore(rootURL: dir2, custodian: EphemeralCustodian())
+    let restoredHeld = try restoreStore.createIdentity(seeds: seedsA, alias: "Alice")
+    let restored = try restoreStore.restoreBackup(by: restoredHeld.id, blob: backupBlob)
+    try expect(restored.records >= 0, "restoreBackup returned invalid count")
+
+    // Wipe device and verify storage + custody are cleared.
+    try reopened.wipeDevice()
+    try expect(reopened.heldIdentities().isEmpty, "wiped store must hold no identities")
 }
 
 print("FuerosCoreCheck: \(runner.passed) passed, \(runner.failed) failed")
