@@ -28,5 +28,7 @@ targets:
     dependencies:
       - package: FuerosCore
         product: FuerosCore
+      - package: FuerosCore
+        product: FuerosUI
       - framework: Frameworks/RhtnFFI.xcframework
         embed: false

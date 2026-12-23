@@ -11,6 +11,7 @@ let package = Package(
     ],
     products: [
         .library(name: "FuerosCore", targets: ["FuerosCore"]),
+        .library(name: "FuerosUI", targets: ["FuerosUI"]),
     ],
     targets: [
         .target(
@@ -34,6 +35,11 @@ let package = Package(
             dependencies: ["FuerosBindings"],
             path: "Sources/FuerosCore",
             resources: [.copy("Resources/bip39")]
+        ),
+        .target(
+            name: "FuerosUI",
+            dependencies: ["FuerosCore", "FuerosBindings"],
+            path: "Sources/FuerosUI"
         ),
         .executableTarget(
             name: "FuerosCoreCheck",
