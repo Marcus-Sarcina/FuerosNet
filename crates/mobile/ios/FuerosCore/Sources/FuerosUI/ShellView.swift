@@ -26,6 +26,15 @@ public struct FuerosRootView: View {
         .sheet(isPresented: $model.presentingAttach) {
             AttachView(model: model)
         }
+        .sheet(isPresented: $model.presentingOperator) {
+            OperatorView(model: model)
+        }
+        .sheet(isPresented: $model.presentingBackup) {
+            BackupView(model: model)
+        }
+        .sheet(isPresented: $model.presentingRotation) {
+            RotationView(model: model)
+        }
         .preferredColorScheme(model.mode == .dark ? .dark : .light)
     }
 }

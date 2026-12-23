@@ -83,6 +83,15 @@ public struct OptionsView: View {
                 }
 
                 Section("Device") {
+                    Button("Operator & Infrastructure") {
+                        model.presentingOperator = true
+                    }
+                    Button("Backup & Restore") {
+                        model.presentingBackup = true
+                    }
+                    Button("Rotate Key") {
+                        model.presentingRotation = true
+                    }
                     Button(role: .destructive) {
                         confirmingWipe = true
                     } label: {

@@ -24,6 +24,9 @@ public final class ShellModel {
     public var instances: [Instance] = []
     public var boards: [String: [BoardThread]] = [:]
     public var presentingAttach = false
+    public var presentingOperator = false
+    public var presentingBackup = false
+    public var presentingRotation = false
     public var mode: Palette.Mode = .dark
     public var scheme: Palette.Scheme = .standard
     public var identityColours: [String: UInt32] = [:]

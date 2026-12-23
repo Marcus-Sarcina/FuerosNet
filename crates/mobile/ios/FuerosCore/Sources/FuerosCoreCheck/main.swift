@@ -492,6 +492,34 @@ runner.check("meetFlowStateAndCounterpartyPinning") {
     try expect(flow.step == .optical && flow.briefAcknowledged, "acceptBrief must advance to .optical")
 }
 
+runner.check("liveLinkedKeyRotationAndReload") {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let custodian = EphemeralCustodian()
+    let store = IdentityStore(rootURL: dir, custodian: custodian)
+    let oldSeeds = try Identity.seeds(master: Data(repeating: 0x31, count: 32))
+    let newSeeds = try Identity.seeds(master: Data(repeating: 0x32, count: 32))
+
+    let oldHeld = try store.createIdentity(seeds: oldSeeds, alias: "OldKey")
+    guard let readPrior = store.heldSeedsForRotation(for: oldHeld.id) else {
+        throw Failure(description: "heldSeedsForRotation returned nil")
+    }
+    try expect(readPrior == oldSeeds, "prior seeds mismatch")
+
+    let newId = try store.beginRotation(newSeeds: newSeeds, priorSeeds: readPrior)
+    try expect(newId != oldHeld.id, "rotated ID must differ from prior ID")
+    try expect(store.activeId == newId, "rotated identity must become active")
+    try expect(store.heldIdentities().count == 2, "both prior and rotated identities must remain held")
+    try expect(store.participant(for: newId) != nil, "rotated Participant must be live")
+
+    // Reopen in a fresh store and confirm both identities load cleanly.
+    let reopened = IdentityStore(rootURL: dir, custodian: custodian)
+    let held = try reopened.openAll()
+    try expect(held.count == 2, "expected 2 identities after rotation restart")
+    try expect(reopened.activeId == newId, "reloaded activeId must remain rotated key")
+}
+
 print("FuerosCoreCheck: \(runner.passed) passed, \(runner.failed) failed")
 if runner.failed > 0 {
     exit(1)

@@ -382,6 +382,70 @@ public final class IdentityStore: @unchecked Sendable {
         return try p.restoreBackup(blob: blob)
     }
 
+    /// Read the sealed 64-byte seeds of `id` for signing a linked `Recovery`
+    /// during key rotation (`design §9.0`). Caller should zeroize after use.
+    public func heldSeedsForRotation(for id: String) -> Data? {
+        guard let held = heldIdentities().first(where: { $0.id == id }) else { return nil }
+        let own = AppleShell(rootURL: rootURL, scope: held.scope, custodian: custodian, hooks: hooks)
+        guard let seeds = own.unseal(name: Identities.legacySeedsName),
+              seeds.count == Identity.seedBytes else {
+            return nil
+        }
+        return seeds
+    }
+
+    /// Begin a crash-safe linked key rotation into a new identity (`design §9.0`,
+    /// PRD-03): seals `markPrior`, `markNew`, and `markSucceeds` in the new
+    /// identity's scope, adds it to the index, and performs the rotation immediately.
+    @discardableResult
+    public func beginRotation(
+        newSeeds: Data,
+        priorSeeds: Data,
+        known: [Data] = []
+    ) throws -> String {
+        guard newSeeds.count == Identity.seedBytes, priorSeeds.count == Identity.seedBytes else {
+            throw IdentityStoreError.invalidSeedLength
+        }
+        let newId = try keyhashOfSeeds(seeds: newSeeds)
+        let priorId = try keyhashOfSeeds(seeds: priorSeeds)
+        guard Identities.names(newId), Identities.names(priorId), newId != priorId else {
+            throw IdentityStoreError.refusal("new and prior identities must be distinct valid keys")
+        }
+
+        let scope = Identities.scopeFor(newId)
+        let own = AppleShell(rootURL: rootURL, scope: scope, custodian: custodian, hooks: hooks)
+        guard own.seal(name: Rotation.markPrior, bytes: priorSeeds) else {
+            throw IdentityStoreError.custodyWriteFailed("rotation.prior")
+        }
+        guard own.seal(name: Rotation.markNew, bytes: newSeeds) else {
+            own.forget(name: Rotation.markPrior)
+            throw IdentityStoreError.custodyWriteFailed("rotation.new")
+        }
+        _ = own.seal(name: Rotation.markSucceeds, bytes: Data(priorId.utf8))
+
+        let device = AppleShell(rootURL: rootURL, scope: nil, custodian: custodian, hooks: hooks)
+        var index = Identities.decode(device.unseal(name: Identities.indexName))
+        let entry = Identities.Held(id: newId, scope: scope, alias: nil)
+        if !index.contains(where: { $0.id == newId }) {
+            index.append(entry)
+            guard device.seal(name: Identities.indexName, bytes: Identities.encode(index)) else {
+                own.forget(name: Rotation.markNew)
+                own.forget(name: Rotation.markPrior)
+                own.forget(name: Rotation.markSucceeds)
+                throw IdentityStoreError.custodyWriteFailed("identities index")
+            }
+        }
+
+        if let p = try openHeld(entry, known: known) {
+            lock.lock()
+            loaded[newId] = p
+            _activeId = newId
+            lock.unlock()
+            _ = device.seal(name: Identities.activeName, bytes: Data(newId.utf8))
+        }
+        return newId
+    }
+
     /// Remove one non-legacy, non-sole identity and delete its scoped directory.
     public func removeIdentity(_ id: String) throws {
         let index = heldIdentities()
